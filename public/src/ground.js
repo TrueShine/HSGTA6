@@ -1,6 +1,6 @@
 import {paintParking} from './parking.js'
 import {paintDaeri} from './daeri.js'
-import {Mesh} from './mesh.js'
+import {backgroundTerrain,terrainTile} from './terrain.js'
 import {clamp, distance, rng} from './math.js'
 
 const colors={
@@ -357,35 +357,13 @@ function paint(g,world,bounds,x0,z0,size,pixels,detail) {
   g.restore()
 }
 
-function makeTerrain(world,x0,z0,span,steps,far=false) {
-  const mesh=new Mesh(steps*steps*6)
-  const stride=span/steps
-  let previous
-  for(let j=0;j<=steps;j++){
-    const row=[]
-    for(let i=0;i<=steps;i++){
-      const x=x0+i*stride,z=z0+j*stride
-      row.push([x,world.height(x,z)-(far?2:0),z])
-      if(i&&j){
-        const a=previous[i-1],b=previous[i],c=row[i],d=row[i-1]
-        mesh.tri(a,d,c,0xffffff,20)
-        mesh.tri(a,c,b,0xffffff,20)
-      }
-    }
-    previous=row
-  }
-  return mesh
-}
-
 export class Ground {
   constructor(world,renderer) {
     this.world=world;this.r=renderer
     this.bounds=pathFor(world.boundary)
     this.tiles=new Map()
-    const b=world.bounds,span=Math.ceil(Math.max(b.x1-b.x0,b.z1-b.z0)/64)*64+128
-    const x0=b.x-span/2,z0=b.z-span/2
-    const m=makeTerrain(world,x0,z0,span,Math.ceil(span/48),true)
-    this.far=renderer.upload(m)
+    const {mesh,x0,z0,span}=backgroundTerrain(world)
+    this.far=renderer.upload(mesh)
     this.canvas=document.createElement('canvas')
     this.ink=document.createElement('canvas')
     this.paintTile(this.far,x0,z0,span,3072,0)
@@ -440,7 +418,7 @@ export class Ground {
     let budget=force?12:2
     for(const {i,j,key,dist,lod,tile} of candidates) {
       if(budget--<=0&&dist>78)break
-      const t=tile||r.upload(makeTerrain(this.world,i*TILE,j*TILE,TILE,32))
+      const t=tile||r.upload(terrainTile(this.world.elevation,i*TILE,j*TILE,TILE))
       this.paintTile(t,i*TILE,j*TILE,TILE,lod,PAD)
       t.used=this.frames;t.x=(i+.5)*TILE;t.z=(j+.5)*TILE
       this.tiles.set(key,t)

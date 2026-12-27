@@ -1,6 +1,7 @@
 // Short-lived rigid-body motion runs at the same substep as the player's car.
 // Traffic owns lane following again once the vehicle has coasted back to it.
 import {specs,rollWheels} from './actors.js'
+import {placePedestrian} from './terrain.js'
 import {vehicleField} from './fleet.js'
 import {clamp,closestSegment,distance,lerpAngle,smooth} from './math.js'
 
@@ -240,7 +241,7 @@ export function tickImpacts(p,dt,overlap){
     v.y=p.w.height(v.x,v.z)+v.lift
   }
   for(const v of t.people||[]){
-    if(v.impact){tumble(p,v,dt);v.y=p.w.height(v.x,v.z)+(v.lift||0)}
+    if(v.impact){tumble(p,v,dt);placePedestrian(p.w,v)}
     else if(Math.abs(v.x-p.x)<7&&Math.abs(v.z-p.z)<7)personHit(p,v)
   }
 }

@@ -1,6 +1,9 @@
 import {towerProfile} from './apartments.js'
+import {gradeRoads,terrainHeight} from './terrain.js'
 import {Viaducts} from './viaducts.js'
 import {forecourtSolids} from './parking.js'
+import {lookoutFooting} from './landmarks.js'
+import {nanumFloor} from './nanum.js'
 import {clamp, mix, len, distance, closestSegment, polyBounds, inRing, ringsDistance} from './math.js'
 
 const key=(x,z)=>x*32768+z
@@ -41,7 +44,7 @@ function smoothGrid(src,w,h) {
 
 // A smoother street-grade surface suppresses individual apartment blocks recorded by the DSM.
 export class Elevation {
-  constructor(data,meta,buffer) {
+  constructor(data,meta,buffer,segments=[]) {
     this.w=meta.width;this.h=meta.height
     this.x0=(meta.west-data.origin[0])*data.scale[0]
     this.z0=(data.origin[1]-meta.north)*data.scale[1]
@@ -56,6 +59,7 @@ export class Elevation {
       heights[i]=mix(heights[i],town[i],urban*.91)
     }
     this.grid=heights
+    this.beds=gradeRoads(this,segments)
   }
   at(x,z){
     const u=clamp((x-this.x0)/this.dx,0,this.w-1.001),v=clamp((z-this.z0)/this.dz,0,this.h-1.001)
@@ -97,7 +101,6 @@ function nearest(list,x,z,accept,max) {
 export class World {
   constructor(data,meta,heights){
     this.data=data
-    this.elevation=new Elevation(data,meta,heights)
     this.boundary=data.boundary
     this.bounds=polyBounds(this.boundary)
     this.roads=new Grid(64)
@@ -119,6 +122,7 @@ export class World {
     this.crossings=[]
     this.streetEdges=[]
     this.initRoads(data)
+    this.elevation=new Elevation(data,meta,heights,this.segments)
     this.initLand(data)
     this.viaducts=new Viaducts(this)
     this.initDetails(data)
@@ -176,6 +180,11 @@ export class World {
       const store=data.storefronts?.[i]
       if(store)Object.assign(b,{address:store[0],shops:store[1]})
       this.homes.insert(b,5);this.buildings.push(b)
+      if(name==='나눔의교회')this.nanum=b
+      if(name==='개미산전망대'){
+        const footing=lookoutFooting(b)
+        this.barriers.insert({...polyBounds(footing.ring),...footing},4)
+      }
     }
     const solid=(ring,height)=>{
       const bounds=polyBounds(ring)
@@ -241,7 +250,12 @@ export class World {
     this.mainComponent=comps.sort((a,b)=>b.n-a.n)[0].num
   }
   coords(lon,lat){const {origin,scale}=this.data;return {x:(lon-origin[0])*scale[0],z:(origin[1]-lat)*scale[1]}}
-  height(x,z){return this.elevation.at(x,z)}
+  height(x,z){return terrainHeight(this.elevation,x,z)}
+  walkHeight(x,z,lift=0){
+    const y=this.height(x,z)+lift,b=this.nanum
+    if(!b||x<b.x0||x>b.x1+3||z<b.z0||z>b.z1)return y
+    return Math.max(y,nanumFloor(b,x,z))
+  }
   inside(x,z){return inRing(this.boundary,x,z)}
   nearest(x,z,r=30,fn=null){
     return nearest(r<=32?this.roads.at(x,z):this.roads.near(x,z,r),x,z,fn,r)

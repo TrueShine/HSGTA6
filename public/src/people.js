@@ -56,6 +56,7 @@ function rings(mesh, transform, levels, sides, colors, exponent=.86, closeTop=fa
       mesh.tri(center,loops[index][sign===1?i:k],loops[index][sign===1?k:i],color);
     }
   }
+  return loops;
 }
 
 // Construct a limb with its local y-axis running from the lower joint to the upper.
@@ -289,9 +290,11 @@ function sneaker(mesh,foot,p,hero,side) {
   const sides=hero?10:6, shoe=p[4],sole=hero?'#bbab8e':'#a29c8b';
   const shoeShell=[[-.092,.055,.140,-.051],[-.076,.058,.140,-.049],[-.063,.059,.138,-.047],
     [-.038,.055,.128,-.043],[-.006,.049,.093,-.018],[.028,.041,.053,.005]];
-  rings(mesh,foot,hero?shoeShell:[shoeShell[0],shoeShell[1],shoeShell[3],shoeShell[5]],sides,
+  const [bottom]=rings(mesh,foot,hero?shoeShell:[shoeShell[0],shoeShell[1],shoeShell[3],shoeShell[5]],sides,
     hero?[sole,'#ded5bd',shoe,shoe,shoe]:[sole,shoe,shoe],.75,true,true);
-  if (!hero) return;
+  // The sole centre can meet a stair nosing between the rim vertices.
+  bottom.push(foot([0,shoeShell[0][0],shoeShell[0][3]]));
+  if (!hero) return bottom;
   // Project the tongue and laces onto the curved upper so they stay visible
   // throughout the foot's roll. Each section narrows above the toe box.
   const top=(x,z)=>{
@@ -322,6 +325,7 @@ function sneaker(mesh,foot,p,hero,side) {
   };
   panel(mesh,lateral,[[-.123,-.051],[-.099,-.057],[.037,-.030],[.047,-.017]],p[2],-side);
   panel(mesh,lateral,[[.014,-.058],[.066,-.061],[.062,-.044],[.032,-.045]],p[5],-side);
+  return bottom;
 }
 
 function trousers(mesh,hip,pose,side,p,hero) {
@@ -338,7 +342,7 @@ function trousers(mesh,hip,pose,side,p,hero) {
     panel(mesh,cargo,[[-.044,.224],[.052,.222],[.052,.246],[-.041,.249]],'#54616a',-side);
     ribbon(mesh,cargo,[.027,.228],[.044,.227],.006,p[5],-side);
   }
-  sneaker(mesh,foot,p,hero,side);
+  return sneaker(mesh,foot,p,hero,side);
 }
 
 function arm(mesh,body,phase,stride,side,p,hero,airborne) {
@@ -384,10 +388,13 @@ export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false) {
   stride=clamp(stride,0,1);
   variant=((Math.trunc(variant)%palettes.length)+palettes.length)%palettes.length;
   const hero=variant===0,p=palettes[variant],sides=hero?12:8;
+  const soles=[];
+  let soleScale=point=>point;
   if(!hero) {
     const [width,height,depth]=[[1,1,1],[.96,.981,1],[.91,.956,.96],[1.06,.970,1.08],
       [.93,.980,.97],[1.10,1.018,1.06],[.92,.949,.98]][variant];
     const scale=([x,y,z])=>[x*width,y*height,z*depth], target=mesh;
+    soleScale=scale;
     mesh={
       tri(a,b,c,color,material=0) {target.tri(scale(a),scale(b),scale(c),color,material);},
       quad(a,b,c,d,color,material=0) {target.quad(scale(a),scale(b),scale(c),scale(d),color,material);},
@@ -404,7 +411,9 @@ export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false) {
   rings(mesh,body,[[-.066,.128,.091,.009],[-.009,.151,.108,.010],[.101,.145,.103,.010]],sides,p[3],.80);
   for(const side of [-1,1]) {
     const hip=[sway+side*.092,hipY,.010];
-    trousers(mesh,hip,legPose(phase,stride,side,airborne),side,p,hero);
+    // Cache the actual lower rim of each animated shoe in model space.
+    const sole=trousers(mesh,hip,legPose(phase,stride,side,airborne),side,p,hero);
+    soles.push(...sole.map(soleScale));
   }
   rings(mesh,body,[[.042,.147,.100,.010],[.080,.157,.107,.009],[.107,.151,.101,.010]],sides,
     hero?'#d1cab7':p[2],.79);
@@ -420,4 +429,5 @@ export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false) {
   const scale=variant===2||variant===6?.96:1;
   const ny=yaw*.32,cy=Math.cos(ny),sy=Math.sin(ny);
   head(mesh,([x,y,z])=>add(headBase,[scale*(x*cy+z*sy),scale*y,scale*(-x*sy+z*cy)]),p,variant,hero);
+  return soles;
 }

@@ -72,20 +72,33 @@ function brakeHardware(m,color){
   }
 }
 
-function groundPose(w,x,z,heading,lift=0){
-  const dx=Math.sin(heading),dz=-Math.cos(heading)
-  const sx=dx*1.42,sz=dz*1.42
-  const at=(a,b)=>w.height(a,b)+(w.viaducts?.surface(a,b,lift,heading)??lift)
-  const front=at(x+sx,z+sz),rear=at(x-sx,z-sz)
-  const pitch=Math.atan((front-rear)/2.84)
-  const roll=Math.atan(clamp(at(x-dz,z+dx)-at(x+dz,z-dx),-.24,.24)*.5)
-  return pose(x,w.height(x,z)+lift+.045,z,heading,clamp(pitch,-.31,.31),roll)
+// Probes near the lip of a bridge must not tilt a vehicle towards the road below.
+function contact(w,x,z,lift,heading,center,walking=false){
+  const rise=w.viaducts?.surface(x,z,lift,heading)??lift
+  if(!rise&&lift>1.65)return center
+  return walking&&w.walkHeight?w.walkHeight(x,z,rise):w.height(x,z)+rise
+}
+
+function groundPose(w,x,z,heading,lift,spec){
+  const c=Math.cos(heading),s=Math.sin(heading),y=w.height(x,z)+lift
+  const f=-spec.axleFront,r=spec.axleRear,a=spec.track*.5,b=(spec.rearTrack||spec.track)*.5
+  const at=(u,v)=>contact(w,x+c*u-s*v,z+s*u+c*v,lift,heading,y)
+  const fl=at(-a,f),fr=at(a,f),rl=at(-b,r),rr=at(b,r)
+  const pitch=Math.atan((fl+fr-rl-rr)/(2*(r-f)))
+  const roll=Math.atan(((fr-fl)/a+(rr-rl)/b)*.25*Math.cos(pitch))
+  const model=pose(x,y+.045,z,heading,pitch,roll)
+  // Reproject the actual tyre contacts after banking. A rigid axle can straddle
+  // a crest or two non-coplanar faces, so the highest support sets ride height.
+  const support=(u,v)=>contact(w,x+model[0]*u+model[8]*v,z+model[2]*u+model[10]*v,
+    lift,heading,y)-model[1]*u-model[9]*v
+  model[13]=Math.max(y+.045,Math.max(support(-a,f),support(a,f),support(-b,r),support(b,r))+(lift?.045:.012))
+  return model
 }
 
 export class Actors {
   constructor(r,world,atlas){
     this.r=r;this.w=world;this.atlas=atlas
-    this.cache=new Map();this.plates=new Map();this.normals=new Map();this.paintCache=new Set()
+    this.cache=new Map();this.people=new Map();this.plates=new Map();this.normals=new Map();this.paintCache=new Set()
   }
   geometry(key,build,finish='') {
     if(!this.cache.has(key)){
@@ -140,7 +153,7 @@ export class Actors {
         m.box(0,1.6,-.05,.36,.097,.287,'#d3e5ed')
       }
     },police?'patrol':type)
-    const model=groundPose(this.w,x,z,heading,v.lift||0)
+    const model=groundPose(this.w,x,z,heading,v.lift||0,spec)
     const body=hero||v.impact?multiply(model,pose(0,0,0,0,v.pitch||0,v.roll||0)):model
     this.r.push(mesh,body,dist<100,v.braking?1:0,v.damage)
     if(hero||dist<40){
@@ -206,12 +219,29 @@ export class Actors {
     const stride=(v.stride||0)>.09?(v.stride>.68?1:.51):0
     const air=(v.jump||0)>.03||v.impact?.air>.18,frames=hero?32:12
     const frame=stride||air?Math.round((v.phase||0)/(2*Math.PI)*frames)%frames:0
-    const mesh=this.geometry('person'+[variant,frame,stride,air].join('/'),m=>buildPerson(m,frame*2*Math.PI/frames,stride,variant,air))
-    const y=this.w.height(v.x,v.z)+(v.lift||0)
+    const key=[variant,frame,stride,air].join('/')
+    if(!this.people.has(key)){
+      const m=new Mesh()
+      const soles=buildPerson(m,frame*2*Math.PI/frames,stride,variant,air)
+      this.people.set(key,{mesh:this.r.upload(m),soles})
+    }
+    const {mesh,soles}=this.people.get(key),lift=v.lift||0
+    const y=this.w.walkHeight?.(v.x,v.z,lift)??this.w.height(v.x,v.z)+lift
     const tilt=v.impact?.tilt||0
-    const height=y+(v.jump||0)+.05
+    const clearance=lift?.05:.012
+    const height=y+(v.jump||0)+clearance
     const model=tilt?multiply(pose(v.x,height+.90*Math.cos(tilt)+.23*Math.abs(Math.sin(tilt)),v.z,
       v.heading,tilt,v.impact.side*.33*Math.sin(tilt)),pose(0,-.90,0)):pose(v.x,height,v.z,v.heading)
+    const support=(u,h,b,radius=0)=>{
+      const x=v.x+model[0]*u+model[4]*h+model[8]*b,z=v.z+model[2]*u+model[6]*h+model[10]*b
+      const floor=contact(this.w,x,z,lift,v.heading,y,true)
+      model[13]=Math.max(model[13],floor+clearance+radius-model[1]*u-model[5]*h-model[9]*b)
+    }
+    if(!air||tilt)for(const [x,h,z] of soles)support(x,h,z)
+    if(tilt){
+      support(0,1.66,0,.15)
+      support(0,1.24,0,.21)
+    }
     this.r.push(mesh,model,dist<90)
     if(dist<60)this.shadow(pose(v.x,y+.035,v.z),.86,.92)
   }

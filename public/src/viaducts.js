@@ -13,10 +13,25 @@ function cellPut(map,obj,x0,z0,x1,z1){
   }
 }
 const fullEdge=[[0,1,false]]
+const levelTolerance=1.65
 function spanPoint(s,t,u,h=0){
   const a=u*(1-t)*s.wa/s.half,b=u*t*s.wb/s.half
   return [s.ax+(s.bx-s.ax)*t+a*s.na[0]+b*s.nb[0],
     s.ya+(s.yb-s.ya)*t+a*s.ta+b*s.tb+h,s.az+(s.bz-s.az)*t+a*s.na[1]+b*s.nb[1]]
+}
+
+// Mesh.quad uses the AC diagonal. Store its two barycentric transforms once,
+// after all merges have adjusted the span corners and crossfall.
+function deckTriangle(a,b,c){
+  const ux=b[0]-a[0],uz=b[2]-a[2],vx=c[0]-a[0],vz=c[2]-a[2]
+  const det=ux*vz-uz*vx
+  if(Math.abs(det)<1e-8)return null
+  return {x:a[0],z:a[2],y:a[1],uX:vz/det,uZ:-vx/det,vX:-uz/det,vZ:ux/det,du:b[1]-a[1],dv:c[1]-a[1]}
+}
+function triangleHeight(p,x,z){
+  if(!p)return -Infinity
+  const dx=x-p.x,dz=z-p.z,u=dx*p.uX+dz*p.uZ,v=dx*p.vX+dz*p.vZ
+  return u>=-1e-8&&v>=-1e-8&&u+v<=1+1e-8?p.y+u*p.du+v*p.dv:-Infinity
 }
 
 // Where every continuing lane is narrower, join the two cross-sections at
@@ -192,6 +207,10 @@ export class Viaducts {
       s.ta=tilt(s.ax,s.az,s.na,s.ha);s.tb=tilt(s.bx,s.bz,s.nb,s.hb)
     }
     fitCrossStreets(this,built)
+    for(const s of this.spans){
+      const a=spanPoint(s,0,-s.half),b=spanPoint(s,0,s.half),c=spanPoint(s,1,s.half),d=spanPoint(s,1,-s.half)
+      s.topA=deckTriangle(a,b,c);s.topB=deckTriangle(a,c,d)
+    }
     openJunctions(this,built)
     this.groundSections=groundSections(world,built)
     for(const id of this.ids){
@@ -275,8 +294,16 @@ export class Viaducts {
       const lower=this.world.nearest(x,z,r,s=>s.kind>0&&!this.ids.has(s.index)&&align(s)>upper+.045)
       if(lower&&lower.d<=lower.s.width/2&&!this.nearestDeck(x,z,.12,null,lower.s.index))return 0
     }
-    if(roadIndex>=0||refLift<0)return hit.lift
-    return Math.abs(hit.lift-refLift)<1.65?hit.lift:0
+    if(roadIndex<0&&refLift>=0&&Math.abs(hit.lift-refLift)>=levelTolerance)return 0
+    const ground=this.world.height(x,z),reference=ground+hit.lift
+    let top=-Infinity
+    // Slip roads and main lanes overlap at merges. A wheel or foot rests on
+    // the uppermost visible triangle of its own level, including across ways.
+    for(const span of this.cells.get(key(x,z))){
+      const y=Math.max(triangleHeight(span.topA,x,z),triangleHeight(span.topB,x,z))
+      if(y>top&&Math.abs(y-reference)<levelTolerance)top=y
+    }
+    return top===-Infinity?hit.lift:Math.max(0,top-ground)
   }
   collision(x,z,r,lift=0){
     if(lift>1.15){

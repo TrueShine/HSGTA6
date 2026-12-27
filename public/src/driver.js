@@ -1,4 +1,5 @@
 import {nearestVehicle,boardVehicle} from './boarding.js'
+import {placePedestrian} from './terrain.js'
 import {strikeVehicle,strikeWall,tickImpacts} from './impact.js'
 import {specs,paints,vehicleNames,rollWheels} from './actors.js'
 import {vehicleField,flatbed} from './fleet.js'
@@ -65,7 +66,8 @@ export class Driver {
       const lane=s.one?(s.lanes%2?0:s.width/(2*s.lanes)):Math.min(2.05,s.width*.25,Math.max(0,s.width*.5-specs[this.type].width*.5-.15))
       const occupied=[...(this.traffic?.buses||[]),...(this.traffic?.userParked||[]),...(this.traffic?.forecourt||[])]
       const direction=Math.cos(s.angle-angle)>0?1:-1
-      for(const offset of [0,6,-6,12,-12,18,-18,27,-27]){
+      // A bus can clear the wall at a short dead end by moving slightly into its lane.
+      for(const offset of [0,1.5,-1.5,6,-6,12,-12,18,-18,27,-27]){
         if(q.t*s.d+offset*direction<-.01||q.t*s.d+offset*direction>s.d+.01)continue
         for(const d of [lane,0]){
           const p=coord({x:q.x,z:q.z,heading:angle},offset,d)
@@ -152,6 +154,7 @@ export class Driver {
     if(this.walking&&!this.jump&&!this.vy){this.vy=5.2;this.emit('jump')}
   }
   setHeight(){
+    if(this.walking){placePedestrian(this.w,this);return}
     this.lift=this.w.viaducts?.surface(this.x,this.z,this.lift,this.heading)||0
     this.y=this.w.height(this.x,this.z)+this.lift
   }

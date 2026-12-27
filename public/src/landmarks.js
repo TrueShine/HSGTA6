@@ -172,6 +172,17 @@ function rooftopPhotoZone(g) {
   }
 }
 
+// The downhill side of the concrete foundation extends beyond the mapped building.
+const lookoutZOffset=-.52,footingBottom=-5.80,footingTop=.21;
+const lookoutPlatform=[[-12.6,-3.6],[-11.9,-5.7],[-8.6,-8.2],[-7.9,-15.5],[-6.2,-17.9],
+  [-3.1,-19.3],[10.8,-13.2],[12.4,-11.4],[13.4,-8.2],[12.0,7.6],[10.3,10.9],
+  [3.2,17.5],[.7,17.35],[-7.1,14.2],[-9.4,12.6],[-9.7,8.8],[-12.1,.5]].reverse();
+
+export function lookoutFooting({x,y,z}) {
+  return {ring:lookoutPlatform.flatMap(([u,v])=>[x+u,z+lookoutZOffset+v]),
+    y:y+footingBottom,height:footingTop-footingBottom};
+}
+
 // Rounded, staggered glass pavilions stand over the hilltop on distinctive V legs.
 function gaemisan(g) {
   const ivory='#e8ece7',edge='#c6cfca',deck='#927668',soffit='#c5ccc4';
@@ -184,10 +195,7 @@ function gaemisan(g) {
     {x:1.87,z:-8.20,w:20.60,d:16.10,r:4.0,ang:.42,low:7.98,high:13.25},
   ].map(v=>({...v,glass:roundedRect(v.x,v.z,v.w-.9,v.d-.9,v.r-.35,v.ang),
     edge:roundedRect(v.x,v.z,v.w,v.d,v.r,v.ang)}));
-  const platform=[[-12.6,-3.6],[-11.9,-5.7],[-8.6,-8.2],[-7.9,-15.5],[-6.2,-17.9],
-    [-3.1,-19.3],[10.8,-13.2],[12.4,-11.4],[13.4,-8.2],[12.0,7.6],[10.3,10.9],
-    [3.2,17.5],[.7,17.35],[-7.1,14.2],[-9.4,12.6],[-9.7,8.8],[-12.1,.5]].reverse();
-  slab(g,platform,-5.80,.21,'#a3a79c','#cfcec3');
+  slab(g,lookoutPlatform,footingBottom,footingTop,'#a3a79c','#cfcec3');
   slab(g,ground,-.25,.27,'#a8aca1','#cccec2');
   curtain(g,ground,.24,3.63,['#609999','#78abaa','#659b99','#77a6a2']);
   slab(g,terrace,3.62,4.11,ivory,deck,soffit);
@@ -374,7 +382,7 @@ function hanium(g) {
 
 /** Center is the mapped footprint's bounding-box centre with ground height in y. */
 export function buildLandmark(mesh,sign,name,x,y,z) {
-  if(name==='개미산전망대'){gaemisan(drawing(mesh,sign,x,y,z-.52));return true;}
+  if(name==='개미산전망대'){gaemisan(drawing(mesh,sign,x,y,z+lookoutZOffset));return true;}
   if(name==='하니움문화스포츠센터'){hanium(drawing(mesh,sign,x,y,z,.013));return true;}
   return false;
 }

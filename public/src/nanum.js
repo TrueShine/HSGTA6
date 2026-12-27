@@ -1,7 +1,27 @@
 // 충의로 8-12. Local coordinates are east, height and south from the NW corner.
-// The stair landing is part of the collision polygon, outside the main 15.5 × 20.1 m hall.
+const hallWidth=15.5,baseOffset=.13,stairZ=4.75
+// Offsets from the east wall. The landing and stair nosings are level across their depth.
+const entryBlocks=[{x:.52,width:1.18,depth:3.36,bottom:-.133,top:.437,color:'#b2b1ad'}]
+for(let i=0;i<3;i++){
+  const x=1.274+i*.331,top=.337-i*.150
+  entryBlocks.push({x,width:.335,depth:3.32,bottom:-.18,top,color:'#b0ada6'},
+    {x:x+.104,width:.055,depth:3.29,bottom:top,top:top+.010,color:'#dad6cc'})
+}
+const ramp={x0:.18,x1:1.12,z0:.80,z1:3.07}
+const rampHeight=z=>-.063+(z-ramp.z0)*.222
+
+export function nanumFloor(b,x,z){
+  const u=x-b.x0-hallWidth,v=z-b.z0,epsilon=1e-8
+  let h=-Infinity
+  if(u>=ramp.x0-epsilon&&u<=ramp.x1+epsilon&&v>=ramp.z0-epsilon&&v<=ramp.z1+epsilon)h=rampHeight(v)
+  for(const block of entryBlocks){
+    if(Math.abs(u-block.x)<=block.width*.5+epsilon&&Math.abs(v-stairZ)<=block.depth*.5+epsilon)h=Math.max(h,block.top)
+  }
+  return b.y+baseOffset+h
+}
+
 export function nanum(m,sign,world,b,faces,detail){
-  const W=15.5,D=20.1,base=b.y+.13
+  const W=hallWidth,D=20.1,base=b.y+baseOffset
   const pt=(x,y,z)=>[b.x0+x,base+y,b.z0+z]
   const box=(x,y,z,w,h,d,c,mat=0)=>m.box(...pt(x,y,z),w,h,d,c,mat)
   const beam=(a,c,r,color)=>m.beam(pt(...a),pt(...c),r,color,6)
@@ -69,19 +89,16 @@ export function nanum(m,sign,world,b,faces,detail){
   east(4.77,2.92,2.72,.39,blue,.35,2)
   box(W+.56,3.62,5.41,1.46,.73,5.36,'#d4d3cd')
   label(true,5.41,3.338,4.34,.57,1.308,'나눔의교회','#d4d3cd','#896421')
-  box(W+.52,.152,4.75,1.18,.57,3.36,grey)
-  for(let i=0;i<3;i++){
-    const h=.337-i*.150,x=W+1.274+i*.331
-    box(x,(h-.18)/2,4.75,.335,h+.18,3.32,'#b0ada6')
-    if(detail)box(x+.104,h+.005,4.75,.055,.010,3.29,'#dad6cc')
-  }
+  for(const {x,width,depth,bottom,top,color} of entryBlocks)
+    box(W+x,(bottom+top)*.5,stairZ,width,top-bottom,depth,color)
   // A separate sloping run reaches the north end of the front landing.
-  const ramp=(x,z)=>pt(W+x,-.063+(z-0.80)*.222,z)
-  m.quad(ramp(.18,.80),ramp(.18,3.07),ramp(1.12,3.07),ramp(1.12,.80),'#aaa8a0')
-  m.quad(ramp(1.12,.80),ramp(1.12,3.07),pt(W+1.12,-.14,3.07),pt(W+1.12,-.14,.80),grey)
+  const rampPoint=(x,z)=>pt(W+x,rampHeight(z),z)
+  const {x0,x1,z0,z1}=ramp
+  m.quad(rampPoint(x0,z0),rampPoint(x0,z1),rampPoint(x1,z1),rampPoint(x1,z0),'#aaa8a0')
+  m.quad(rampPoint(x1,z0),rampPoint(x1,z1),pt(W+x1,-.14,z1),pt(W+x1,-.14,z0),grey)
   if(detail){
     for(const z of [.92,1.94,3.04]){
-      const h=-.063+(z-.80)*.222
+      const h=rampHeight(z)
       beam([W+1.12,h,z],[W+1.12,h+.855,z],.022,'#b6bfc0')
     }
     for(const h of [.39,.85])beam([W+1.12,-.036+h,.92],[W+1.12,.435+h,3.04],.025,'#cad0ce')

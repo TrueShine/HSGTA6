@@ -1,4 +1,5 @@
 import {bays} from './parking.js'
+import {placePedestrian} from './terrain.js'
 import {rng,pick,clamp,distance,wrap,closestSegment,len,mix,lerpAngle,inRing} from './math.js'
 import {specs,randomPaint,rollWheels} from './actors.js'
 import {collisions} from './driver.js'
@@ -379,8 +380,9 @@ export class Traffic {
       const x=mix(s.ax,s.bx,u)-s.dz*off,z=mix(s.az,s.bz,u)+s.dx*off
       const d=len(x-pos.x,z-pos.z)
       if(d<(initial?7:49)||d>170||this.w.hitBuilding(x,z,.43)||this.people.some(p=>len(p.x-x,p.z-z)<3))continue
-      this.people.push({x,z,lift:0,y:this.w.height(x,z),heading:e.dir,phase:rnd()*6,variant:Math.floor(rnd()*6)+1,
-        stride:.5,speed:.78+rnd()*.74,s,dir:e.sign,t:s.d*u,off})
+      if(this.w.viaducts?.collision(x,z,.37,0))continue
+      this.people.push(placePedestrian(this.w,{x,z,heading:e.dir,phase:rnd()*6,variant:Math.floor(rnd()*6)+1,
+        stride:.5,speed:.78+rnd()*.74,s,dir:e.sign,t:s.d*u,off}))
       return
     }
   }
@@ -719,7 +721,7 @@ export class Traffic {
         }
       }
     }
-    for(const p of this.people)if(!p.impact)p.y=this.w.height(p.x,p.z)+(p.lift||0)
+    for(const p of this.people)if(!p.impact)placePedestrian(this.w,p)
     this.people=this.people.filter(p=>p.impact||distance(pos,p)<188)
     if(this.timer>.18){
       this.finds?.update(this,pos,this.timer)

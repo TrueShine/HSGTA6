@@ -3,8 +3,32 @@ import assert from 'node:assert/strict'
 import {world as w} from './fixture.mjs'
 import {Viaducts} from '../public/src/viaducts.js'
 import {Mesh} from '../public/src/mesh.js'
+import {Driver} from '../public/src/driver.js'
 import {closestSegment} from '../public/src/math.js'
 const v=new Viaducts(w)
+test('a stationary car stays on the rendered asphalt at overlapping ramps and banked lane edges',()=>{
+  const driver=new Driver(w,null)
+  for(const [roadIndex,x,z] of [[114,-485.09,329.93],[1111,-303.53,792.83],[138,-5631.75,771.31]]){
+    const mesh=new Mesh()
+    v.build(mesh,{x0:x-24,x1:x+24,z0:z-24,z1:z+24},false)
+    let asphalt=-Infinity
+    for(let i=0;i<mesh.count*6;i+=18){
+      if(mesh.u[i+4]!==0x696b6c)continue
+      const [a,b,c]=[0,6,12].map(j=>mesh.f.subarray(i+j,i+j+3))
+      const edge=(p,q)=>(p[0]-x)*(q[2]-z)-(p[2]-z)*(q[0]-x)
+      const wa=edge(b,c),wb=edge(c,a),wc=edge(a,b),area=wa+wb+wc
+      if(Math.abs(area)<1e-8||Math.min(wa/area,wb/area,wc/area)<0)continue
+      asphalt=Math.max(asphalt,(wa*a[1]+wb*b[1]+wc*c[1])/area)
+    }
+    assert.ok(Number.isFinite(asphalt),'rendered asphalt on road '+roadIndex)
+    const heading=w.nearest(x,z,20,s=>s.index===roadIndex).s.angle
+    driver.teleport({x,z,heading,roadIndex})
+    // The render mesh adds a 36 mm offset for the asphalt finish.
+    assert.ok(Math.abs(driver.y+.036-asphalt)<.002,'spawn on road '+roadIndex)
+    driver.update({turn:0,forward:0},1/60,0)
+    assert.ok(Math.abs(driver.y+.036-asphalt)<.002,'idle on road '+roadIndex)
+  }
+})
 test('all mapped ramp junctions have a common elevation on every connecting arm',()=>{
   const ends=new Map()
   for(const t of v.spans){
