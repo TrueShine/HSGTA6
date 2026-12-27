@@ -272,8 +272,8 @@ function observedRoads(g,x,z,r,detail){
 
 function roadArt(g,world,x,z,r,detail){
   if(detail)paintParking(g,x,z,r)
-  const segments=world.roads.near(x,z,r+21).filter(s=>!world.viaducts?.has(s.index))
-  const items=[...new Map(segments.map(s=>[s.index,s])).values()].sort((a,b)=>a.kind-b.kind)
+  const segments=world.roads.near(x,z,r+21).flatMap(s=>world.viaducts?.groundSections.get(s)??s)
+  const items=[...new Map(segments.map(s=>[s.path,s])).values()].sort((a,b)=>a.kind-b.kind)
   g.lineCap='round';g.lineJoin='round'
   const tracks=world.tracks.near(x,z,r+3)
   for(const s of tracks) {

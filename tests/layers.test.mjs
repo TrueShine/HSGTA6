@@ -20,9 +20,9 @@ function session(t){
   return {driver,j}
 }
 
-test('each of 17 map starts admits every garage model on the selected level',t=>{
+test('each of 20 map starts admits every garage model on the selected level',t=>{
   const {driver,j}=session(t)
-  assert.equal(j.places.length,17)
+  assert.equal(j.places.length,20)
   assert.equal(Object.keys(specs).length,11)
   for(const p of j.places)for(const type of Object.keys(specs)){
     driver.type=type
@@ -39,6 +39,11 @@ test('each of 17 map starts admits every garage model on the selected level',t=>
     assert.ok(distance(driver,j.lookAt)<40)
   }
   assert.equal(j.places.find(p=>p.id==='office').roadIndex,470)
+  for(const [id,road] of [['ramp',588],['exit',131],['seoyang',754]]){
+    const p=j.places.find(p=>p.id===id)
+    assert.equal(p.roadIndex,road)
+    assert.equal(p.lift>7,id==='exit')
+  }
 })
 
 test('at a crossing, recovery and guidance stay on the selected carriageway',()=>{

@@ -5,6 +5,65 @@ import {Viaducts} from '../public/src/viaducts.js'
 import {Mesh} from '../public/src/mesh.js'
 import {closestSegment} from '../public/src/math.js'
 const v=new Viaducts(w)
+test('all mapped ramp junctions have a common elevation on every connecting arm',()=>{
+  const ends=new Map()
+  for(const t of v.spans){
+    const s=t.s
+    if(!ends.has(s))ends.set(s,[0,0])
+    if(Math.hypot(s.ax-t.ax,s.az-t.az)<.05)ends.get(s)[0]=t.ha
+    if(Math.hypot(s.bx-t.bx,s.bz-t.bz)<.05)ends.get(s)[1]=t.hb
+  }
+  let raised=0
+  for(const n of w.graph){
+    if(n.all.length<2)continue
+    const heights=n.all.map(s=>ends.get(s)?.[n===s.a?0:1]??0)
+    if(Math.max(...heights)>0)raised++
+    assert.ok(Math.max(...heights)-Math.min(...heights)<.1,'height step at '+n.x+', '+n.z)
+  }
+  assert.ok(raised>=300)
+})
+test('Hwabo-ro entry and exit rails follow the perimeter and leave both tapers open',()=>{
+  const mesh=new Mesh(),beam=mesh.beam.bind(mesh)
+  let rails=0
+  mesh.beam=(a,b,r,color,...rest)=>{
+    if(color==='#a8b0ae'){
+      rails++
+      for(const t of [.05,.25,.5,.75,.95]){
+        const x=a[0]+t*(b[0]-a[0]),z=a[2]+t*(b[2]-a[2])
+        assert.equal(v.nearestDeck(x,z,-.10,null,-1),null,'guardrail inside a lane at '+x+', '+z)
+      }
+    }
+    beam(a,b,r,color,...rest)
+  }
+  v.build(mesh,{x0:-730,x1:-641,z0:1100,z1:1230})
+  assert.ok(rails>100,'outer safety rails still present')
+  for(const id of [588,1086,429,109]){
+    assert.ok(v.spans.some(t=>t.s.index===id&&t.edges),'open taper on road '+id)
+  }
+})
+test('only the level sections of a partially elevated way are drawn on the ground',()=>{
+  const pieces=id=>w.segments.filter(s=>s.index===id).flatMap(s=>v.groundSections.get(s)??s)
+  assert.deepEqual(pieces(429),[])
+  assert.deepEqual(pieces(129),[])
+  const ramp=pieces(588)
+  assert.ok(ramp.length&&ramp[0].az<970&&ramp.at(-1).bz>1040&&ramp.at(-1).bz<1080)
+  assert.ok(pieces(1932).some(s=>s.ax>-333&&s.bx<-333),'lower service road survives')
+})
+test('all four Seoyang-ro lanes stay smooth across the five raised side-street junctions',()=>{
+  const road=[754,368,367].flatMap(id=>w.segments.filter(s=>s.index===id))
+  for(const lane of [-3,-1,1,3]){
+    let lift=0,peak=0
+    for(const s of road)for(let d=0;d<s.d;d+=.2){
+      const offset=lane*s.width/8
+      const x=s.ax+s.dx*d-s.dz*offset,z=s.az+s.dz*d+s.dx*offset
+      const h=v.surface(x,z,lift,s.angle)
+      assert.ok(Math.abs(h-lift)<.1,'step at '+x+', '+z)
+      peak=Math.max(peak,h)
+      lift=h
+    }
+    assert.ok(peak>7.8&&lift<.1)
+  }
+})
 test('real highway crossings offer two independently traversable layers',()=>{
   for(const [upper,lower,x,z] of [[427,560,-693,759],[46,426,-185,-547],[118,114,-195,-530],[477,111,-428,-1039]]){
     const a=w.nearest(x,z,20,s=>s.index===upper).s,b=w.nearest(x,z,20,s=>s.index===lower).s

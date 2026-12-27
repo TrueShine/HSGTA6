@@ -163,7 +163,7 @@ class Game {
     canvas.width=800;canvas.height=Math.round(800/aspect)
     const special=start?u.pick.id:''
     const target=landmarkViews[special]
-    const road=special==='flyover'||special==='underpass'
+    const road=['flyover','underpass','ramp','exit','seoyang'].includes(special)
     let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+.75
     const length=specs[p.type].length
     const distanceToCar=target?8.4:road?8.7:Math.max(5.4,1.47*length)

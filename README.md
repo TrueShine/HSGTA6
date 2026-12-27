@@ -2,9 +2,11 @@
 
 **[hsgta6.j1n.uk에서 바로 플레이](https://hsgta6.j1n.uk/)**
 
-전남광주통합특별시 화순군 화순읍을 자유롭게 달리고 걸어 다니는 1인용 3D 웹 게임입니다. 첫 화면에서 지도를 누르거나 17개 주요 지점 중 한 곳을 고릅니다. 미리보기로 주변을 확인하고 **여기서 출발**을 누르면 검은색 2021년형 K5로 시작합니다. 차가 들어갈 수 없는 곳을 고르면 인근 도로에 위치를 표시합니다.
+전남광주통합특별시 화순군 화순읍을 자유롭게 달리고 걸어 다니는 1인용 3D 웹 게임입니다. 첫 화면에서 지도를 누르거나 20개 주요 지점 중 한 곳을 고릅니다. 미리보기로 주변을 확인하고 **여기서 출발**을 누르면 검은색 2021년형 K5로 시작합니다. 차가 들어갈 수 없는 곳을 고르면 인근 도로에 위치를 표시합니다.
 
 [광덕로](https://hsgta6.j1n.uk/?place=gwang) · [한양립스](https://hsgta6.j1n.uk/?place=hanyang) · [나눔의교회](https://hsgta6.j1n.uk/?place=nanum) · [화보로 고가 위](https://hsgta6.j1n.uk/?place=flyover) · [오성로 고가 아래](https://hsgta6.j1n.uk/?place=underpass) · [화순군청](https://hsgta6.j1n.uk/?place=office)
+
+[화보로 진입로](https://hsgta6.j1n.uk/?place=ramp)에서 오르막을 따라 올라가 흰색 점선 왼쪽으로 합류해 보세요. [화보로 진출로 앞](https://hsgta6.j1n.uk/?place=exit)에서는 오른쪽으로 빠져나갈 수 있습니다. [서양로](https://hsgta6.j1n.uk/?place=seoyang)에서 출발하면 벌고천 위를 건넙니다.
 
 ![화순읍 출발 지도](docs/images/map.jpg)
 

@@ -1,18 +1,10 @@
 // A span is selected only when a mapped grade-separated road actually crosses
 // another carriageway or a surface railway. River-only bridges keep their old surface.
-const RISE=8.2,RUN=124,STEP=7,CELL=64
+import {approaches,crossing} from './approaches.js'
+const RISE=8.2,STEP=7,CELL=64
 const hwabo=index=>index===427||index===428
 const clamp=(a,l,h)=>Math.max(l,Math.min(h,a))
 const key=(x,z)=>Math.floor(x/CELL)*32768+Math.floor(z/CELL)
-function crosses(a,b){
-  if(a.index===b.index||b.kind===0||b.tunnel)return false
-  const k=a.dx*b.dz-a.dz*b.dx
-  if(Math.abs(k)<.045)return false
-  const x=b.ax-a.ax,z=b.az-a.az,t=(x*b.dz-z*b.dx)/k,u=(x*a.dz-z*a.dx)/k
-  if(t<-.025||t>a.d+.025||u<-.025||u>b.d+.025)return false
-  return !(a.a===b.a||a.a===b.b||a.b===b.a||a.b===b.b)
-}
-function eased(d){const t=clamp(1-d/RUN,0,1);return RISE*t*t*(3-2*t)}
 function cellPut(map,obj,x0,z0,x1,z1){
   for(let x=Math.floor(x0/CELL);x<=Math.floor(x1/CELL);x++)for(let z=Math.floor(z0/CELL);z<=Math.floor(z1/CELL);z++){
     const k=x*32768+z
@@ -20,17 +12,116 @@ function cellPut(map,obj,x0,z0,x1,z1){
     map.get(k).push(obj)
   }
 }
+const fullEdge=[[0,1,false]]
+function spanPoint(s,t,u,h=0){
+  return [s.ax+(s.bx-s.ax)*t+(s.na[0]+(s.nb[0]-s.na[0])*t)*u,
+    s.ya+(s.yb-s.ya)*t+u*(s.ta+(s.tb-s.ta)*t)+h,s.az+(s.bz-s.az)*t+(s.na[1]+(s.nb[1]-s.na[1])*t)*u]
+}
+
+// A narrow side street must meet the whole surface of a wide road, including
+// its outside lanes. Match the through road's grade and crossfall, then taper
+// the correction back into the side street beyond the carriageway.
+function fitCrossStreets(v,built){
+  for(const n of v.world.graph){
+    if(n.all.length<3)continue
+    const main=n.all.reduce((a,b)=>a.width>b.width?a:b)
+    if(!built.has(main)||!n.all.some(s=>s!==main&&s.index===main.index))continue
+    const edge=main.width/2+1
+    const height=(x,z)=>{
+      const deck=v.nearestDeck(x,z,2*edge,null,main.index)
+      return deck?v.world.height(x,z)+deck.lift:null
+    }
+    for(const branch of n.all){
+      if(branch.width>main.width*.65||Math.abs(main.dx*branch.dx+main.dz*branch.dz)>.65)continue
+      for(const part of v.world.roads.near(n.x,n.z,24)){
+        if(part.index!==branch.index)continue
+        for(const s of built.get(part)??[])for(const end of ['a','b']){
+          const x=s[end+'x'],z=s[end+'z'],normal=s['n'+end]
+          const gap=Math.max(0,Math.hypot(x-n.x,z-n.z)-edge)
+          if(gap>=14)continue
+          const y=height(x,z),left=height(x-normal[0],z-normal[1]),right=height(x+normal[0],z+normal[1])
+          if(y===null||left===null||right===null)continue
+          const weight=(1-gap/14)*edge/(edge+gap)
+          s['y'+end]+=weight*(y-s['y'+end])
+          s['t'+end]+=weight*((right-left)/2-s['t'+end])
+          s['h'+end]=Math.max(0,s['y'+end]-v.world.height(x,z))
+        }
+      }
+    }
+  }
+}
+
+// At a fork only the outside perimeter needs a wall. Split the edges once
+// during map loading so both levels of detail use identical openings.
+function openJunctions(v,built){
+  const joins=new Map()
+  for(const n of v.world.graph){
+    if(n.all.length<3)continue
+    const ids=new Set(n.all.filter(s=>built.has(s)).map(s=>s.index))
+    if(ids.size<2)continue
+    for(const s of v.world.roads.near(n.x,n.z,50)){
+      if(!ids.has(s.index)||!built.has(s))continue
+      for(const span of built.get(s)){
+        if(Math.hypot(span.ax-n.x,span.az-n.z)>55)continue
+        if(!joins.has(span))joins.set(span,new Set())
+        for(const id of ids)if(id!==s.index)joins.get(span).add(id)
+      }
+    }
+  }
+  for(const [s,roads] of joins)for(const side of [-1,1]){
+    const count=Math.ceil(s.d/.12),parts=[]
+    for(let i=0;i<count;i++){
+      // Intersect the rail centrelines so the two outer edges meet even at a shallow angle.
+      const [x,y,z]=spanPoint(s,(i+.5)/count,side*(s.half+.21))
+      let open=false
+      for(const id of roads){
+        const other=v.nearestDeck(x,z,.21,null,id)
+        if(other&&Math.abs(v.world.height(x,z)+other.lift-y)<1.4){open=true;break}
+      }
+      if(parts.at(-1)?.[2]===open)parts.at(-1)[1]=(i+1)/count
+      else parts.push([i/count,(i+1)/count,open])
+    }
+    if(parts.length>1||parts[0][2]){
+      s.edges??={}
+      s.edges[side]=parts
+    }
+  }
+}
+
+// A source way may extend far past a ramp. Only its exposed portions belong
+// on the ground texture, including any level road between two raised sections.
+function groundSections(world,built){
+  const affected=new Set([...built.keys()].map(s=>s.index)),parts=new Map()
+  for(const s of world.segments){
+    if(!affected.has(s.index))continue
+    const pieces=[]
+    let start=0
+    const add=end=>{
+      if(end-start<.01)return
+      const ax=s.ax+start*s.dx,az=s.az+start*s.dz,bx=s.ax+end*s.dx,bz=s.az+end*s.dz
+      pieces.push({...s,ax,az,bx,bz,d:end-start,path:[ax,az,bx,bz]})
+    }
+    for(const span of built.get(s)??[]){
+      if(Math.min(span.ha,span.hb)<.12)continue
+      add(span.along-s.start)
+      start=span.along-s.start+span.d
+    }
+    add(s.d)
+    parts.set(s,pieces)
+  }
+  return parts
+}
 export class Viaducts {
   constructor(world){
     this.world=world;this.ids=new Set();this.cells=new Map();this.spans=[];this.piers=[];this.footings=new Map()
-    const byRoad=new Map(),ramps=new Map()
+    const byRoad=new Map()
     for(const s of world.segments){
       if(!s.bridge||s.kind<4)continue
       if(!byRoad.has(s.index))byRoad.set(s.index,[])
       byRoad.get(s.index).push(s)
       if(this.ids.has(s.index))continue
       const x=(s.ax+s.bx)/2,z=(s.az+s.bz)/2,r=s.d/2+4
-      if(world.roads.near(x,z,r).some(b=>crosses(s,b))||world.tracks.near(x,z,r).some(b=>crosses(s,b)))this.ids.add(s.index)
+      if(world.roads.near(x,z,r).some(b=>crossing(s,b)!==null)||world.tracks.near(x,z,r).some(b=>crossing(s,b)!==null))this.ids.add(s.index)
     }
     // A mapped bridge can split at a ramp, without each piece crossing another road.
     for(const id of this.ids)for(const s of byRoad.get(id)){
@@ -38,21 +129,12 @@ export class Viaducts {
         if(t.bridge&&byRoad.has(t.index)&&t.name===s.name&&Math.abs(s.dx*t.dx+s.dz*t.dz)>.72)this.ids.add(t.index)
       }
     }
-    for(const id of this.ids){
-      const parts=byRoad.get(id)
-      for(const [s,n] of [[parts[0],parts[0].a],[parts.at(-1),parts.at(-1).b]]){
-        if(n.all.some(t=>t!==s&&this.ids.has(t.index)))continue
-        this.approach(ramps,s,n)
-      }
-    }
+    const profiles=approaches(world,this.ids,byRoad,RISE)
     const built=new Map()
-    for(const s of world.segments){
-      const bridge=this.ids.has(s.index),waves=ramps.get(s)
-      if(!bridge&&!waves)continue
-      const heightAt=t=>bridge?RISE:Math.max(...waves.map(([d,sign])=>eased(d+(sign>0?t:s.d-t))))
-      const knots=new Set([0,s.d])
+    for(const [s,profile] of profiles){
+      const bridge=this.ids.has(s.index),heightAt=profile.height
+      const knots=new Set([0,s.d,...profile.knots])
       for(let i=1,n=Math.ceil(s.d/STEP);i<n;i++)knots.add(s.d*i/n)
-      for(const [d,sign] of waves||[])knots.add(clamp(sign>0?RUN-d:s.d-RUN+d,0,s.d))
       const distances=[...knots].sort((a,b)=>a-b)
       for(let i=1;i<distances.length;i++){
         const lo=distances[i-1],hi=distances[i],ha=heightAt(lo),hb=heightAt(hi)
@@ -83,6 +165,9 @@ export class Viaducts {
       }
       s.ta=tilt(s.ax,s.az,s.na,s.ha);s.tb=tilt(s.bx,s.bz,s.nb,s.hb)
     }
+    fitCrossStreets(this,built)
+    openJunctions(this,built)
+    this.groundSections=groundSections(world,built)
     for(const id of this.ids){
       const parts=byRoad.get(id),len=parts.at(-1).start+parts.at(-1).d
       const n=Math.max(1,Math.round(len/30))
@@ -122,27 +207,6 @@ export class Viaducts {
       }
     }
   }
-  approach(ramps,s,n){
-    let away=n===s.a?-1:1,dx=s.dx*away,dz=s.dz*away,d=0,prev=s
-    const visited=new Set([s]),path=[]
-    let connected=false
-    while(d<2*RUN){
-      const options=n.all.filter(t=>t!==prev&&!visited.has(t)&&!t.tunnel&&t.kind>=2)
-        .map(t=>{const sign=t.a===n?1:-1;return {t,sign,dot:(dx*t.dx+dz*t.dz)*sign}})
-        .filter(o=>o.dot>.68).sort((a,b)=>(b.dot+(b.t.name===prev.name?.22:0))-(a.dot+(a.t.name===prev.name?.22:0)))
-      if(!options.length)break
-      const {t,sign}=options[0]
-      if(this.ids.has(t.index)){connected=true;break}
-      path.push({t,sign,d});visited.add(t);d+=t.d
-      dx=t.dx*sign;dz=t.dz*sign;n=sign>0?t.b:t.a;prev=t
-    }
-    // Between closely spaced structures the connecting embankment stays at deck grade.
-    for(const entry of path){
-      if(!connected&&entry.d>=RUN)break
-      if(!ramps.has(entry.t))ramps.set(entry.t,[])
-      ramps.get(entry.t).push([connected?-entry.t.d-1:entry.d,entry.sign])
-    }
-  }
   has(index){return this.ids.has(index)}
   nearestDeck(x,z,pad,heading,roadIndex){
     let best=null,score=Infinity
@@ -154,7 +218,9 @@ export class Viaducts {
       const a=lateral*(s.na[0]*s.dx+s.na[1]*s.dz),b=s.d+lateral*(s.nb[0]*s.dx+s.nb[1]*s.dz)
       if(along<Math.min(a,b)-.05||along>Math.max(a,b)+.05||b-a<.001)continue
       if(heading!==null&&Math.abs(Math.sin(heading)*s.dx-Math.cos(heading)*s.dz)<.78)continue
-      const q=distance+Math.max(a-along,along-b,0)*3
+      // Prefer the carriageway with the most pavement beneath both wheels.
+      // The centreline of a narrow slip road often crosses the outer through lane.
+      const q=distance-s.half+Math.max(a-along,along-b,0)*3
       if(q>=score)continue
       const f=clamp((along-a)/(b-a),0,1)
       const y=s.ya+(s.yb-s.ya)*f+lateral*(s.ta+(s.tb-s.ta)*f)
@@ -169,15 +235,15 @@ export class Viaducts {
       const align=s=>Math.abs(Math.sin(heading)*s.dx-Math.cos(heading)*s.dz)
       const upper=align(hit.s),r=hit.s.half+6
       const lower=this.world.nearest(x,z,r,s=>s.kind>0&&!this.ids.has(s.index)&&align(s)>upper+.045)
-      if(lower&&lower.d<=lower.s.width/2)return 0
+      if(lower&&lower.d<=lower.s.width/2&&!this.nearestDeck(x,z,.12,null,lower.s.index))return 0
     }
     if(roadIndex>=0||refLift<0)return hit.lift
     return Math.abs(hit.lift-refLift)<1.65?hit.lift:0
   }
   collision(x,z,r,lift=0){
     if(lift>1.15){
-      const hit=this.nearestDeck(x,z,r+.40,null,-1)
-      return !hit||Math.abs(hit.lift-lift)>2.5||hit.distance+r>hit.s.half-.06
+      const hit=this.nearestDeck(x,z,-r-.06,null,-1)
+      return !hit||Math.abs(hit.lift-lift)>2.5
     }
     const ramp=this.nearestDeck(x,z,r,null,-1)
     if(ramp&&!ramp.s.bridge&&ramp.lift-lift>1.45)return true
@@ -190,28 +256,42 @@ export class Viaducts {
       for(const s of this.cells.get(x*32768+z)||[])spans.add(s)
     for(const s of spans){
       if(!owns((s.ax+s.bx)/2,(s.az+s.bz)/2))continue
-      const point=(t,u,h)=>[s.ax+(s.bx-s.ax)*t+(s.na[0]+(s.nb[0]-s.na[0])*t)*u,
-        s.ya+(s.yb-s.ya)*t+u*(s.ta+(s.tb-s.ta)*t)+h,s.az+(s.bz-s.az)*t+(s.na[1]+(s.nb[1]-s.na[1])*t)*u]
+      const point=(t,u,h)=>spanPoint(s,t,u,h)
       const strip=(l,r,h,color,a=0,b=1)=>{
         if(l>r)[l,r]=[r,l]
         mesh.quad(point(a,l,h),point(a,r,h),point(b,r,h),point(b,l,h),color)
       }
       const w=s.half,base=.036
+      const dashes=(u,space,length,start=0,end=1)=>{
+        for(let mark=Math.floor(s.along/space)*space;mark<s.along+s.d;mark+=space){
+          const a=Math.max(start,(mark-s.along)/s.d),b=Math.min(end,(mark+length-s.along)/s.d)
+          if(b>a)strip(u-.075,u+.075,.055,'#e9e9df',a,b)
+        }
+      }
       strip(-w,w,base,'#696b6c')
       if(!s.s.one)strip(-.085,.085,base+.012,'#e4bd56')
-      for(const side of [-1,1]){
+      for(const side of [-1,1])for(const [a,b,open] of s.edges?.[side]??fullEdge){
         const u=side*w,offset=side*.16
-        strip(u-offset*.4,u-offset*1.4,base+.012,side<0&&s.s.one?'#ecc551':'#e4e2d5')
+        if(open){
+          if(s.s.one&&s.s.lanes>1)dashes(u-offset,4,1.85,a,b)
+          continue
+        }
+        strip(u-offset*.4,u-offset*1.4,base+.012,side<0&&s.s.one?'#ecc551':'#e4e2d5',a,b)
+        if(!s.bridge){
+          const c=point(b,side*(w+.42),0),d=point(a,side*(w+.42),0)
+          c[1]=this.world.height(c[0],c[2])-.10;d[1]=this.world.height(d[0],d[2])-.10
+          mesh.quad(point(a,u,0),point(b,u,0),c,d,'#9c9d91')
+        }
         const h=Math.min(1,Math.max(s.ha,s.hb)/1.2)
         if(h<.10)continue
         if(hwabo(s.s.index)){hwaboEdge(mesh,s,point,strip,side,detail);continue}
-        const inner=u+side*.05,outer=u+side*.36
-        mesh.quad(point(0,outer,-.82*h),point(1,outer,-.82*h),point(1,outer,.26*h),point(0,outer,.26*h),'#999b92')
-        strip(Math.min(inner,outer),Math.max(inner,outer),.26*h,'#c7c6b8')
+        const inner=u+side*.05,outer=u+side*.36,mid=(a+b)/2
+        mesh.quad(point(a,outer,-.82*h),point(b,outer,-.82*h),point(b,outer,.26*h),point(a,outer,.26*h),'#999b92')
+        strip(inner,outer,.26*h,'#c7c6b8',a,b)
         if(detail){
-          mesh.beam(point(0,u+side*.21,.76*h),point(1,u+side*.21,.76*h),.048,'#a8b0ae',6)
-          mesh.beam(point(0,u+side*.21,.48*h),point(1,u+side*.21,.48*h),.025,'#939d9d',6)
-          mesh.beam(point(.50,u+side*.21,.25*h),point(.50,u+side*.21,.76*h),.047,'#929b99',6)
+          mesh.beam(point(a,u+side*.21,.76*h),point(b,u+side*.21,.76*h),.048,'#a8b0ae',6)
+          mesh.beam(point(a,u+side*.21,.48*h),point(b,u+side*.21,.48*h),.025,'#939d9d',6)
+          mesh.beam(point(mid,u+side*.21,.25*h),point(mid,u+side*.21,.76*h),.047,'#929b99',6)
         }
       }
       if(s.bridge){
@@ -221,20 +301,10 @@ export class Viaducts {
           mesh.quad(point(0,u,-1.10),point(1,u,-1.10),point(1,u,-.78),point(0,u,-.78),'#636d69')
           strip(u-.13,u+.13,-1.10,'#68726c')
         }
-      }else{
-        for(const side of [-1,1]){
-          const a=point(0,side*w,0),b=point(1,side*w,0),c=point(1,side*(w+.42),0),d=point(0,side*(w+.42),0)
-          c[1]=this.world.height(c[0],c[2])-.10;d[1]=this.world.height(d[0],d[2])-.10
-          mesh.quad(a,b,c,d,'#9c9d91')
-        }
       }
       for(let lane=1;lane<s.s.lanes;lane++){
         if(!s.s.one&&lane===s.s.lanes/2)continue
-        const u=-w+2*w*lane/s.s.lanes
-        for(let mark=Math.floor(s.along/10)*10;mark<s.along+s.d;mark+=10){
-          const a=clamp((mark-s.along)/s.d,0,1),b=clamp((mark+4-s.along)/s.d,0,1)
-          if(b>a)strip(u-.075,u+.075,.055,'#e9e9df',a,b)
-        }
+        dashes(-w+2*w*lane/s.s.lanes,10,4)
       }
       if(detail&&s.bridge&&Math.floor(s.along/32)!==Math.floor((s.along+s.d)/32)){
         const t=(32*Math.ceil((s.along+.001)/32)-s.along)/s.d
