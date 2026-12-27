@@ -2,6 +2,18 @@ import {practiceLanes,practiceIndices,skidpad} from './practice.js'
 
 const names={bridge:'연습장 연결교',circuit:'강변 연습 서킷',access:'운전연습장 진입로',north:'정문 앞 연습 코스',entry:'강변 서킷 진입로',drift:'드리프트 연습장',return:'연결교 복귀로'}
 
+// The two training lots replace the farm tracks inside them. Cut at the
+// perimeter junctions before grading roads or building the Seoyang-ro ramps.
+// Keep the source indices intact for saved locations and bus routes.
+export function outsidePracticeLots(index,path){
+  if(index===355&&path[12]===110.7&&path[13]===1019.7)return path.slice(12)
+  if(index===357&&path[6]===-286.2&&path[7]===859.2)return path.slice(6)
+  if(index===977&&path.at(-4)===-401.2&&path.at(-3)===1066.7)return path.slice(0,-2)
+  if(index===358&&path[0]===-59.5&&path[1]===885)return null
+  if(index===534&&path[0]===-.6&&path[1]===788.1)return null
+  return path
+}
+
 // Keep private navigation independent of the graph used by buses and moving traffic.
 export function buildPracticeGraph(grid,addLine){
   const graph=[],junctions=new Map()

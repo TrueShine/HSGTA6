@@ -99,7 +99,7 @@ export class Maps {
     const data=world.data;
     this.border=feature(world.boundary,true);
     this.land=data.land.map(([type,p])=>({...feature(p,true),type}));
-    this.roads=data.roads.map(([,kind,width,,,p])=>({...feature(p),kind,width})).sort((a,b)=>a.kind-b.kind);
+    this.roads=world.streets.map(({path,kind,width})=>({...feature(path),kind,width})).sort((a,b)=>a.kind-b.kind);
     this.buildings=data.buildings.map(b=>feature(b[6],true));
     this.rivers=data.rivers.map(([,width,p])=>({...feature(p),width}));
     this.rail=data.rail.filter(([tunnel])=>!tunnel).map(([,p])=>feature(p));

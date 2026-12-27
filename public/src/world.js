@@ -4,7 +4,7 @@ import {gradeRoads,terrainHeight} from './terrain.js'
 import {Viaducts} from './viaducts.js'
 import {forecourtSolids} from './parking.js'
 import {lookoutFooting} from './landmarks.js'
-import {buildPracticeGraph,onSkidpad} from './practice-nav.js'
+import {buildPracticeGraph,onSkidpad,outsidePracticeLots} from './practice-nav.js'
 import {practiceBridge} from './practice-bridge.js'
 import {nanumFloor} from './nanum.js'
 import {clamp, mix, len, distance, closestSegment, polyBounds, inRing, ringsDistance} from './math.js'
@@ -114,6 +114,7 @@ export class World {
     this.water=new Grid(96)
     this.tracks=new Grid(128)
     this.nodes=new Map()
+    this.streets=[]
     this.segments=[]
     this.areas=[]
     this.graph=[]
@@ -144,8 +145,11 @@ export class World {
       }
       return value
     }
-    for(const [index,[name,kind,width,lanes,flags,path]] of data.roads.entries()){
+    for(const [index,[name,kind,width,lanes,flags,source]] of data.roads.entries()){
+      const path=outsidePracticeLots(index,source)
+      if(!path)continue
       const road={index,name,kind,width,lanes,flags,one:!!(flags&1),bridge:!!(flags&2),tunnel:!!(flags&4),circle:!!(flags&8),path}
+      this.streets.push(road)
       const list=addLine(this.roads,path,road,32)
       for(const s of list){
         this.segments.push(s)

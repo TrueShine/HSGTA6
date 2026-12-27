@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {world} from './fixture.mjs'
 import {practiceBridge} from '../public/src/practice-bridge.js'
-import {practiceLanes,practiceStart,skidpad,courseMission} from '../public/src/practice.js'
+import {practiceLanes,practiceStart,skidpad,courseMission,coursePoint,circuitLength} from '../public/src/practice.js'
 
 const gate=world.practice.gate
 const hasPoint=(path,x,z)=>path.some(p=>Math.hypot(p.x-x,p.z-z)<.01)
@@ -28,7 +28,7 @@ test('skidpad and loop branches are linked only through their explicit junctions
   assert.ok(world.isPracticePavement(skidpad.x-skidpad.radius+1,skidpad.z))
   assert.ok(!world.isPracticePavement(skidpad.x-skidpad.radius-2,skidpad.z))
   assert.ok(!world.isPracticePavement(-170,615))
-  // At the southeast edge a farm lane is closer than the practice centreline.
+  // At the southeast edge the practice centreline is well beyond a lane width.
   const edge={x:skidpad.x+32,z:skidpad.z+34,lift:0}
   assert.ok(world.isPracticePavement(edge.x,edge.z))
   assert.ok(world.navPoint(edge.x,edge.z).s.practice)
@@ -45,6 +45,31 @@ test('skidpad and loop branches are linked only through their explicit junctions
   assert.ok(!world.graph.some(n=>n.edges.some(e=>e.s.practice)))
   assert.ok(!world.streetEdges.some(e=>e.s.practice))
   assert.ok(!world.route(street,practiceStart,true).some(p=>p.x===practiceBridge.x&&p.z===practiceBridge.end))
+})
+
+test('the entire racing line and both shoulders stay at ground level through the northwest turn',()=>{
+  for(let d=0;d<circuitLength;d+=.5)for(const side of [-6,0,6]){
+    const {x,z,heading}=coursePoint(d,side)
+    assert.equal(world.viaducts.surface(x,z,0,heading),0,'unexpected ramp at '+[d,side,x,z])
+    assert.equal(world.viaducts.nearestDeck(x,z,.5,null,-1),null)
+  }
+})
+
+test('no public farm lane crosses the race course or the northern training loop',()=>{
+  for(const lane of practiceLanes){
+    if(lane.id==='access'||lane.id==='bridge')continue
+    for(let i=1;i<lane.points.length;i++){
+      const [x,z]=lane.points[i-1],[a,b]=lane.points[i],n=Math.ceil(Math.hypot(a-x,b-z))
+      for(let j=0;j<=n;j++){
+        const p=world.nearest(x+(a-x)*j/n,z+(b-z)*j/n,lane.width/2+5)
+        assert.ok(!p||p.d>(p.s.width+lane.width)/2+1,'road '+p?.s.index+' crosses '+lane.id)
+      }
+    }
+  }
+  assert.ok(!world.nearest(skidpad.x,skidpad.z,skidpad.radius+2))
+  for(const [x,z,index] of [[110.7,1019.7,355],[-286.2,859.2,357],[-401.2,1066.7,977]]){
+    assert.equal(world.nearest(x,z,1,s=>s.index===index)?.s.a.component,world.mainComponent)
+  }
 })
 
 test('street names, pavement and guidance distinguish both streets underneath the practice bridge',()=>{

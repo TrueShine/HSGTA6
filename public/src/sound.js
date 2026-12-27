@@ -1,5 +1,5 @@
 // Procedural vehicle, weather and interaction sounds. The graph is created by a user gesture.
-import {electricCar,flatbed,fleet,motors} from './fleet.js'
+import {electricCar,flatbed,fleet,isExotic,motors} from './fleet.js'
 
 const engines = {
   sport:   {idle:850, limit:6900, cylinders:4, drive:4.10, idleGain:.091, highGain:.13, cutoff:590, bite:1.15, wave:[1,.55,.38,.17,.13,.09,.075,.046]},
@@ -97,6 +97,13 @@ export class Sound {
     this.suspendTimer=null;
     this.lastEffect=new Map();
     this.voices=new Set();
+    this.resetOverrun();
+  }
+
+  resetOverrun() {
+    this.exhaustLoad=0;
+    this.nextCrackle=Infinity;
+    this.popReadyAt=0;
   }
 
   // Call this from the sound button, keyboard input, or another trusted browser gesture.
@@ -105,6 +112,7 @@ export class Sound {
     const activation=++this.activation;
     this.enabled=Boolean(value);
     if (!this.enabled) {
+      this.resetOverrun();
       if (this.context) {
         const now=this.context.currentTime;
         timeConstant(this.master.gain,0,now,.019);
@@ -186,6 +194,8 @@ export class Sound {
     const paused=Boolean(state.paused);
     const audible=this.enabled && this.context?.state==='running';
     const now=this.context?.currentTime;
+    if (!audible || paused || state.walking || state.type!==this.vehicle || !(state.speed>6))
+      this.resetOverrun();
     if (paused!==this.paused) {
       this.paused=paused;
       this.accumulated=0;
@@ -219,6 +229,7 @@ export class Sound {
       const wheelRpm=speed*60/(2*Math.PI*radius);
       const diesel=voice==='truck'||voice==='rexton'||voice==='sportage';
       const loaded=wheelRpm*engine.drive;
+      const previousGear=this.gear, previousRev=this.rpm/engine.limit;
       this.shift=Math.max(0,this.shift-elapsed);
       const rpm=loaded*gears[this.gear],reverse=m4 && state.speed<-.05;
       const up=engine.limit*(m4?.30+.66*throttle:.53+.34*throttle);
@@ -234,6 +245,8 @@ export class Sound {
       if(!audible)return;
       const load=throttle*(this.shift>.14?.45:1);
       const rev=this.rpm/engine.limit;
+      if (state.speed>6 && (m4 || type==='countryman' || (isExotic(type) && type!=='phantom')))
+        this.updateOverrun(now,elapsed,throttle,previousRev,this.gear>previousGear,engine.cylinders);
       const wobble=1+.0035*Math.sin(this.phase*11)+.0018*Math.sin(this.phase*23.63);
       const fire=this.rpm*engine.cylinders/120*wobble;
       const twinBank=engine.cylinders>=8;
@@ -276,8 +289,41 @@ export class Sound {
     this.wet=wet;
   }
 
+  // Load must build under power. Releasing the accelerator consumes it once,
+  // even if the transmission shifts up as soon as the pedal is released.
+  updateOverrun(now,elapsed,throttle,rev,upshift,cylinders) {
+    const loaded=this.exhaustLoad>=.16;
+    if (throttle>.62 && rev>.46) this.exhaustLoad=Math.min(.46,this.exhaustLoad+elapsed);
+    else if (throttle<.25 || rev<.4) this.exhaustLoad=0;
+    else this.exhaustLoad=Math.max(0,this.exhaustLoad-elapsed);
+
+    if (throttle>.30 || this.voices.size>46) this.nextCrackle=Infinity;
+    if (this.voices.size>46) return;
+    if (now>=this.nextCrackle) {
+      if (now-this.nextCrackle<.14) this.exhaustPop(now,.55,cylinders);
+      this.nextCrackle=Infinity;
+    }
+    if (!loaded || now<this.popReadyAt) return;
+    if (throttle<.25 && rev>.43) {
+      this.exhaustPop(now,.70+.30*rev,cylinders);
+      if (Math.random()<.78) this.nextCrackle=now+.058+.073*Math.random();
+      this.popReadyAt=now+.55;
+    } else if (upshift && throttle>.77 && rev>.70 && Math.random()<.28) {
+      this.exhaustPop(now,.62,cylinders);
+      this.popReadyAt=now+.28;
+    }
+  }
+
+  exhaustPop(now,strength,cylinders) {
+    const pitch=(cylinders>=8?.84:1)*(.88+.24*Math.random());
+    // The sharp noise front speaks on phone speakers. A slower, falling
+    // pressure pulse gives the exhaust its hollow low end on headphones.
+    this.burst('bandpass',now,.035+.014*Math.random(),.63*strength,2250*pitch,520*pitch,.82,this.master,.0012);
+    this.burst('sine',now,.083+.027*Math.random(),.23*strength,172*pitch,53*pitch,.74,this.master,.0024);
+  }
+
   // One-shot envelopes reach zero before stopping, including when several effects overlap.
-  burst(kind, start, duration, volume, from, to, q=.74, output=this.master) {
+  burst(kind, start, duration, volume, from, to, q=.74, output=this.master, attackLimit=.012) {
     const ctx=this.context;
     const noisy=kind==='lowpass' || kind==='bandpass' || kind==='highpass';
     const source=noisy?ctx.createBufferSource():ctx.createOscillator();
@@ -296,7 +342,7 @@ export class Sound {
       source.frequency.exponentialRampToValueAtTime(to,start+duration);
       source.connect(envelope);
     }
-    const attack=Math.min(.012,duration*.16);
+    const attack=Math.min(attackLimit,duration*.16);
     envelope.gain.setValueAtTime(0,start);
     envelope.gain.linearRampToValueAtTime(volume,start+attack);
     envelope.gain.exponentialRampToValueAtTime(.00012,start+duration);
