@@ -1,4 +1,5 @@
 import {specs,paints} from './actors.js'
+import {flatbed} from './fleet.js'
 
 const boardingSpeed=1.35
 const rememberedLimit=8
@@ -17,8 +18,9 @@ function distanceToDoor(driver,car) {
     return Math.hypot(curb,Math.max(0,doorway-.80))
   }
   // The usable door sill spans both rows in ordinary passenger vehicles.
-  const length=car.type==='truck'?.68:car.type==='rexton'?1.13:spec.length*.32
-  const center=car.type==='truck'?1.20:car.type==='rexton'?.55:.15
+  const cab=flatbed(car.type)||car.type==='truck'
+  const length=cab?.68:car.type==='rexton'?1.13:spec.length*.32
+  const center=cab?spec.axleFront:car.type==='rexton'?.55:.15
   return Math.hypot(Math.abs(Math.abs(side)-spec.width/2),Math.max(0,Math.abs(along-center)-length))
 }
 
@@ -75,7 +77,7 @@ export function boardVehicle(driver,target) {
     x,z,heading,lift:target.lift||0,y:driver.w.height(x,z)+(target.lift||0),type:target.type,registration:target.registration,
     color:target.color??paints[0],route:target.route??(target.type==='bus'?'220':''),
     destination:target.destination??'',damage:Array.from(target.damage||[]).slice(-16),
-    wheel:target.wheel||0,boost:target.boost??1,car:null,walking:false,
+    wheel:target.wheel||0,rearWheel:target.rearWheel||0,boost:target.boost??1,car:null,walking:false,
     speed:0,lateral:0,roll:0,pitch:0,steer:0,jump:0,vy:0,skid:0,stride:0,
     throttle:0,braking:false,boosting:false,impact:null,lastSafe:{x,z,heading,lift:target.lift||0}
   })

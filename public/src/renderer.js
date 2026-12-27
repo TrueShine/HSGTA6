@@ -1,5 +1,7 @@
 import {ID, look, multiply, ortho, projection, rng, unit, mix} from './math.js'
 import * as src from './shaders.js'
+import {Reflections,captureVS,captureFS} from './reflections.js'
+import {specs} from './actors.js'
 
 // Program-local uniform state. Shared, undamaged meshes require no uploads until
 // the previous body in this pass actually had contact data.
@@ -77,6 +79,7 @@ export class Renderer {
     this.world=program(gl,src.worldVS,src.worldFS)
     this.depth=program(gl,src.shadowVS,src.shadowFS)
     this.sky=program(gl,src.skyVS,src.skyFS)
+    this.reflections=new Reflections(gl,program(gl,captureVS,captureFS))
     this.aniso=gl.getExtension('EXT_texture_filter_anisotropic')
     this.grain=grainTexture(gl)
     this.atlasTexture=gl.createTexture()
@@ -193,6 +196,7 @@ export class Renderer {
     this.syncAtlas()
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND)
     gl.disable(gl.CULL_FACE)
+    this.reflections.update(gl,this.objects,this.atlasTexture,x,y,z,this.quality)
     if(shadows){
       gl.bindFramebuffer(gl.FRAMEBUFFER,this.shadowFrame)
       gl.viewport(0,0,this.shadowSize,this.shadowSize)
@@ -234,6 +238,8 @@ export class Renderer {
     gl.uniform3fv(u.uEye,eye);gl.uniform3f(u.uCar,x,y,z)
     gl.uniform2f(u.uDir,Math.sin(player.heading),-Math.cos(player.heading))
     gl.uniform1f(u.uLights,player.walking?0:1)
+    const size=specs[player.type]
+    gl.uniform4f(u.uCarShape,size.length*.5,size.width*.35,player.braking?1:0,player.speed<-.1?1:0)
     gl.uniform1f(u.uRain,light.rain)
     gl.uniform1f(u.uShadows,shadows?1:0)
     const bind=(n,name,t)=>{
@@ -241,12 +247,19 @@ export class Renderer {
     }
     bind(0,'uAtlas',this.atlasTexture);bind(1,'uGrain',this.grain)
     bind(2,'uDepth',this.shadowDepth);bind(4,'uRoadDetail',this.roadTexture||this.grain)
+    gl.activeTexture(gl.TEXTURE5);gl.bindTexture(gl.TEXTURE_CUBE_MAP,this.reflections.texture)
+    gl.uniform1i(u.uStreet,5)
+    gl.uniform3fv(u.uProbe,this.reflections.origin)
     gl.uniform4fv(u.uInkTile,this.inkTile)
     bind(3,'uGround',this.grain)
-    let previous
+    let previous,vehicle
     const draw=obj=>{
       const {mesh,model}=obj
       this.world.damage(obj.damage)
+      if(vehicle!==!!mesh.vehicle){
+        vehicle=!!mesh.vehicle
+        gl.uniform1i(u.uVehicle,vehicle?1:0)
+      }
       if(previous!==model){gl.uniformMatrix4fv(u.uModel,false,model);previous=model}
       gl.uniform1f(u.uBrake,obj.brake||0)
       if(mesh.tex){

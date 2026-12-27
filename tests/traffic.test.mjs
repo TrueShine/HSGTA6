@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {world} from './fixture.mjs'
-import {Traffic, Path} from '../public/src/traffic.js'
+import {Traffic, Path, streetPath} from '../public/src/traffic.js'
 import {SPAWN, collisions} from '../public/src/driver.js'
 import {closestSegment, distance} from '../public/src/math.js'
 
@@ -105,6 +105,36 @@ test('a parked vehicle on a four-lane stretch of Gwangdeok-ro can be passed on a
     assert.ok(roadAt(v).legal,'passed in an opposing lane')
   }
   assert.ok(v.at>parkedAt+15,'traffic remained queued behind an unobstructed adjacent lane')
+})
+
+test('the 1003 yields when its front corner will sweep across the waiting 200 on the turn',()=>{
+  const sim=new Traffic(world)
+  const bus=(route,destination,at,order,speed)=>{
+    const path=sim.paths.find(p=>p.route===route&&p.destination===destination)
+    const front=path.sample(at+3.4),rear=path.sample(at-3.4)
+    return {...path.sample(at),heading:Math.atan2(front.x-rear.x,rear.z-front.z),
+      path,at,type:'bus',order,speed,hold:0,lift:0}
+  }
+  const turning=bus('1003','세하동',1540.5,1,3.35),waiting=bus('200','천암',2764.5,2,0)
+  const turnAt=d=>bus('1003','세하동',turning.at+d,1,3.35)
+  assert.ok(!collisions(turnAt(6),waiting,.20)&&!collisions(turnAt(10),waiting,.20))
+  assert.ok(collisions(turnAt(9),waiting,.20),'the bus corner enters the reserved clearance')
+  turning.others=[waiting];waiting.others=[turning]
+  sim.crossingPriorities([turning,waiting],0,SPAWN)
+  assert.ok(turning.yieldAt<turning.at+9)
+  assert.equal(waiting.yieldAt,Infinity)
+})
+
+test('local traffic takes an exit on returning to the same roundabout junction',()=>{
+  const ring=world.segments.filter(s=>s.circle&&s.name==='고인돌공원교차로')
+  const lap=ring.reduce((total,s)=>total+s.d,0)
+  const seg=world.nearest(1127,512,30,s=>ring.includes(s)).s
+  const first=seg.a.edges.find(e=>e.s===seg)
+  // Equal random scores favour staying on this shallow, same-name curve.
+  const path=streetPath(first,()=>.5)
+  assert.ok(path.length>lap+25)
+  const afterLap=path.sample(lap+25)
+  assert.equal(world.nearest(afterLap.x,afterLap.z,6,s=>ring.includes(s)),null)
 })
 
 test('crossing buses continue through the central roundabout after their queue forms',()=>{

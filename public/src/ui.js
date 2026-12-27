@@ -5,6 +5,15 @@ import {vehicleNames,paints,paintNames,randomPaint} from './actors.js'
 import {registrationFor} from './registration.js'
 import {SPAWN} from './driver.js'
 import {skies} from './renderer.js'
+import {fleet,electricCar} from './fleet.js'
+
+const garageModels={
+  sport:{make:'기아',year:'2021 · DL3'},...fleet,
+  sportage:{make:'기아',year:'4세대 · QL'},morning:{make:'기아',year:'2세대 · TA'},
+  x5:{make:'기타',year:'2024 · G05'},rexton:{make:'기타',year:'2022 · Q250'},countryman:{make:'기타',year:'2022 · F60'},
+  sedan:{make:'기타',year:'SEDAN'},compact:{make:'기타',year:'COMPACT'},suv:{make:'기타',year:'SUV'},
+  truck:{make:'기타',year:'TRUCK'},bus:{make:'기타',year:'농어촌버스 · 220'}
+}
 
 export const el=id=>document.getElementById(id)
 const svg={
@@ -64,12 +73,10 @@ export class UI {
       if(d.tab)this.open(d.tab)
       if(d.place&&this.select(this.j.places.find(p=>p.id===d.place)))this.maps.center(this.pick)
       if(d.start){this.close();this.j.start(d.start)}
-      if(d.vehicle&&d.vehicle!==this.vehicle){
-        this.vehicle=d.vehicle
-        this.color=this.vehicle===this.p.type?this.p.color:randomPaint(this.vehicle)
-        this.garage()
-      }
-      if(d.paint){this.color=d.paint;this.garage()}
+      if(d.vehicle)this.selectCar(d.vehicle)
+      if(d.paint)this.selectCar(this.vehicle,d.paint)
+      if(d.make)this.filterMake(d.make)
+      if(d.rotate)this.rotateCar(Number(d.rotate)*Math.PI/4)
       if(d.sky){game.weather=+d.sky;this.settings();this.weather()}
     })
     window.addEventListener('resize',()=>{
@@ -101,6 +108,7 @@ export class UI {
     el('hud').inert=true
     document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.getAttribute('data-tab')===tab))
     el('pane').hidden=tab==='map'||launch;el('mapPane').hidden=!el('pane').hidden
+    el('pane').classList.toggle('showroom',tab==='garage')
     el('pane').scrollTop=0
     if(launch){
       this.select(this.j.places[0])
@@ -164,20 +172,81 @@ export class UI {
     el('pane').innerHTML='<div class="kicker">FINISH</div><h2>'+r.mission.title+' 완주</h2><p>'+(r.best?'새로운 최고 기록입니다.':'최고 기록 '+clockText(r.record))+'</p><div class="wordmark" style="font-size:72px;margin:36px 0">'+clockText(r.time)+'</div><div class="buttons">'+btn('자유 주행','resume',true)+'<button class="btn" data-start="'+r.mission.id+'">다시 도전</button><button class="btn" data-tab="missions">다른 미션</button></div>'
   }
   garage(){
-    const models={sport:'2021 · DL3',x5:'2024 · G05',rexton:'2022 · Q250',countryman:'2022 · F60',sportage:'4세대 · QL',morning:'2세대 · TA',
-      sedan:'SEDAN',compact:'COMPACT',suv:'SUV',truck:'TRUCK',bus:'220'}
-    if(!this.numbers.has(this.vehicle))this.numbers.set(this.vehicle,registrationFor(this.vehicle,'220'))
-    this.number=this.numbers.get(this.vehicle)
-    const y=el('pane').scrollTop
-    el('pane').innerHTML='<div class="garage"><div><div class="kicker">GARAGE</div><h2>차고</h2><p>차량을 바꾸면 미션을 종료하고 가까운 도로로 이동합니다.</p><div class="choices">'+
-      Object.keys(models).map(type=>'<button class="choice '+(type===this.vehicle?'active':'')+'" data-vehicle="'+type+'" aria-pressed="'+(type===this.vehicle)+'"><small>'+models[type]+'</small>'+vehicleNames[type]+'</button>').join('')+'</div></div>'+
-      '<div class="vehiclePreview"><canvas id="garageScene" aria-label="선택 차량 미리보기"></canvas><div class="modelName"><h3>'+vehicleNames[this.vehicle]+'</h3><b>'+this.number+'</b></div>'+
-      (this.vehicle!=='bus'?'<div class="swatches">'+paints.map((c,i)=>'<button aria-label="'+paintNames[i]+'" title="'+paintNames[i]+'" data-paint="'+c+'" class="'+(this.color===c?'active':'')+'" style="background-color:'+c+'"></button>').join('')+'</div>':'<p>화순 농어촌버스 220번</p>')+'<div class="buttons">'+btn('이 차량으로 출발','choose',true)+btn('현재 차량 수리','repair')+'</div></div></div>'
-    el('pane').scrollTop=y
+    // Keep the carousel and scroll positions alive when the paint or car changes.
+    this.garageAngle=Math.PI+.82
+    this.garagePaints=new Map([[this.vehicle,this.color]])
+    const entries=Object.entries(garageModels)
+    const groups=['전체','현대','기아','기타']
+    const carButtons=entries.map(([id,car])=>
+      '<button class="choice" data-vehicle="'+id+'" aria-pressed="false"><small>'+car.year+'</small>'+vehicleNames[id]+'</button>').join('')
+    const makes=groups.map((name,i)=>
+      '<button data-make="'+name+'" aria-pressed="'+(i===0)+'">'+name+'</button>').join('')
+    const swatches=paints.map((c,i)=>'<button aria-label="'+paintNames[i]+'" title="'+paintNames[i]+
+      '" data-paint="'+c+'" style="background-color:'+c+'"></button>').join('')
+    el('pane').innerHTML='<div class="garage">'+
+      '<section class="inventory"><div class="kicker">GARAGE</div><h2>차고 <span>'+entries.length+'대</span></h2>'+
+      '<div class="makes" role="group" aria-label="제조사">'+makes+'</div>'+
+      '<div class="choices" id="vehicleList" role="group" aria-label="차량 선택">'+carButtons+'</div></section>'+
+      '<section class="vehiclePreview"><div class="turntable"><canvas id="garageScene" tabindex="0" aria-label="차량 미리보기. 좌우로 밀거나 방향키로 회전"></canvas>'+
+      '<button data-rotate="-1" aria-label="왼쪽으로 회전">‹</button><button data-rotate="1" aria-label="오른쪽으로 회전">›</button></div>'+
+      '<div class="modelName" aria-live="polite"><div><small id="modelYear"></small><h3 id="modelTitle"></h3></div><b id="modelPlate"></b></div>'+
+      '<div class="swatches" id="vehiclePaint" role="group" aria-label="차체 색상">'+swatches+'</div>'+
+      '<p class="garageNote">차량을 바꾸면 미션이 끝나고 가까운 도로로 이동합니다.</p>'+
+      '<div class="buttons">'+btn('이 차량으로 출발','choose',true)+btn('현재 차량 수리','repair')+'</div></section></div>'
+    const scene=el('garageScene')
+    let pointer,last
+    scene.onpointerdown=e=>{
+      if(!e.isPrimary)return
+      pointer=e.pointerId;last=e.clientX;scene.setPointerCapture(pointer)
+    }
+    scene.onpointermove=e=>{
+      if(pointer!==e.pointerId)return
+      this.rotateCar((e.clientX-last)*Math.PI*2/scene.clientWidth)
+      last=e.clientX
+    }
+    scene.onlostpointercapture=()=>{pointer=undefined}
+    scene.onkeydown=e=>{
+      if(e.code!=='ArrowLeft'&&e.code!=='ArrowRight')return
+      this.rotateCar(e.code==='ArrowRight'?Math.PI/8:-Math.PI/8)
+    }
+    this.selectCar(this.vehicle)
+    el('vehicleList').querySelector('.active')?.scrollIntoView({block:'nearest'})
+  }
+  filterMake(make){
+    const matches=id=>make==='전체'||garageModels[id].make===make
+    document.querySelectorAll('[data-make]').forEach(b=>b.setAttribute('aria-pressed',String(b.getAttribute('data-make')===make)))
+    el('vehicleList').querySelectorAll('button').forEach(b=>b.hidden=!matches(b.dataset.vehicle))
+    if(!matches(this.vehicle))this.selectCar(Object.keys(garageModels).find(matches))
+    el('vehicleList').scrollTop=0
+    el('vehicleList').querySelector('.active')?.scrollIntoView({block:'nearest'})
+  }
+  rotateCar(turn){
+    this.garageAngle+=turn
+    this.g.preview=true
+  }
+  selectCar(id,paint=undefined){
+    const info=garageModels[id]
+    this.vehicle=id
+    this.color=paint??this.garagePaints.get(id)??randomPaint(id)
+    this.garagePaints.set(id,this.color)
+    if(!this.numbers.has(id))this.numbers.set(id,registrationFor(id,'220'))
+    this.number=this.numbers.get(id)
+    write('modelYear',(info.make==='기타'?'':info.make+' · ')+info.year)
+    write('modelTitle',vehicleNames[id]);write('modelPlate',this.number)
+    el('modelPlate').classList.toggle('electric',electricCar(id))
+    el('vehiclePaint').hidden=id==='bus'
+    for(const b of el('pane').querySelectorAll('button[data-vehicle],button[data-paint]')){
+      const active=b.getAttribute('data-vehicle')===id||b.getAttribute('data-paint')===this.color
+      b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))
+    }
     this.g.preview=true
   }
   settings(){
-    el('pane').innerHTML='<div class="kicker">PAUSED</div><h2>잠시 정차 중</h2><div class="settings"><div><h3>조작 방법</h3>'+bindings.map(([k,v])=>'<div class="binding"><kbd>'+k+'</kbd><b>'+v+'</b></div>').join('')+'</div><div><h3>시간과 날씨</h3><div class="choices">'+skies.map((s,i)=>'<button data-sky="'+i+'" class="btn '+(this.g.weather===i?'selected':'')+'">'+s.name+'</button>').join('')+'</div><h3>게임 설정</h3><div class="choices">'+btn(this.g.sound.enabled?'소리 끄기':'소리 켜기','sound')+btn('화질 '+(this.g.ren.quality?'높음':'절전'),'quality')+btn('순찰차 추격 '+(this.g.patrol.enabled?'켜짐':'꺼짐'),'patrol')+btn('사진 모드','photo')+btn('도로 복귀','reset')+btn('전체 화면','fullscreen')+'</div><p>전남광주통합특별시 화순군 화순읍<br>69.46 km² · 실제 도로 기반의 게임용 재구성</p><a href="/credits.html" target="_blank" rel="noopener">지도·지형 자료와 저작권 안내 ↗</a></div></div><div class="buttons">'+btn('계속 주행','resume',true)+(this.j.target?btn('경로 종료','cancel'):'')+'</div>'
+    const controls=matchMedia('(pointer:coarse)').matches?[
+      ['조이스틱 ↕','가속 · 제동 및 후진'],['조이스틱 ↔','차량 조향'],['도보 조이스틱','밀어서 이동 · 거리로 속도 조절'],
+      ['오른쪽 페달','가속 · 제동 및 후진'],['화면 드래그','시점 회전'],['하차 · 탑승','정차 후 차량에서 내리거나 타기']
+    ]:bindings
+    el('pane').innerHTML='<div class="kicker">PAUSED</div><h2>잠시 정차 중</h2><div class="settings"><div><h3>조작 방법</h3>'+controls.map(([k,v])=>'<div class="binding"><kbd>'+k+'</kbd><b>'+v+'</b></div>').join('')+'</div><div><h3>시간과 날씨</h3><div class="choices">'+skies.map((s,i)=>'<button data-sky="'+i+'" class="btn '+(this.g.weather===i?'selected':'')+'">'+s.name+'</button>').join('')+'</div><h3>게임 설정</h3><div class="choices">'+btn(this.g.sound.enabled?'소리 끄기':'소리 켜기','sound')+btn('화질 '+(this.g.ren.quality?'높음':'절전'),'quality')+btn('순찰차 추격 '+(this.g.patrol.enabled?'켜짐':'꺼짐'),'patrol')+btn('사진 모드','photo')+btn('도로 복귀','reset')+btn('전체 화면','fullscreen')+'</div><p>전남광주통합특별시 화순군 화순읍<br>69.46 km² · 실제 도로 기반의 게임용 재구성</p><a href="/credits.html" target="_blank" rel="noopener">지도·지형 자료와 저작권 안내 ↗</a></div></div><div class="buttons">'+btn('계속 주행','resume',true)+(this.j.target?btn('경로 종료','cancel'):'')+'</div>'
   }
   update(matrix,time){
     const p=this.p,j=this.j,g=this.g
@@ -198,7 +267,16 @@ export class UI {
       if(available&&available!==p.car)write('boarding',vehicleNames[available.type]+' · 탑승 가능')
       write('enterLabel',label);write('getIn',label);write('handbrake',p.walking?'점프':'제동')
       write('moveLabel',p.walking?'이동':'주행');write('sprintLabel',p.walking?'달리기':'부스트')
-      write('reverse',p.walking?'뒤로':'브레이크')
+      if(this.touchWalking!==p.walking){
+        if(this.touchWalking!==undefined)g.input?.clearTouch()
+        this.touchWalking=p.walking
+        el('hud').classList.toggle('walking',p.walking)
+        el('joystick').setAttribute('aria-label',p.walking?'이동 조이스틱':'주행 조이스틱')
+        write('stickHelp',p.walking?'이동할 방향으로 미세요. 멀리 밀수록 빨리 걷습니다. 방향키로도 이동할 수 있습니다.':
+          '좌우로 밀어 조향하고, 위로 밀어 가속하거나 아래로 밀어 제동·후진하세요. 방향키로도 조작할 수 있습니다.')
+        el('boostButton').setAttribute('aria-label',p.walking?'달리기':'부스트')
+        el('handbrake').setAttribute('aria-label',p.walking?'점프':'핸드브레이크')
+      }
       const patrol=g.patrol
       el('alert').hidden=!patrol.level
       if(patrol.level){
@@ -211,8 +289,9 @@ export class UI {
       el('speed').hidden=p.walking
     }
     const speed=Math.round(Math.abs(p.speed)*3.6)
-    write('digits',String(speed));write('gear',p.speed<-.05?'R':speed<2?'D':String(Math.min(6,Math.floor(speed/33)+1)))
-    const rpm=speed===0?11:19+((speed%33)/33)*68
+    const electric=electricCar(p.type)||p.type==='bus'
+    write('digits',String(speed));write('gear',p.speed<-.05?'R':electric||speed<2?'D':String(Math.min(6,Math.floor(speed/33)+1)))
+    const rpm=electric?clamp(speed*.43+p.throttle*15,0,98):speed===0?11:19+((speed%33)/33)*68
     el('rpm').setAttribute('stroke-dasharray',rpm+' 100')
     el('power').style.width=(p.boost*100)+'%'
     el('charge').style.visibility=p.type==='bus'?'hidden':'visible'

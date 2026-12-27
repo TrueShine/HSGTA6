@@ -285,7 +285,9 @@ export class Scenery {
       for(const s of w.roads.near(x,z,CHUNK*.5+13))street(m,sign,w,s,box,rnd)
     }
     vegetation(m,w,box,rnd,detail)
-    return this.r.upload(m)
+    const tile=this.r.upload(m)
+    tile.district={x,z,radius:CHUNK*.5+18}
+    return tile
   }
   update(camera,player,force=false) {
     const frame=++this.frame

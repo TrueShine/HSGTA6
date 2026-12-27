@@ -563,42 +563,87 @@ function sideDetails(mesh,body) {
   }
 }
 
-/** Append a wheel centered on the origin. Its base radius is 0.34 m and axle is X. */
-export function buildWheel(mesh, detail=true) {
-  const count=detail?20:10;
-  const ring=(i,r,x) => [x,-Math.cos(i*Math.PI*2/count)*r,-Math.sin(i*Math.PI*2/count)*r];
-  const profile = [[-.112,.245],[-.114,.299],[-.072,.34],[.072,.34],[.114,.299],[.112,.245]];
-  for(let j=0;j<profile.length-1;j++) {
-    const [x,r]=profile[j],[xx,rr]=profile[j+1];
-    for(let i=0;i<count;i++){
-      const mid=(i+.5)*Math.PI*2/count + Math.PI;
-      panel(mesh,[ring(i,r,x),ring(i+1,r,x),ring(i+1,rr,xx),ring(i,rr,xx)],
-        [Math.sign((x+xx)/2),Math.cos(mid),Math.sin(mid)],j===2?'#282a2a':'#222528');
+// Machined split spokes, aero inserts and smaller city-car alloys use the
+// same hub and circular tyre envelope. The axle is X, base radius 0.34 m.
+const wheelStyles = {
+  sport:[5,.239,'split'], x5:[5,.246,'split'], countryman:[6,.240,'blade'],
+  sportage:[5,.235,'blade'], rexton:[6,.219,'split'], morning:[7,.212,'blade'],
+  avante:[5,.223,'blade'], sonata:[5,.238,'split'], grandeur:[10,.24,'spindle'],
+  santafe:[6,.231,'block'], sorento:[5,.231,'block'], carnival:[8,.226,'spindle'],
+  ioniq5:[5,.229,'aero'], ev6:[5,.237,'blade'], ray:[4,.218,'block'], casper:[4,.227,'aero'],
+  truck:[6,.204,'steel'], porter:[6,.204,'steel'], bongo:[6,.207,'steel']
+}
+export function buildWheel(mesh,detail=true,type='sport') {
+  const [spokes,rim,style]=detail?(wheelStyles[type]||[5,.222,'split']):[5,.225,'simple']
+  const steps=detail?36:12,tau=Math.PI*2,step=tau/steps
+  const at=(a,r,x)=>[x,r*Math.cos(a),r*Math.sin(a)]
+  function ring(x,r,xx,rr,c,m=0){
+    for(let i=0;i<steps;i++){
+      const a=i*step,b=a+step
+      mesh.quad(at(a,r,x),at(b,r,x),at(b,rr,xx),at(a,rr,xx),c,m)
     }
   }
-  for(const s of [-1,1]) {
-    const outer = .113*s;
-    for(let i=0;i<count;i++){
-      panel(mesh,[ring(i,.245,outer),ring(i+1,.245,outer),ring(i+1,.217,outer),ring(i,.217,outer)],
-        [s,0,0],'#959fa1',metal);
-      panel(mesh,[[s*.085,0,0],ring(i,.22,s*.085),ring(i+1,.22,s*.085)],[s,0,0],'#383e42');
-      if(detail) panel(mesh,[[s*.087,0,0],ring(i,.164,s*.087),ring(i+1,.164,s*.087)],
-        [s,0,0],'#737678',metal);
+  function disk(x,r,c,m=0){
+    for(let i=0;i<steps;i++)mesh.tri([x,0,0],at(i*step,r,x),at((i+1)*step,r,x),c,m)
+  }
+  const shoulder=detail?[[.116,rim-.003],[.121,rim+.022],[.119,.297],[.111,.317],[.099,.331],[.081,.34]]:
+    [[.113,rim-.003],[.114,.298],[.081,.34]]
+  ring(-.081,.34,.081,.34,'#26282a',19)
+  for(const s of [-1,1]){
+    for(let i=1;i<shoulder.length;i++){
+      const [x,r]=shoulder[i-1],[xx,rr]=shoulder[i]
+      ring(x*s,r,xx*s,rr,'#202326',19)
     }
-    const spokes=5;
-    const spoke=(a,r,d) => [s*d,Math.cos(a)*r,Math.sin(a)*r];
+    disk(.078*s,rim,'#13171b')
+    ring(.081*s,rim-.018,.115*s,rim-.012,'#414a54')
+    ring(.115*s,rim-.012,.121*s,rim-.006,'#80878c',6)
+    ring(.121*s,rim-.006,.117*s,rim,'#dce3e6',6)
+    if(detail){
+      disk(.085*s,rim*.74,'#54585a',6)
+      ring(.086*s,rim*.70,.086*s,rim*.74,'#888987',6)
+      ring(.086*s,rim*.43,.086*s,rim*.48,'#313639')
+      disk(.094*s,.074,'#22272b')
+    }
+    const pitch=tau/spokes
     for(let i=0;i<spokes;i++){
-      const a=i*Math.PI*2/spokes;
-      panel(mesh,[spoke(a-.37,.049,.121),spoke(a+.038,.049,.121),spoke(a+.35,.223,.111),
-        spoke(a+.15,.22,.113)],[s,0,0],detail?'#c4c9cd':'#939b9f',metal);
-      if(detail) panel(mesh,[spoke(a+.018,.095,.12),spoke(a+.09,.092,.116),
-        spoke(a-.064,.213,.111),spoke(a-.186,.212,.112)],[s,0,0],'#798790',metal);
-      if(detail) {
-        const bolt=spoke(a,.037,.124);
-        mesh.box(bolt[0],bolt[1],bolt[2],.004,.010,.010,'#c4c8c9',metal);
+      const a=i*pitch
+      // Angles relative to one spoke and radii relative to the rim.
+      const q=(u,v,x)=>at(a+u*pitch,v*rim,x*s)
+      const facet=(a,b,c,d,col,m=6)=>mesh.quad(q(...a),q(...b),q(...c),q(...d),col,m)
+      const silver='#dce0e2',edge='#848d96',graphite='#32373f'
+      if(!detail){
+        facet([-.17,.17,.112],[.14,.17,.112],[.14,.97,.115],[.01,.97,.115],edge)
+      }else if(style==='steel'){
+        facet([-.50,.18,.121],[.50,.18,.121],[.50,.52,.103],[-.50,.52,.103],edge)
+        facet([-.28,.51,.103],[.28,.51,.103],[.19,.89,.108],[-.19,.89,.108],'#98a1a5')
+        facet([-.50,.86,.108],[.50,.86,.108],[.50,.96,.116],[-.50,.96,.116],edge)
+      }else if(style==='aero'||style==='block'||style==='blade'){
+        const swept=style==='blade',wide=style==='aero'
+        const tip=swept?.35:.23,base=wide?-.42:-.23
+        facet([-.34,.19,.107],[.25,.19,.107],[tip+.07,.96,.107],[base,.96,.107],graphite,0)
+        facet([-.22,.20,.118],[.10,.20,.118],[tip,.96,.12],[tip-.14,.96,.12],silver)
+        facet([-.22,.20,.118],[tip-.14,.96,.12],[tip-.20,.94,.11],[-.33,.23,.108],edge)
+        facet([base,.94,.118],[tip,.94,.118],[tip-.07,.77,.114],[base+.05,.67,.114],wide?edge:silver)
+        if(wide)facet([-.26,.34,.119],[-.14,.36,.119],[-.24,.76,.119],[-.36,.70,.119],silver)
+      }else{
+        const tip=style==='spindle'?.125:.215
+        for(const t of [-1,1]){
+          facet([0,.19,.12],[t*.225,.20,.12],[t*(tip+.075),.96,.119],[t*tip,.96,.119],silver)
+          facet([t*.225,.20,.12],[t*.29,.23,.104],[t*(tip+.13),.93,.106],[t*(tip+.075),.96,.119],edge)
+          facet([0,.19,.12],[t*tip,.96,.119],[t*(tip-.048),.94,.109],[0,.29,.108],graphite)
+        }
       }
-      panel(mesh,[[s*.123,0,0],spoke(a,.052,.123),spoke(a+Math.PI*2/spokes,.052,.123)],
-        [s,0,0],'#697781',metal);
+    }
+    disk(.122*s,.052,'#5e676d',6)
+    if(detail){
+      ring(.122*s,.053,.119*s,.063,'#a6adb3',6)
+      disk(.124*s,.028,'#32373f',6)
+      ring(.124*s,.028,.125*s,.032,'#c6c9cd',6)
+      const lugs=type==='morning'||type==='ray'?4:type==='rexton'?6:5
+      for(let j=0;j<lugs;j++){
+        const [x,y,z]=at(j*tau/lugs,.043,.124*s)
+        mesh.box(x,y,z,.006,.010,.010,'#e2e6e7',6)
+      }
     }
   }
 }

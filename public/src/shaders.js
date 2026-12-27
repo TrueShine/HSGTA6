@@ -143,10 +143,14 @@ flat in int vMat;
 in highp vec4 vDamage;
 ${dentUniforms}
 uniform sampler2D uAtlas,uGround,uGrain,uRoadDetail;
+uniform highp samplerCube uStreet;
+uniform vec3 uProbe;
+uniform bool uVehicle;
 uniform sampler2DShadow uDepth;
 uniform vec3 uEye,uHorizon,uSky,uSun,uCar;
 uniform vec2 uDir;
 uniform vec4 uTile,uInkTile;
+uniform vec4 uCarShape;
 uniform float uNight,uTime,uAmber,uBrake,uLights,uShadows,uRain;
 out vec4 outColor;
 ${noise}
@@ -168,6 +172,26 @@ vec3 chrome(vec3 r) {
   float skyline=hash(floor(r.xz*12.))*.17;
   env*=1.-.42*(1.-smoothstep(skyline-.04,skyline+.04,r.y))*step(0.,r.y);
   return env;
+}
+
+// The sky and road fill the directions left clear by the local scenery pass.
+// Mip level approximates the width of a highlight on each kind of finish.
+vec3 streetLight(vec3 r,float blur){
+  vec3 offset=vPos-uProbe;
+  vec3 ray=r+offset*(.065/(1.+.055*dot(offset,offset)));
+  vec4 capture=textureLod(uStreet,ray,blur);
+  float h=max(0.,r.y);
+  vec3 sky=mix(uHorizon,uSky,1.-exp(-4.3*h));
+  vec2 uv=r.xz/(h+.08)*.78+vec2(.008*uTime,6.);
+  float clouds=.65*noise(uv)+.35*noise(uv*2.13);
+  vec3 tint=mix(vec3(1.,.98,.95),vec3(1.,.71,.52),uAmber);
+  tint=mix(tint,vec3(.18,.23,.36),uNight);
+  sky=mix(sky,tint,smoothstep(.5,.80,clouds)*smoothstep(.02,.21,h)*.60);
+  vec3 ground=mix(vec3(.115,.125,.14),vec3(.40,.43,.45),smoothstep(-.6,.10,r.y))*tint;
+  vec3 outside=mix(ground,sky,smoothstep(-.025,.115,r.y));
+  vec3 street=capture.rgb*tint;
+  float local=1.-smoothstep(9.,40.,length(offset));
+  return outside*(1.-local*capture.a)+local*street;
 }
 
 // Streaks stay fixed to the original piece of sheet metal as it is compressed.
@@ -247,21 +271,36 @@ void main(){
   } else if(m==21){
     c*=.81+.33*texture(uGrain,vPos.xz*.003).g;
   } else if(m==1) {
-    gloss=.115+fres*.54;
-    spec=1.05;
-    c*=.89+.15*n.y;
+    if(uVehicle){
+      float value=max(c.r,max(c.g,c.b));
+      gloss=(.255-.114*value)+.48*fres+uRain*.055;
+      spec=1.15;
+      c*=.92+.10*n.y;
+      ambient=.78+.25*smoothstep(.19,.76,vDamage.y);
+    }else{
+      gloss=.115+fres*.54;
+      spec=1.05;
+      c*=.89+.15*n.y;
+    }
   } else if(m==2) {
-    c*=.57;
-    gloss=.42+fres*.42;
+    c*=uVehicle?vec3(.30,.39,.44):vec3(.57);
+    gloss=uVehicle?.34+fres*.52:.42+fres*.42;
     spec=.86;
   } else if(m==6){
-    gloss=.28+fres*.32;spec=.48;
+    gloss=(uVehicle?.42:.28)+fres*.32;spec=.48;
   } else if(m==3 || m==4 || m==5){
     float strength=m==3?.85:(m==4?.21+uBrake*.92:.12+uNight*.96);
+    if(uVehicle){
+      if(m==4){strength=.26+uBrake*1.07+.56*uNight;c*=vec3(1.,.71,.68);}
+      if(m==5)strength=.18+1.23*max(uNight,uRain*.65);
+      gloss=.065;spec=.50;
+    }
     emit=c*strength;
   } else if(m==7 || m==8 || m==9){
     c=texture(uAtlas,vUv/16.).rgb;
+    if(m==9)c*=vColor;
     if(m!=9)emit=c*(m==8?.8:.08+.62*uNight);
+    else if(uVehicle && vDamage.z>0.)emit=c*uNight*.52;
   } else if(m>=10 && m<=14) {
     vec2 f=fract(vUv);
     vec2 id=floor(vUv);
@@ -316,6 +355,25 @@ void main(){
   } else if(m==15){
     c*=.82+.25*texture(uGrain,vPos.xz*.072).g;
     ndl=.28+.72*ndl;ambient=1.02;
+  } else if(m==19){
+    vec3 local=vDamage.xyz;
+    float radial=length(local.yz);
+    float grooves=abs(fract(local.x*23.+.5)-.5);
+    float angle=atan(local.z,local.y)*10.+abs(local.x)*5.;
+    float cuts=abs(fract(angle)-.5);
+    float visible=1.-smoothstep(6.,16.,dist);
+    float tread=(1.-smoothstep(.045,.135,min(grooves,cuts)))*smoothstep(.325,.34,radial);
+    float band=1.-smoothstep(.001,.004,abs(radial-.26));
+    c*=1.+visible*(.27*band-.58*tread);
+    spec=.21;
+    gloss=.035+uRain*.064;
+  } else if(m==22 || m==23){
+    vec2 q=abs(vUv-.5)*2.;
+    vec2 d=q-vec2(.49,.55);
+    float edge=length(max(d,0.))+min(max(d.x,d.y),0.);
+    float a=m==22?.79*(1.-smoothstep(.015,.43,edge)):.89*(1.-smoothstep(.19,.99,length(q)));
+    outColor=vec4(.018,.021,.028,a);
+    return;
   } else if(m==16) {
     // Soft contact shadow. Its geometry follows each vehicle's pitch.
     float a=1.-smoothstep(.23,.5,length((vUv-.5)*vec2(.9,1.)));
@@ -338,17 +396,42 @@ void main(){
   direct=mix(direct,vec3(.20,.22,.32),uNight);
   vec3 lit=c*(amb*ambient*(.91+.1*n.y)+direct*ndl*shadow);
   if(gloss>0.){
-    lit=mix(lit,chrome(refl)*(.64+.36*shadow),gloss);
-    lit+=spec*shadow*pow(max(.0,dot(refl,uSun)),m==20?24.:80.)*vec3(1.,.91,.76)*(1.-uNight*.8);
+    if(uVehicle){
+      float blur=m==2?.65:(m==1?1.25:1.6);
+      vec3 env=streetLight(refl,blur);
+      if(m==2)env*=vec3(.83,.93,1.);
+      lit=mix(lit,env*(.74+.26*shadow),gloss);
+      float alignment=max(0.,dot(refl,uSun));
+      float shine=.69*pow(alignment,430.)+.13*pow(alignment,34.);
+      lit+=spec*shadow*shine*vec3(1.,.94,.82)*(1.-uNight*.9)*(1.-uRain*.84);
+      if(m==1)lit*=.73+.27*smoothstep(.16,.69,vDamage.y);
+    }else{
+      lit=mix(lit,chrome(refl)*(.64+.36*shadow),gloss);
+      lit+=spec*shadow*pow(max(.0,dot(refl,uSun)),m==20?24.:80.)*vec3(1.,.91,.76)*(1.-uNight*.8);
+    }
   }
   if(uNight>.01 && m!=21){
     vec2 local=vPos.xz-uCar.xz;
     float ahead=dot(local,uDir);
     float side=abs(dot(local,vec2(-uDir.y,uDir.x)));
-    float head=smoothstep(1.45,3.7,ahead)*(1.-smoothstep(8.,42.,ahead));
-    head*=1.-smoothstep(1.+ahead*.21,2.+ahead*.28,side);
-    head*=1.-smoothstep(1.7,4.8,abs(vPos.y-uCar.y));
+    float dy=abs(vPos.y-uCar.y);
+    float forward=ahead-uCarShape.x;
+    float lateral=abs(side-uCarShape.y);
+    float head=smoothstep(-.10,1.45,forward)*(1.-smoothstep(8.,42.,forward));
+    float spread=max(0.,forward);
+    head*=1.-smoothstep(.42+spread*.16,1.16+spread*.27,lateral);
+    head*=1.-smoothstep(1.7,4.8,dy);
     lit+=uNight*c*vec3(.94,.91,.75)*head*uLights;
+    // A short pool under each rear lamp follows the actual bumper on wet
+    // pavement, including raised roads. Keep it off the deck below a bridge.
+    float behind=-ahead-uCarShape.x;
+    if(!uVehicle && behind>-.09 && behind<5. && dy<.55 && n.y>.70){
+      float stain=smoothstep(-.09,.18,behind)*exp(-behind*(1.28-uRain*.83));
+      stain*=exp(-lateral*lateral*(5.-2.*uRain))*(1.-smoothstep(.18,.55,dy));
+      vec3 tail=vec3(.24,.024,.013)*(.33+.98*uCarShape.z);
+      tail+=vec3(.175,.18,.194)*uCarShape.w;
+      lit+=tail*stain*uLights*(uNight+.64*uRain);
+    }
     if(m==20){
       float street=texture(uGrain,vPos.xz*.007).g;
       lit+=uNight*c*vec3(.47,.37,.20)*smoothstep(.42,.69,street);

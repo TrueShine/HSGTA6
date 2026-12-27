@@ -1,10 +1,14 @@
 import {bays} from './parking.js'
 import {rng,pick,clamp,distance,wrap,closestSegment,len,mix,lerpAngle} from './math.js'
-import {specs,randomPaint} from './actors.js'
+import {specs,randomPaint,rollWheels} from './actors.js'
 import {collisions} from './driver.js'
+import {fleet} from './fleet.js'
 
-const models=['sedan','morning','sport','truck','suv','sportage','sedan','compact',
-  'sport','sportage','suv','rexton','sedan','truck','sport','morning','countryman','x5']
+const models=['sedan','morning','sport','truck','suv','sportage','rexton','compact',
+  'sport','sportage','truck','morning','countryman','x5',...Object.keys(fleet),
+  'avante','sonata','grandeur','avante','santafe','sorento','carnival']
+const crossingSteps=[0,3,6,10,15,21,28,36]
+const busCrossingSteps=[0,1,2,3,4,5,6,7,8,9,10,13,15,21,28,36]
 const at=(a,b,t)=>({x:mix(a.x,b.x,t),z:mix(a.z,b.z,t)})
 const heading=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z)
 function laneOffset(s, inner=false) {
@@ -136,17 +140,27 @@ export function busPath(world,line) {
   return path
 }
 
-function streetPath(first,rnd,bus=false){
+export function streetPath(first,rnd,bus=false){
   let edge=first
   const points=[], offsets=[], inner=!bus&&rnd()<.58
+  const passedExits=new Set()
   let traveled=0
   for(let i=0;i<130&&traveled<1420;i++){
     const {from,to,s,dir}=edge
     if(!points.length)points.push(from)
     points.push(to);offsets.push(laneOffset(s,inner))
     traveled+=s.d
-    const choices=to.edges.filter(e=>e.to!==from&&e.s.kind>=2)
+    let choices=to.edges.filter(e=>e.to!==from&&e.s.kind>=2)
     if(!choices.length)break
+    // The shallow curve usually scores above every exit. Once the vehicle
+    // returns to an exit it already passed, take a legal road out of the circle.
+    if(s.circle){
+      const exits=choices.filter(e=>!e.s.circle)
+      if(exits.length){
+        if(passedExits.has(to))choices=exits
+        passedExits.add(to)
+      }
+    }else passedExits.clear()
     let best=-Infinity
     for(const e of choices){
       const turn=Math.abs(wrap(e.dir-dir))
@@ -338,17 +352,21 @@ export class Traffic {
   crossingPriorities(active,time,pos) {
     // Reserve the swept area of a turn before either driver enters. Vehicle
     // rectangles include the bus overhang that a centre-line test misses.
-    const steps=[0,3,6,10,15,21,28,36],clock=this.crossingClock??0
+    const clock=this.crossingClock??0
     if(time>=clock && time-clock<.16 && this.crossingClock!==undefined)return
     this.crossingClock=time
     for(const v of active){
       v.yieldAt=Infinity
       if(v.impact||!v.others.length){v.preview=null;continue}
+      // A turning bus can swing a corner across a stopped vehicle between
+      // two consecutive 3 m samples. Inspect the immediate approach metre by metre.
+      const steps=v.type==='bus'?busCrossingSteps:crossingSteps
       v.preview=steps.map(d=>{
         const p=roadPose(v,v.at+d),wheelbase=v.type==='bus'?3.4:1.4
         const a=roadPose(v,v.at+d-wheelbase),b=roadPose(v,v.at+d+wheelbase)
-        return {...p,type:v.type,lift:v.lift,heading:d?heading(a,b):v.heading}
+        return {...p,ahead:d,type:v.type,lift:v.lift,heading:d?heading(a,b):v.heading}
       })
+      v.exitHeading=v.preview[steps.indexOf(15)].heading
     }
     const conflicts=[],waits=new Map(active.map(v=>[v,[]]))
     for(let i=0;i<active.length;i++){
@@ -365,17 +383,17 @@ export class Traffic {
             const leader=longitudinal>=0?o:v
             waits.get(leader===o?v:o).push(leader)
           }
-          if(Math.cos(v.preview[4].heading-o.preview[4].heading)>.82)continue
+          if(Math.cos(v.exitHeading-o.exitHeading)>.82)continue
         }
         let entryA=Infinity,entryB=Infinity
-        for(let a=0;a<steps.length;a++)for(let b=0;b<steps.length;b++){
+        for(let a=0;a<v.preview.length;a++)for(let b=0;b<o.preview.length;b++){
           if(a>=entryA&&b>=entryB)continue
           if(collisions(v.preview[a],o.preview[b],.20)){
             entryA=Math.min(entryA,a);entryB=Math.min(entryB,b)
           }
         }
         if(entryA===Infinity)continue
-        const da=steps[entryA],db=steps[entryB]
+        const da=v.preview[entryA].ahead,db=o.preview[entryB].ahead
         const key=o.order+':'+v.order
         let reservation=this.reservations.get(key)
         if(!reservation||time-reservation.time>1.1) {
@@ -550,7 +568,7 @@ export class Traffic {
     }
     v.at=nextAt;v.x=p.x;v.z=p.z;v.lift=candidate.lift;v.y=candidate.y
     v.speed=ds/dt;v.stuck=v.speed<.4?v.stuck+dt:0
-    v.wheel=(v.wheel+ds/own.radius)%6.283
+    rollWheels(v,ds)
     v.steer=clamp(wrap(turn-v.heading)*3,-1,1)
     v.heading=h
     if(v.at>=path.length-.001){

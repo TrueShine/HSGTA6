@@ -87,7 +87,7 @@ export class Atlas {
     this.plateAssets=assets
     return assets
   }
-  plate(mesh,reg,point) {
+  plate(mesh,reg,point,electric=false) {
     const assets=this.setupPlates()
     const style=/^(전남|광주)/.test(reg)?'yellow':/^\d{2}[가-힣]/.test(reg)?'plain':'blue'
     const key='vehicle-registration:'+reg
@@ -105,7 +105,7 @@ export class Atlas {
       const c=point((left+dw)/width,top/height),d=point(left/width,top/height)
       if(i===undefined||i<0)return mesh.quad(a,b,c,d,plateBackground(style))
       const u=(i%cols+x/width)*16/cols,v=(Math.floor(i/cols)+y/height)*16/rows
-      mesh.quad(a,b,c,d,0xffffff,9,u+w/width*16/cols-.001,v+.001,u+.001,v+h/height*16/rows-.001)
+      mesh.quad(a,b,c,d,electric?0x91d9ff:0xffffff,9,u+w/width*16/cols-.001,v+.001,u+.001,v+h/height*16/rows-.001)
     }
     if(index!==undefined && index>=0)return draw(index,0,0,width,height)
     // Long sessions keep exact registrations using a bounded shared glyph sheet.

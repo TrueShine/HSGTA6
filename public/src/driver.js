@@ -1,16 +1,18 @@
 import {nearestVehicle,boardVehicle} from './boarding.js'
 import {strikeVehicle,strikeWall,tickImpacts} from './impact.js'
-import {specs,paints,vehicleNames} from './actors.js'
+import {specs,paints,vehicleNames,rollWheels} from './actors.js'
+import {vehicleField,flatbed} from './fleet.js'
 import {clamp,damp,distance,lerpAngle,len,mix,wrap} from './math.js'
 
 export const SPAWN={x:1132.43,z:349.2,heading:.005}
 const tuning={
+  ...vehicleField('tuning'),
   sport:[53,7.6,1.03],sedan:[47,5.8,1],compact:[39,5.1,1.08],
   x5:[58,7.9,.99],rexton:[42,4.75,.86],sportage:[47,5.7,.96],
   countryman:[59,8.5,1.1],morning:[39,5.3,1.08],
   suv:[44,5.5,.94],truck:[35,4.1,.9],bus:[27.8,3.25,.77]
 }
-const hoodHeight={bus:3.43,truck:2.16,rexton:1.94,x5:1.84,suv:1.8,sportage:1.75,countryman:1.66}
+const hoodHeight={bus:3.43,truck:2.16,rexton:1.94,x5:1.84,suv:1.8,sportage:1.75,countryman:1.66,...vehicleField('hood')}
 const approach=(v,to,step)=>v+clamp(to-v,-step,step)
 const coord=(v,d,offset=0)=>({
   x:v.x+Math.sin(v.heading)*d+Math.cos(v.heading)*offset,
@@ -35,7 +37,7 @@ export class Driver {
   constructor(world,traffic,emit=()=>{}) {
     this.w=world;this.traffic=traffic;this.emit=emit
     this.cooldown=0;this.walking=false;this.car=null;this.jump=0
-    this.boost=1;this.odometer=0;this.steer=0;this.wheel=0
+    this.boost=1;this.odometer=0;this.steer=0;this.wheel=0;this.rearWheel=0
     this.pursuit=null;this.damage=[];this.shock=0;this.spin=0;this.shower=null
     this.phase=0;this.type='sport';this.color=paints[0];this.registration=undefined
     this.route='220';this.destination='주도리';this.speed=0
@@ -129,12 +131,13 @@ export class Driver {
     }
     if(Math.abs(this.speed)>3){this.emit('hint','속도를 10 km/h 이하로 줄여 주세요');return}
     const sign=this.type==='bus'?1:-1
+    const exit=flatbed(this.type)?specs[this.type].axleFront:0
     for(const side of [sign,-sign]){
       for(const d of [0,1,-1]){
-        const p=coord(this,d,(specs[this.type].width/2+.88)*side)
+        const p=coord(this,exit+d,(specs[this.type].width/2+.88)*side)
         if(!this.canStand(p.x,p.z))continue
         this.car={x:this.x,z:this.z,lift:this.lift,type:this.type,color:this.color,heading:this.heading,route:this.route,registration:this.registration,
-          destination:this.destination,wheel:this.wheel,steer:this.steer,boost:this.boost,damage:this.damage.slice(),speed:0}
+          destination:this.destination,wheel:this.wheel,rearWheel:this.rearWheel,steer:this.steer,boost:this.boost,damage:this.damage.slice(),speed:0}
         this.x=p.x;this.z=p.z;this.speed=0;this.lateral=0;this.walking=true
         this.jump=0;this.vy=0;this.boosting=false;this.skid=0;this.throttle=0
         this.setHeight()
@@ -226,7 +229,7 @@ export class Driver {
     this.lateral=damp(this.lateral,-yaw*this.speed*(.065+this.skid*.16+wet*.045),this.shock>.09?2.9:input.brake?3.6:7.9,dt)
     this.roll=damp(this.roll,clamp(yaw*this.speed*.0024+this.spin*.065,-.17,.17),8,dt)
     this.pitch=damp(this.pitch,this.braking?-.027:(target>0?.009:0),7,dt)
-    this.wheel=(this.wheel+this.speed*dt/specs[this.type].radius)%(Math.PI*2)
+    rollWheels(this,this.speed*dt)
     const p=coord(this,this.speed*dt,this.lateral*dt)
     let block=this.hitAt(p.x,p.z,this.heading)
     let other=null

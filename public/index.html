@@ -50,8 +50,11 @@
     <button data-action="garage"><kbd>G</kbd>차고</button>
   </div>
   <div class="touch" id="steer">
-    <button data-pad="left" aria-label="왼쪽"><span data-icon="left"></span></button>
-    <button data-pad="right" aria-label="오른쪽"><span data-icon="right"></span></button>
+    <div id="joystick" role="group" tabindex="0" aria-label="주행 조이스틱" aria-describedby="stickHelp" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight">
+      <span class="stickMarks" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      <span id="stickKnob" aria-hidden="true"><i></i></span>
+    </div>
+    <span class="srOnly" id="stickHelp">좌우로 밀어 조향하고, 위로 밀어 가속하거나 아래로 밀어 제동·후진하세요. 방향키로도 조작할 수 있습니다.</span>
   </div>
   <div class="touch" id="pedals">
     <button data-pad="back" aria-label="브레이크와 후진" id="reverse">브레이크</button>
@@ -59,7 +62,7 @@
   </div>
   <div class="touch" id="actions">
     <button data-action="interact" id="getIn">하차</button>
-    <button data-pad="sprint" id="boostButton" aria-label="부스트"><span data-icon="bolt"></span></button>
+    <button data-pad="sprint" id="boostButton" aria-label="부스트"><span data-icon="bolt"></span><span class="walkOnly" aria-hidden="true">달리기</span></button>
     <button data-pad="brake" id="handbrake" aria-label="핸드브레이크">제동</button>
   </div>
   <a class="credit" href="/credits.html" target="_blank" rel="noopener">© OpenStreetMap contributors · 지도 출처</a>

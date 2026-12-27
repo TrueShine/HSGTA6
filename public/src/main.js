@@ -160,22 +160,31 @@ class Game {
       {...(base.walking?base.car:base),type:u.vehicle,color:u.color,registration:u.number,route:'220',destination:'주도리',damage:[]}
     p.y=this.world.height(p.x,p.z)+(p.lift||0)
     const aspect=canvas.clientWidth/canvas.clientHeight
-    canvas.width=800;canvas.height=Math.round(800/aspect)
+    canvas.width=start?800:clamp(Math.round(canvas.clientWidth*2),560,1152)
+    canvas.height=Math.round(canvas.width/aspect)
     const special=start?u.pick.id:''
     const target=landmarkViews[special]
     const road=['flyover','underpass','ramp','exit','seoyang','gyori'].includes(special)
     let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+.75
     const length=specs[p.type].length
+    const height=specs[p.type].height||({bus:3.23,truck:2.06,suv:1.74}[p.type]||1.50)
     const distanceToCar=target?8.4:road?8.7:Math.max(5.4,1.47*length)
     for(const offset of [0,-1.5,-.75,Math.PI]){
       const x=p.x-Math.sin(yaw+offset)*distanceToCar,z=p.z+Math.cos(yaw+offset)*distanceToCar
       if(!this.world.hitBuilding(x,z,.4,p.y+2)){yaw+=offset;break}
     }
+    // Orbit the model in place so a wall next to a parked car cannot cut
+    // through the camera. p is a copy. The driver's pose is untouched.
+    if(!start){
+      p.heading=yaw-u.garageAngle
+      p.steer=p.roll=p.pitch=0
+    }
     const fx=Math.sin(yaw),fz=-Math.cos(yaw),d=distanceToCar
-    const high=target?1.98:road?3.15:p.type==='bus'?3.25:2.08
-    const aim=target?2.9:road?1.8:p.type==='bus'?1.54:.93
+    const aim=!start?height*.43+.045:target?2.9:road?1.8:p.type==='bus'?1.54:.93
+    const high=!start?aim+length*.152:target?1.98:road?3.15:p.type==='bus'?3.25:2.08
+    const garageFov=2*Math.atan(Math.max(height*.82,length*.206,length*.655/aspect)/d)
     const c={fx,fz,eye:[p.x-fx*d,p.y+high,p.z-fz*d],target:[p.x,p.y+aim,p.z],
-      fov:target?1.06:road?.89:Math.max(.40,2*Math.atan(1.32*length/(2*aspect*d)))}
+      fov:!start?garageFov:target?1.06:road?.89:Math.max(.40,2*Math.atan(1.32*length/(2*aspect*d)))}
     this.ground.update(p,true)
     this.ground.draw(c)
     this.scenery.update(c,p,true)

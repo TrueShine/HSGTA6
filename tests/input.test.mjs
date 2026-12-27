@@ -1,0 +1,213 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {Input} from '../public/src/input.js'
+import {Driver} from '../public/src/driver.js'
+import {world} from './fixture.mjs'
+
+class Surface{
+  listeners=new Map()
+  addEventListener(name,fn){this.listeners.set(name,fn)}
+  closest(){return this.dataset.action?this:null}
+  contains(target){return target===this}
+  captures=new Set()
+  style={}
+  dataset={}
+  classList=new Set()
+  getBoundingClientRect(){return {left:10,top:20,width:100,height:100}}
+  setPointerCapture(id){this.captures.add(id)}
+  hasPointerCapture(id){return this.captures.has(id)}
+  releasePointerCapture(id){this.captures.delete(id)}
+  pointer(type,id,x=60,y=70){
+    this['onpointer'+type]?.({pointerId:id,clientX:x,clientY:y,button:0,preventDefault(){}})
+  }
+  constructor(){
+    this.classList.remove=this.classList.delete
+    this.classList.contains=this.classList.has
+  }
+}
+
+function controls(t){
+  const stick=new Surface(),knob=new Surface(),canvas=new Surface()
+  knob.offsetWidth=44 // 25 px of travel inside this 100 px pad.
+  const actions=[],drags=[],listeners=new Map()
+  const pads=Object.fromEntries(['forward','back','sprint','brake'].map(name=>{
+    const pad=new Surface()
+    pad.dataset.pad=name
+    return [name,pad]
+  }))
+  const hud=new Surface()
+  let underPointer=null
+  const pointAt=button=>{underPointer=button}
+  const nodes={joystick:stick,stickKnob:knob,hud}
+  const globals={
+    window:{addEventListener:(name,fn)=>listeners.set(name,fn)},
+    HTMLButtonElement:Surface,
+    document:{getElementById:id=>nodes[id],elementFromPoint:()=>underPointer,
+      querySelectorAll:selector=>Object.values(pads).filter(p=>selector==='[data-pad]'||p.classList.has('pressed'))}
+  }
+  for(const [key,value] of Object.entries(globals)){
+    const original=Object.getOwnPropertyDescriptor(globalThis,key)
+    Object.defineProperty(globalThis,key,{configurable:true,value})
+    t.after(()=>original?Object.defineProperty(globalThis,key,original):delete globalThis[key])
+  }
+  const input=new Input(canvas,id=>actions.push(id),(x,y)=>drags.push([x,y]),()=>{})
+  const key=(type,code)=>listeners.get(type)({type,code,preventDefault(){}})
+  return {input,stick,knob,canvas,pads,actions,drags,listeners,key,hud,pointAt}
+}
+
+test('thumbstick has a radial dead zone, proportional travel and a circular limit',t=>{
+  const {input,stick,knob}=controls(t)
+  stick.pointer('down',3,58,72)
+  assert.equal(input.read().forward,0)
+  assert.equal(input.read().turn,0)
+  stick.pointer('move',3,60,56)
+  assert.ok(input.read().forward>.48&&input.read().forward<.51)
+  assert.equal(input.read().turn,0)
+  stick.pointer('move',3,160,-30)
+  const {turn,forward}=input.read()
+  assert.ok(Math.abs(turn-Math.SQRT1_2)<1e-8&&Math.abs(Math.hypot(turn,forward)-1)<1e-8)
+  const visual=knob.style.transform.match(/-?[\d.]+/g).map(Number)
+  assert.ok(Math.abs(Math.hypot(...visual)-25)<1e-5)
+  stick.pointer('move',3,86,73)
+  assert.equal(input.read().turn,1)
+  assert.equal(input.read().forward,0,'horizontal steering tolerates a slight vertical slip')
+  stick.pointer('move',3,58,100)
+  assert.equal(input.read().turn,0)
+  assert.equal(input.read().forward,-1)
+  stick.pointer('up',3)
+  assert.equal(input.read().forward,0)
+  assert.equal(knob.style.transform,'')
+  assert.equal(stick.hasPointerCapture(3),false)
+})
+
+test('stick, pedals, boost and camera track their own fingers',t=>{
+  const {input,stick,canvas,pads,actions,drags}=controls(t)
+  stick.pointer('down',1,78,52)
+  const original=input.read()
+  stick.pointer('down',5,60,105)
+  stick.pointer('up',5)
+  assert.deepEqual(input.read(),original)
+  pads.back.pointer('down',2)
+  pads.sprint.pointer('down',3)
+  canvas.pointer('down',4,100,120)
+  canvas.pointer('down',6,50,60)
+  canvas.pointer('move',6,10,20)
+  canvas.pointer('up',6)
+  canvas.pointer('move',4,115,112)
+  assert.deepEqual(drags,[[15,-8]])
+  assert.equal(input.read().turn,original.turn)
+  assert.equal(input.read().forward,-1)
+  assert.equal(input.read().sprint,true)
+  pads.forward.pointer('down',7)
+  assert.equal(input.read().forward,0,'opposing pedals hold neutral')
+  pads.back.pointer('up',2)
+  assert.equal(input.read().forward,1)
+  pads.brake.pointer('down',8)
+  assert.deepEqual(actions,['jump'])
+  assert.equal(input.read().brake,true)
+  stick.pointer('cancel',1)
+  assert.equal(input.read().turn,0)
+  assert.equal(input.read().forward,1,'lifting the steering thumb keeps the pedal held')
+  pads.forward.pointer('down',9)
+  pads.forward.pointer('up',7)
+  assert.ok(pads.forward.classList.has('pressed'))
+  pads.forward.pointer('cancel',9)
+  assert.ok(!pads.forward.classList.has('pressed'))
+})
+
+test('menu, lost capture, rotation and blur recenter the stick without reactivating stale touches',t=>{
+  const {input,stick,canvas,pads,listeners,drags,key}=controls(t)
+  stick.pointer('down',1,95,70)
+  stick.onlostpointercapture({pointerId:1})
+  assert.equal(input.read().turn,0)
+  stick.pointer('down',2,95,70)
+  pads.forward.pointer('down',3)
+  canvas.pointer('down',4)
+  key('keydown','KeyW')
+  input.clearTouch()
+  stick.pointer('move',2,95,70)
+  canvas.pointer('move',4,100,100)
+  assert.equal(input.read().turn,0)
+  assert.equal(input.read().forward,1,'physical keyboard remains held when touch layout changes')
+  assert.deepEqual(drags,[])
+  key('keyup','KeyW')
+  assert.equal(input.read().forward,0)
+  stick.pointer('down',5,95,70)
+  listeners.get('resize')()
+  assert.equal(input.read().turn,0)
+  stick.pointer('down',6,60,95)
+  key('keydown','ArrowLeft')
+  assert.equal(input.read().turn,-1)
+  listeners.get('blur')()
+  assert.deepEqual(input.read(),{forward:0,turn:0,brake:false,sprint:false,rear:false})
+})
+
+test('walking follows the thumb direction relative to the camera and responds to its distance',t=>{
+  const {input,stick}=controls(t)
+  const player=new Driver(world,null)
+  player.walking=true
+  player.canStand=()=>true
+  const yaw=.7
+  stick.pointer('down',1,72.5,70)
+  for(let i=0;i<100;i++)player.walk(input.read(),1/60,yaw)
+  assert.ok(player.speed>.93&&player.speed<1.02)
+  assert.ok(Math.abs(player.heading-yaw-Math.PI/2)<1e-5)
+  stick.pointer('move',1,40,50)
+  for(let i=0;i<100;i++)player.walk(input.read(),1/60,yaw)
+  assert.ok(player.speed>2.24&&Math.abs(player.heading-yaw+Math.PI/4)<1e-5)
+  stick.pointer('up',1)
+  for(let i=0;i<60;i++)player.walk(input.read(),1/60,yaw)
+  assert.ok(player.speed<.001)
+})
+
+test('one thumb can accelerate, steer, brake and reverse the starting car',t=>{
+  const {input,stick}=controls(t)
+  const player=new Driver(world,null)
+  const simulate=frames=>{
+    for(let i=0;i<frames;i++)player.update(input.read(),1/60,player.heading)
+  }
+  stick.pointer('down',2,60,42)
+  simulate(25)
+  assert.ok(player.speed>2&&player.throttle===1)
+  const previous=player.heading
+  stick.pointer('move',2,80,50)
+  simulate(15)
+  assert.ok(player.steer>.5&&player.heading>previous+.02)
+  stick.pointer('move',2,61,97)
+  simulate(1)
+  assert.equal(player.braking,true)
+  simulate(80)
+  assert.ok(player.speed<-.5)
+})
+
+test('the free thumb can activate a HUD action once while the stick stays held',t=>{
+  const {hud,input,stick,pointAt,actions}=controls(t)
+  const button=new Surface()
+  button.dataset.action='pause'
+  pointAt(button)
+  const tap={target:button,pointerId:2,pointerType:'touch',isPrimary:false,clientX:80,clientY:30,timeStamp:40}
+  const send=(type,overrides={})=>hud.listeners.get(type)({...tap,...overrides})
+  stick.pointer('down',1,80,50)
+  send('pointerdown')
+  send('pointerup')
+  assert.deepEqual(actions,['pause'])
+  assert.ok(input.read().forward>0)
+  let suppressed=false
+  send('click',{isTrusted:true,detail:1,timeStamp:100,preventDefault(){},stopPropagation(){suppressed=true}})
+  assert.equal(suppressed,true)
+  send('pointerdown',{isPrimary:true})
+  send('pointerup',{isPrimary:true})
+  send('pointerdown')
+  send('pointerup',{clientX:100})
+  send('pointerdown')
+  pointAt(null)
+  send('pointerup')
+  pointAt(button)
+  send('pointerdown')
+  send('pointercancel')
+  send('pointerup')
+  send('pointerdown')
+  input.clearTouch()
+  send('pointerup')
+  assert.deepEqual(actions,['pause'])
+})

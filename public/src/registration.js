@@ -1,3 +1,5 @@
+import {vehicleField,electricCar,flatbed} from './fleet.js'
+
 // Per-session non-repeating game registrations. A mixed-radix counter needs no set of past vehicles.
 const privateLetters='가나다라마거너더러머버서어저고노도로모보소오조구누두루무부수우주'
 const privateTypes={
@@ -10,7 +12,7 @@ const counters=new Map()
 export function registrationFor(type,route='',police=false) {
   const isBus=type==='bus'&&!police
   const family=police?'police':isBus?(['228','1003'].includes(String(route))?'광주':'전남')
-    :type==='rexton'||type==='truck'?'cargo':type==='morning'||type==='sportage'?'old':'passenger'
+    :type==='rexton'||type==='truck'||flatbed(type)?'cargo':type==='morning'||type==='sportage'?'old':'passenger'
   const {start,count,letters}=categories[family]
   const capacity=count*letters.length*9000
   let state=counters.get(family)
@@ -28,6 +30,7 @@ export function registrationFor(type,route='',police=false) {
 
 // Centres of the existing physical plate faces (front Y/Z, rear Y/Z).
 const faces={
+  ...vehicleField('plates'),
   sport:[.500,-2.4825,.449,2.4825],morning:[.411,-1.8275,.433,1.8275],
   x5:[.550,-2.466,.833,2.466],countryman:[.491,-2.1485,.735,2.1485],
   sportage:[.571,-2.238,.756,2.238],rexton:[.587,-2.5775,.535,2.5775],
@@ -40,6 +43,6 @@ export function buildPlates(m,atlas,type,registration) {
   const [fy,fz,ry,rz]=faces[type]||faces.sedan
   for(const [dir,y,z] of [[-1,fy,fz],[1,ry,rz]]) {
     const point=(u,v)=>[dir*(u-.5)*.520,y+(.5-v)*.110,z+dir*.005]
-    atlas.plate(m,registration,point)
+    atlas.plate(m,registration,point,electricCar(type))
   }
 }

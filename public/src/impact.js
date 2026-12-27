@@ -1,10 +1,11 @@
 // Short-lived rigid-body motion runs at the same substep as the player's car.
 // Traffic owns lane following again once the vehicle has coasted back to it.
-import {specs} from './actors.js'
+import {specs,rollWheels} from './actors.js'
+import {vehicleField} from './fleet.js'
 import {clamp,closestSegment,distance,lerpAngle,smooth} from './math.js'
 
 const mass={compact:1010,sedan:1480,sport:1460,suv:1940,truck:2320,bus:11000,
-  rexton:2110,x5:2260,sportage:1595,countryman:1650,morning:930}
+  rexton:2110,x5:2260,sportage:1595,countryman:1650,morning:930,...vehicleField('mass')}
 const inertia=v=>mass[v.type]*(specs[v.type].length**2+specs[v.type].width**2)/12
 function axes(v){
   const x=Math.sin(v.heading),z=-Math.cos(v.heading),s=specs[v.type]
@@ -178,7 +179,7 @@ function slide(p,v,dt,blocked){
     }
     return
   }
-  v.wheel=(v.wheel||0)+((x-v.x)*Math.sin(yaw)-(z-v.z)*Math.cos(yaw))/specs[v.type].radius
+  rollWheels(v,(x-v.x)*Math.sin(yaw)-(z-v.z)*Math.cos(yaw))
   v.x=x;v.z=z;v.heading=yaw;v.speed=glide?Math.hypot(h.vx,h.vz):0
 }
 

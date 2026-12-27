@@ -1,4 +1,6 @@
 // Procedural vehicle, weather and interaction sounds. The graph is created by a user gesture.
+import {electricCar,flatbed,fleet} from './fleet.js'
+
 const engines = {
   sport:   {idle:850, limit:6900, cylinders:4, drive:4.10, idleGain:.091, highGain:.13, cutoff:590, bite:1.15, wave:[1,.55,.38,.17,.13,.09,.075,.046]},
   sedan:   {idle:745, limit:5800, cylinders:4, drive:3.72, idleGain:.073, highGain:.10, cutoff:450, bite:.81, wave:[1,.33,.19,.106,.064,.033,.019]},
@@ -12,6 +14,8 @@ const engines = {
   countryman:{idle:850,limit:6600,cylinders:4,drive:3.98,idleGain:.097,highGain:.14,cutoff:675,bite:1.27,wave:[1,.61,.41,.22,.17,.12,.086,.072]},
 };
 const wheelRadii={morning:.285,compact:.30,sport:.33435,sedan:.325,suv:.365,x5:.3738,rexton:.3755,sportage:.35155,countryman:.3411,truck:.33};
+const engineVoices={avante:'sedan',sonata:'sport',grandeur:'sedan',santafe:'suv',sorento:'suv',
+  carnival:'suv',ray:'compact',casper:'morning',porter:'suv',bongo:'suv'};
 const ratios = [3.35,2.10,1.54,1.18,.94,.76];
 const limit = (v, min, max) => Math.min(max, Math.max(min, v));
 const finite = (v, fallback=0) => Number.isFinite(v) ? v : fallback;
@@ -185,18 +189,20 @@ export class Sound {
     this.phase+=elapsed;
     const speed=Math.abs(finite(state.speed)), throttle=level(state.throttle);
     const walking=Boolean(state.walking), wet=level(state.rain);
-    const type=state.type==='bus' || Object.hasOwn(engines,state.type) ? state.type : 'sport';
-    const combustion=!walking && type!=='bus';
+    const type=state.type,ev=electricCar(type),bus=type==='bus';
+    const electric=!walking&&(ev||bus),combustion=!walking&&!electric;
+    const voice=engineVoices[type]||(Object.hasOwn(engines,type)?type:'sport');
     const moving=walking?0:limit(speed/33,0,1.30);
     const slide=walking?0:level(state.skid)*Math.min(1,speed/4.2);
     if (type!==this.vehicle) {
-      this.vehicle=type; this.gear=0; this.shift=0; this.rpm=engines[type]?.idle || 700;
-      if (this.waves.has(type)) this.motor.source.setPeriodicWave(this.waves.get(type));
+      this.vehicle=type; this.gear=0; this.shift=0; this.rpm=engines[voice].idle;
+      this.motor.source.setPeriodicWave(this.waves.get(voice));
     }
     if (combustion) {
-      const engine=engines[type];
-      const wheelRpm=speed*60/(2*Math.PI*(wheelRadii[type]||.34));
-      const diesel=type==='truck'||type==='rexton'||type==='sportage';
+      const engine=engines[voice];
+      const radius=fleet[type]?.spec.radius||wheelRadii[type]||.34;
+      const wheelRpm=speed*60/(2*Math.PI*radius);
+      const diesel=voice==='truck'||voice==='rexton'||voice==='sportage';
       const loaded=wheelRpm*engine.drive;
       this.shift=Math.max(0,this.shift-elapsed);
       const rpm=loaded*ratios[this.gear];
@@ -223,17 +229,17 @@ export class Sound {
       for (const layer of [this.motor,this.mechanics,this.grain])
         timeConstant(layer.gain,0,now,.05);
     }
-    const electric=!walking && type==='bus';
-    const rotation=Math.min(32,speed);
+    const rotation=Math.min(ev?55:32,speed);
     const pull=.10+.90*throttle;
-    timeConstant(this.inverter.source.frequency,164+rotation*19.5,now,.080);
-    timeConstant(this.electricRotor.source.frequency,47+rotation*5.2,now,.085);
-    timeConstant(this.inverter.gain,electric?(.002+.033*pull)*Math.min(1,.17+speed/4):0,now,.065);
-    timeConstant(this.electricRotor.gain,electric?.021+.048*pull*Math.min(1,speed/5):0,now,.07);
+    const levelEV=ev?.55*Math.min(1,speed/2):1;
+    timeConstant(this.inverter.source.frequency,ev?212+rotation*(type==='ev6'?22:19):164+rotation*19.5,now,.080);
+    timeConstant(this.electricRotor.source.frequency,ev?69+rotation*6.9:47+rotation*5.2,now,.085);
+    timeConstant(this.inverter.gain,electric?levelEV*(.002+.033*pull)*Math.min(1,.17+speed/4):0,now,.065);
+    timeConstant(this.electricRotor.gain,electric?levelEV*(.021+.048*pull*Math.min(1,speed/5)):0,now,.07);
     const siren=level(state.siren);
     timeConstant(this.siren.gain,.068*siren*siren,now,.12);
     if(siren>.005)timeConstant(this.siren.source.frequency,750+320*Math.sin(this.phase*4.7),now,.045);
-    const nearby=(electric?0:level(state.nearBus))*(walking?1:.48);
+    const nearby=(bus&&!walking?0:level(state.nearBus))*(walking?1:.48);
     timeConstant(this.nearby.source.frequency,166+nearby*81+3.2*Math.sin(this.phase*.9),now,.24);
     timeConstant(this.nearby.gain,.026*nearby*nearby,now,.19);
     timeConstant(this.road.gain,moving**.70*(.075+.034*wet),now,.16);
@@ -284,7 +290,7 @@ export class Sound {
   }
 
   horn(now) {
-    const lower=this.vehicle==='bus' || this.vehicle==='truck';
+    const lower=this.vehicle==='bus' || this.vehicle==='truck' || flatbed(this.vehicle);
     for (const frequency of lower?[243,309]:[346,431]) {
       const ctx=this.context, osc=ctx.createOscillator(), filter=ctx.createBiquadFilter(), gain=ctx.createGain();
       osc.type='sawtooth'; osc.frequency.setValueAtTime(frequency*.98,now);

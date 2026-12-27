@@ -1,8 +1,27 @@
 const actions={KeyF:'interact',KeyT:'repair',KeyR:'reset',KeyC:'camera',KeyH:'horn',KeyM:'map',KeyJ:'missions',KeyG:'garage',KeyN:'sound',KeyB:'weather',KeyP:'photo',Escape:'pause',KeyV:'rear',Space:'jump'}
 const keys=new Set(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight',...Object.keys(actions)])
+
+function stickAxes(dx,dy,radius){
+  const length=Math.hypot(dx,dy)
+  const travel=Math.min(length,radius)
+  const strength=Math.max(0,(travel/radius-.13)/.87)
+  if(!length)return {x:0,y:0,turn:0,forward:0}
+  const x=dx/length,y=dy/length
+  if(!strength)return {x:dx,y:dy,turn:0,forward:0}
+  // A small cone around each axis tolerates a thumb drifting during straight runs.
+  const vertical=Math.abs(x)<.14,horizontal=Math.abs(y)<.14
+  return {x:x*travel,y:y*travel,
+    turn:vertical?0:(horizontal?Math.sign(x):x)*strength,
+    forward:horizontal?0:-(vertical?Math.sign(y):y)*strength}
+}
+
 export class Input {
   constructor(canvas,action,drag,zoom){
     this.down=new Set();this.pads=new Map()
+    this.stick=document.getElementById('joystick')
+    this.knob=document.getElementById('stickKnob')
+    this.turn=0;this.forward=0;this.stickPointer=null;this.look=null
+    this.hudTouches=new Map()
     const keyboard=e=>{
       if(e.type==='keydown'&&e.key==='Enter'&&!e.repeat&&document.getElementById('overlay')?.classList.contains('starting')&&!(e.target instanceof HTMLButtonElement||e.target instanceof HTMLAnchorElement)){
         e.preventDefault();action('depart');return
@@ -16,19 +35,39 @@ export class Input {
     }
     window.addEventListener('keydown',keyboard);window.addEventListener('keyup',keyboard)
     window.addEventListener('blur',()=>this.clear())
-    let mouse=null
+    window.addEventListener('resize',()=>this.clearTouch())
     canvas.onpointerdown=e=>{
+      if(this.look)return
       canvas.setPointerCapture(e.pointerId)
-      mouse={id:e.pointerId,x:e.clientX,y:e.clientY}
+      this.look={id:e.pointerId,x:e.clientX,y:e.clientY}
     }
     canvas.onpointermove=e=>{
+      const mouse=this.look
       if(mouse?.id!==e.pointerId)return
       drag(e.clientX-mouse.x,e.clientY-mouse.y)
       mouse.x=e.clientX;mouse.y=e.clientY
     }
-    canvas.onlostpointercapture=()=>{mouse=null}
+    canvas.onlostpointercapture=canvas.onpointercancel=canvas.onpointerup=e=>{
+      if(this.look?.id===e.pointerId)this.look=null
+    }
     canvas.oncontextmenu=e=>e.preventDefault()
     canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY)}
+    this.stick.onpointerdown=e=>{
+      if(this.stickPointer!==null||e.button!==0)return
+      e.preventDefault()
+      const bounds=this.stick.getBoundingClientRect()
+      this.stickPointer={id:e.pointerId,x:bounds.left+bounds.width/2,y:bounds.top+bounds.height/2,
+        radius:Math.max(1,(bounds.width-this.knob.offsetWidth)/2-3)}
+      this.stick.setPointerCapture(e.pointerId)
+      this.stick.classList.add('engaged')
+      this.moveStick(e)
+    }
+    this.stick.onpointermove=e=>this.moveStick(e)
+    this.stick.onpointerup=this.stick.onpointercancel=this.stick.onlostpointercapture=e=>{
+      if(this.stickPointer?.id===e.pointerId)this.centerStick()
+    }
+    this.stick.oncontextmenu=e=>e.preventDefault()
+    this.bindHudActions(document.getElementById('hud'),action)
     for(const b of document.querySelectorAll('[data-pad]')){
       if(!(b instanceof HTMLButtonElement))continue
       b.onpointerdown=e=>{
@@ -37,16 +76,64 @@ export class Input {
         b.classList.add('pressed');if(b.dataset.pad==='brake')action('jump')
       }
       b.onlostpointercapture=b.onpointercancel=b.onpointerup=e=>{
-        this.pads.delete(e.pointerId);b.classList.remove('pressed')
+        this.pads.delete(e.pointerId)
+        if(![...this.pads.values()].includes(b.dataset.pad))b.classList.remove('pressed')
       }
       b.oncontextmenu=e=>e.preventDefault()
     }
   }
-  clear(){this.down.clear();this.pads.clear();document.querySelectorAll('.pressed').forEach(b=>b.classList.remove('pressed'))}
+  bindHudActions(hud,action){
+    // Mobile browsers synthesize a click for only the primary finger. Allow
+    // the free thumb to pause, board or change view while the stick is held.
+    let handled=null
+    hud.addEventListener('pointerdown',e=>{
+      handled=null
+      if(e.pointerType!=='touch'||e.isPrimary)return
+      const button=e.target.closest('button[data-action]')
+      if(button)this.hudTouches.set(e.pointerId,{button,x:e.clientX,y:e.clientY})
+    })
+    hud.addEventListener('pointercancel',e=>this.hudTouches.delete(e.pointerId))
+    hud.addEventListener('pointerup',e=>{
+      const start=this.hudTouches.get(e.pointerId)
+      if(!start)return
+      this.hudTouches.delete(e.pointerId)
+      if(Math.hypot(e.clientX-start.x,e.clientY-start.y)>14)return
+      if(!start.button.contains(document.elementFromPoint(e.clientX,e.clientY)))return
+      handled={button:start.button,time:e.timeStamp}
+      action(start.button.dataset.action)
+    })
+    hud.addEventListener('click',e=>{
+      if(handled&&e.isTrusted&&e.detail>0&&e.timeStamp-handled.time<600&&handled.button.contains(e.target)){
+        e.preventDefault();e.stopPropagation();handled=null
+      }
+    },true)
+  }
+  moveStick(e){
+    const p=this.stickPointer
+    if(p?.id!==e.pointerId)return
+    const {x,y,turn,forward}=stickAxes(e.clientX-p.x,e.clientY-p.y,p.radius)
+    this.turn=turn;this.forward=forward
+    this.knob.style.transform='translate('+x+'px,'+y+'px)'
+  }
+  centerStick(){
+    const p=this.stickPointer
+    this.stickPointer=null;this.turn=0;this.forward=0
+    this.stick.classList.remove('engaged')
+    this.knob.style.transform=''
+    if(p&&this.stick.hasPointerCapture(p.id))this.stick.releasePointerCapture(p.id)
+  }
+  clearTouch(){
+    this.centerStick();this.look=null;this.pads.clear();this.hudTouches.clear()
+    document.querySelectorAll('[data-pad].pressed').forEach(b=>b.classList.remove('pressed'))
+  }
+  clear(){this.down.clear();this.clearTouch()}
   read(){
-    const get=(a,b,c)=>this.down.has(a)||this.down.has(b)||[...this.pads.values()].includes(c)
-    return {forward:Number(get('KeyW','ArrowUp','forward'))-Number(get('KeyS','ArrowDown','back')),
-      turn:Number(get('KeyD','ArrowRight','right'))-Number(get('KeyA','ArrowLeft','left')),
+    const held=[...this.pads.values()]
+    const get=(a,b,c)=>this.down.has(a)||this.down.has(b)||held.includes(c)
+    const forward=get('KeyW','ArrowUp','forward'),back=get('KeyS','ArrowDown','back')
+    const right=get('KeyD','ArrowRight','right'),left=get('KeyA','ArrowLeft','left')
+    return {forward:forward||back?Number(forward)-Number(back):this.forward,
+      turn:right||left?Number(right)-Number(left):this.turn,
       brake:get('Space','Space','brake'),sprint:get('ShiftLeft','ShiftRight','sprint'),rear:this.down.has('KeyV')}
   }
 }
