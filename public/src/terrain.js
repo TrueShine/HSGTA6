@@ -2,6 +2,39 @@ import {Mesh} from './mesh.js'
 
 const STEP=4, SIDE=12, FAR=STEP*SIDE, AREA=SIDE*SIDE, VERGE=16
 const key=(i,j)=>i*32768+j
+const WEIGHT=AREA, GROUND=2*AREA, BUFFER=3*AREA
+
+// Adjacent road segments can give a shared vertex different crossfalls.
+// Relax their combined heights over 8 metres, including across tile edges.
+// The two height buffers alternate so every vertex reads the same pass.
+function smoothBeds(e,beds){
+  for(const tile of beds.values())for(let p=0;p<AREA;p++){
+    tile[p]=tile[GROUND+p]+tile[p]/Math.max(1,tile[WEIGHT+p])
+    tile[WEIGHT+p]=.8*Math.min(1,tile[WEIGHT+p])
+  }
+  for(const read of [0,BUFFER]){
+    const write=BUFFER-read
+    for(const [k,tile] of beds){
+      const i=Math.round(k/32768),j=k-i*32768
+      const west=beds.get(k-32768),east=beds.get(k+32768),north=beds.get(k-1),south=beds.get(k+1)
+      for(let z=0;z<SIDE;z++)for(let x=0;x<SIDE;x++){
+        const p=z*SIDE+x,h=tile[read+p],weight=tile[WEIGHT+p]
+        if(!weight){tile[write+p]=h;continue}
+        const a=x?tile[read+p-1]:west?west[read+p+SIDE-1]:e.at(i*FAR-STEP,j*FAR+z*STEP)
+        const b=x<SIDE-1?tile[read+p+1]:east?east[read+p-SIDE+1]:e.at((i+1)*FAR,j*FAR+z*STEP)
+        const c=z?tile[read+p-SIDE]:north?north[read+p+AREA-SIDE]:e.at(i*FAR+x*STEP,j*FAR-STEP)
+        const d=z<SIDE-1?tile[read+p+SIDE]:south?south[read+p-AREA+SIDE]:e.at(i*FAR+x*STEP,(j+1)*FAR)
+        tile[write+p]=h+weight*((a+b+c+d)*.25-h)
+      }
+    }
+  }
+  for(const [k,tile] of beds){
+    const offsets=new Float32Array(AREA)
+    for(let p=0;p<AREA;p++)offsets[p]=tile[p]-tile[GROUND+p]
+    if(offsets.some(v=>v!==0))beds.set(k,offsets)
+    else beds.delete(k)
+  }
+}
 
 // The DEM includes the hillside on both sides of a road cut. Keep the grade
 // along the mapped centreline, allow a little crossfall, then blend the verge
@@ -18,22 +51,21 @@ export function gradeRoads(e,segments){
       const edge=Math.max(0,Math.abs(side)-half),end=Math.max(0,-along,along-s.d)
       const q=(edge*edge+end*end)/(VERGE*VERGE)
       if(q>=1)continue
-      const diff=e.at(x+s.dz*side,z-s.dx*side)-e.at(x,z)
-      const delta=Math.sign(diff)*Math.max(0,Math.abs(diff)-Math.abs(side)*.025)
       const i=Math.floor(x/FAR),j=Math.floor(z/FAR),k=key(i,j)
       let bed=beds.get(k)
-      if(!bed){bed=new Float32Array(2*AREA);beds.set(k,bed)}
+      if(!bed){
+        bed=new Float32Array(4*AREA);beds.set(k,bed)
+        for(let row=0;row<SIDE;row++)for(let col=0;col<SIDE;col++)
+          bed[GROUND+row*SIDE+col]=e.at(i*FAR+col*STEP,j*FAR+row*STEP)
+      }
       const p=((z-j*FAR)*SIDE+x-i*FAR)/STEP,w=(1-q)**3
+      const diff=e.at(x+s.dz*side,z-s.dx*side)-bed[GROUND+p]
+      const delta=Math.sign(diff)*Math.max(0,Math.abs(diff)-Math.abs(side)*.025)
       bed[p]+=delta*w
-      bed[p+AREA]+=w
+      bed[WEIGHT+p]+=w
     }
   }
-  for(const [k,bed] of beds){
-    const offset=new Float32Array(AREA)
-    for(let i=0;i<AREA;i++)offset[i]=bed[i]/Math.max(1,bed[i+AREA])
-    if(offset.some(v=>v!==0))beds.set(k,offset)
-    else beds.delete(k)
-  }
+  smoothBeds(e,beds)
   return beds
 }
 
