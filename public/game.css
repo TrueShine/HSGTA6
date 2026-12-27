@@ -360,10 +360,11 @@ canvas{display:block;touch-action:none;outline:none}
 @media(max-width:660px) and (orientation:portrait){
   #pane.showroom{padding:14px}
   .garage{display:flex;flex-direction:column-reverse;gap:12px}
+  .garage .inventory{flex:1}
   .vehiclePreview{gap:11px;flex-shrink:0}
   .turntable{height:clamp(116px,23dvh,252px)}
   #pane .garage .inventory h2,#pane .inventory .kicker,#pane .garageNote{display:none}
-  #pane .garage .choices{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:5px;gap:6px}
+  #pane .garage .choices{grid-template-columns:repeat(3,minmax(0,1fr));margin:5px 0 0;gap:6px}
   #pane .garage .choice{min-height:51px;gap:5px;font-size:13px;padding:8px 6px}
   #pane .garage .choice small{font-size:12px}
   #pane .garage .btn{font-size:13px;padding:13px 4px}
@@ -385,6 +386,11 @@ canvas{display:block;touch-action:none;outline:none}
   #pane .modelName h3{font-size:16px}
   #pane .garage .btn{padding:11px 3px;font-size:12px}
 }
+@media(orientation:portrait) and (max-height:520px){
+  .garage,.vehiclePreview{gap:6px}
+  .turntable{height:clamp(70px,calc(60dvh - 185px),116px)}
+  .modelName small{display:none}
+}
 @media(orientation:landscape) and (max-height:490px){
   #pane.showroom{padding:8px 12px}
   .garage{gap:12px;grid-template-columns:1fr 1.25fr}
@@ -397,4 +403,11 @@ canvas{display:block;touch-action:none;outline:none}
   .modelName small{display:none}
   .makes button{font-size:12px}
   #pane .garage .btn{padding:9px 1px}
+}
+@media(orientation:landscape) and (max-height:490px) and (max-width:740px){
+  .garage .swatches{grid-template-columns:repeat(6,1fr);row-gap:8px}
+}
+@media(orientation:landscape) and (max-height:290px){
+  #pane.showroom{padding-block:4px}
+  .vehiclePreview{gap:4px}
 }
