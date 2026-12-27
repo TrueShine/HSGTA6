@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#141c22">
+  <meta name="description" content="화순읍의 실제 도로에서 자동차와 농어촌버스를 운전하고, 화순천과 만연사를 둘러보는 3D 오픈월드 웹 게임.">
+  <title>화순 드라이브 · HWASUN DRIVE</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/Pretendard-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/game.css">
+</head>
+<body>
+<canvas id="game" tabindex="0" aria-label="화순읍 3D 게임 화면"></canvas>
+<div id="rain"></div>
+<div id="hud">
+  <div class="shade"></div>
+  <div id="location">
+    <span class="brand" aria-hidden="true"><svg viewBox="0 0 54 39"><path d="M0 33 20 2h11L11 33zm19 0L35 9h10L29 33zm16 0 11-17 7 17Z"/></svg></span>
+    <div><div class="eyebrow" id="village">화순읍 · 광덕리</div><strong id="road">광덕로</strong></div>
+  </div>
+  <div class="toolbar">
+    <button id="weather" data-action="weather" title="시간과 날씨 변경 (B)" aria-label="시간과 날씨 변경"><span data-icon="sun"></span><b id="clock">15:40</b></button>
+    <button id="sound" data-action="sound" title="소리 켜기 (N)" aria-label="소리 켜기"><span data-icon="mute"></span></button>
+    <button data-action="camera" title="시점 변경 (C)" aria-label="시점 변경"><span data-icon="camera"></span></button>
+    <button data-action="pause" title="일시정지 (Esc)" aria-label="일시정지"><span data-icon="pause"></span></button>
+  </div>
+  <button id="missions" data-action="missions" aria-label="미션 선택"><span data-icon="flag"></span><span id="missionTitle">미션 선택</span><kbd>J</kbd></button>
+  <div id="nav" hidden>
+    <div class="turn" id="turn">↑</div><div><div id="navInfo"></div><strong id="navName"></strong></div><b id="navDistance"></b>
+  </div>
+  <div id="flag" hidden><i data-icon="flag"></i><span></span></div>
+  <div id="toast" role="status"></div>
+  <button id="radar" data-action="map" aria-label="화순읍 지도 열기">
+    <canvas id="minimap"></canvas>
+    <span class="mapkey" data-icon="expand"></span>
+  </button>
+  <div id="speed">
+    <svg id="dial" viewBox="0 0 250 214" aria-hidden="true"></svg>
+    <div id="reading"><span id="digits">0</span><div class="unit"><b id="gear">D</b> KM/H</div></div>
+    <div id="charge"><span data-icon="bolt"></span><div><i id="power"></i></div></div>
+  </div>
+  <div class="shortcuts">
+    <span><kbd>WASD</kbd><label id="moveLabel">주행</label></span>
+    <span><kbd>Shift</kbd><label id="sprintLabel">부스트</label></span>
+    <button data-action="interact"><kbd>F</kbd><label id="enterLabel">하차</label></button>
+    <button data-action="map"><kbd>M</kbd>지도</button>
+    <button data-action="garage"><kbd>G</kbd>차고</button>
+  </div>
+  <div class="touch" id="steer">
+    <button data-pad="left" aria-label="왼쪽"><span data-icon="left"></span></button>
+    <button data-pad="right" aria-label="오른쪽"><span data-icon="right"></span></button>
+  </div>
+  <div class="touch" id="pedals">
+    <button data-pad="back" aria-label="브레이크와 후진" id="reverse">브레이크</button>
+    <button data-pad="forward" aria-label="전진" id="gas"><span data-icon="up"></span></button>
+  </div>
+  <div class="touch" id="actions">
+    <button data-action="interact" id="getIn">하차</button>
+    <button data-pad="sprint" id="boostButton" aria-label="부스트"><span data-icon="bolt"></span></button>
+    <button data-pad="brake" id="handbrake" aria-label="핸드브레이크">제동</button>
+  </div>
+  <a class="credit" href="/credits.html" target="_blank" rel="noopener">© OpenStreetMap contributors · 지도 출처</a>
+</div>
+<div id="photo" hidden>
+  <button data-action="photo" aria-label="사진 모드 닫기"><span data-icon="close"></span> 돌아가기</button>
+  <button data-action="capture"><span data-icon="camera"></span> 사진 저장</button>
+</div>
+<div id="overlay" hidden>
+  <section id="menu" role="dialog" aria-modal="true" aria-label="화순 드라이브 메뉴">
+    <header><div class="wordmark">HWASUN <em>DRIVE</em></div><nav>
+      <button data-tab="map">지도</button>
+      <button data-tab="missions">미션</button>
+      <button data-tab="garage">차고</button>
+      <button data-tab="pause">설정</button>
+    </nav><button data-action="resume" class="close" aria-label="게임 계속"><span data-icon="close"></span></button></header>
+    <div id="pane"></div>
+    <div id="mapPane" hidden>
+      <div class="mapwrap"><canvas id="bigmap" aria-label="화순읍 전체 지도"></canvas>
+        <div class="maptools"><button data-action="center" aria-label="내 위치"><span data-icon="locate"></span></button><button data-action="zoomin" aria-label="지도 확대">+</button><button data-action="zoomout" aria-label="지도 축소">−</button></div>
+      </div>
+      <div class="places"><div id="selected"></div><div id="placeList"></div></div>
+    </div>
+  </section>
+</div>
+<div id="loading"><div><div class="wordmark">HWASUN <em>DRIVE</em></div><div class="loadbar"></div><p id="message">화순읍을 불러오는 중입니다</p><button data-action="reload" hidden>다시 열기</button></div></div>
+<noscript>이 게임은 JavaScript와 WebGL 2가 필요합니다.</noscript>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

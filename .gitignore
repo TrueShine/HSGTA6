@@ -1,0 +1,11 @@
+.DS_Store
+.cache/
+.cloudflare/
+.wrangler/
+node_modules/
+__pycache__/
+*.pyc
+.env
+.env.*
+.dev.vars*
+test-results/

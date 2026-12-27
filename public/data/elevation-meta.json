@@ -1,0 +1,34 @@
+{
+  "west": 126.8875,
+  "south": 35.01277777777778,
+  "east": 127.03222222222222,
+  "north": 35.11472222222222,
+  "width": 522,
+  "height": 368,
+  "stepDegrees": 0.0002777777777777778,
+  "type": "int16-le",
+  "units": "metres",
+  "horizontalCRS": "EPSG:4326",
+  "verticalCRS": "EGM2008 (EPSG:3855)",
+  "ordering": "row-major, northwest first",
+  "extentMeaning": "inclusive sample centres",
+  "minElevation": 26,
+  "maxElevation": 921,
+  "source": "Copernicus DEM GLO-30 DGED 2023_1 via OpenTopography",
+  "catalog": "https://portal.opentopography.org/datasetMetadata?otCollectionID=OT.032021.4326.1",
+  "provider": "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM",
+  "license": "https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf",
+  "attribution": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved",
+  "liability": "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30.",
+  "sourceFiles": [
+    {
+      "url": "https://opentopography.s3.sdsc.edu/raster/COP30/COP30_hh/Copernicus_DSM_10_N35_00_E126_00_DEM.tif",
+      "sha256": "b899dd037ca32c7787c495b2ec46908e4026cd0abfdac04a7d07b0db6939a234"
+    },
+    {
+      "url": "https://opentopography.s3.sdsc.edu/raster/COP30/COP30_hh/Copernicus_DSM_10_N35_00_E127_00_DEM.tif",
+      "sha256": "a558f133bab026960fb7fb73f4d46f635ae8c9def8599ec1753329d130501637"
+    }
+  ],
+  "sha256": "155b57254201cd7394631ff565f293fdf58dbe06dcc16d49505339d9a69596d2"
+}

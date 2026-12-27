@@ -1,0 +1,558 @@
+import {rng,pick,clamp,distance,wrap,closestSegment,len,mix,lerpAngle} from './math.js'
+import {specs} from './actors.js'
+import {collisions} from './driver.js'
+
+const carColors=['#faf9f2','#eeeee6','#f0f0ef','#c5cece','#8c9498','#535e67','#363d45','#22262c','#183c54','#9b2825']
+const models=['sedan','compact','sedan','truck','suv','sedan','suv','compact']
+const at=(a,b,t)=>({x:mix(a.x,b.x,t),z:mix(a.z,b.z,t)})
+const heading=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z)
+function laneOffset(s, inner=false) {
+  const lanes=Math.max(1,s.lanes),half=s.width/2
+  if(s.one&&lanes===1)return 0
+  if(!s.one&&lanes===1)return half*.48
+  const laneWidth=s.width/lanes
+  const nextLane=inner&&(s.one?lanes>=2:lanes>=4)
+  return half-laneWidth*(nextLane?1.5:.5)
+}
+
+function rounded(points,bus) {
+  if(points.length<3)return points
+  const list=[points[0]]
+  for(let i=1;i<points.length-1;i++) {
+    const a=points[i-1],b=points[i],c=points[i+1]
+    const d1=distance(a,b),d2=distance(b,c)
+    if(Math.min(d1,d2)<.05)continue
+    const turn=Math.abs(wrap(heading(b,c)-heading(a,b)))
+    if(turn<.11){list.push(b);continue}
+    const d=Math.min(bus?7.4:5,d1*.48,d2*.48)
+    const p=at(b,a,d/d1),q=at(b,c,d/d2)
+    for(let k=0;k<=4;k++){
+      const t=k*.25
+      list.push(at(at(p,b,t),at(b,q,t),t))
+    }
+  }
+  list.push(points.at(-1))
+  return list
+}
+
+export class Path {
+  constructor(points,bus=false,smooth=true){
+    this.route=''
+    this.destination=''
+    this.stops=[]
+    this.points=smooth?rounded(points,bus):points
+    this.length=0
+    this.points[0].s=0
+    for(let i=1;i<this.points.length;i++){
+      const a=this.points[i-1],b=this.points[i]
+      this.length+=distance(a,b);b.s=this.length
+    }
+  }
+  sample(pos) {
+    const p=this.points
+    let lo=1,hi=p.length-1
+    while(lo<hi){
+      const i=(lo+hi)>>1
+      if(p[i].s<pos)lo=i+1
+      else hi=i
+    }
+    const a=p[lo-1],b=p[lo]
+    const t=clamp((pos-a.s)/(b.s-a.s||1),0,1)
+    return {x:mix(a.x,b.x,t),z:mix(a.z,b.z,t),heading:heading(a,b)}
+  }
+  project(x,z,after=-1,before=Infinity){
+    let best=Infinity,pos=-1
+    for(let i=1;i<this.points.length;i++){
+      const a=this.points[i-1],b=this.points[i]
+      if(b.s<after)continue
+      if(a.s>before)break
+      const near=closestSegment(x,z,a.x,a.z,b.x,b.z)
+      const at=mix(a.s,b.s,near.t)
+      if(at>=after&&at<=before&&near.d<best){pos=at;best=near.d}
+    }
+    return {pos,d:best}
+  }
+}
+
+// Offset each directed road segment using its own width and lane count. At a
+// junction the approach and exit each retain their lane until the curved turn.
+function offsetPath(points,offsets,bus){
+  const dirs=[]
+  for(let i=0;i<points.length-1;i++){
+    const a=points[i],b=points[i+1],d=distance(a,b)||1
+    dirs.push({x:(b.x-a.x)/d,z:(b.z-a.z)/d,d})
+  }
+  const lanePoint=(p,u,f,off)=>({x:p.x+u.x*f-u.z*off,z:p.z+u.z*f+u.x*off})
+  const line=[lanePoint(points[0],dirs[0],0,offsets[0])]
+  for(let i=1;i<points.length-1;i++){
+    const p=points[i],a=dirs[i-1],b=dirs[i],left=offsets[i-1],right=offsets[i]
+    const dot=clamp(a.x*b.x+a.z*b.z,-1,1),angle=Math.acos(dot)
+    if(angle<.035&&Math.abs(left-right)<.10) {
+      line.push(lanePoint(p,b,0,right))
+      continue
+    }
+    const width=Math.max(Math.abs(left),Math.abs(right))
+    const trim=clamp((bus?4.4:3.0)*angle+width*Math.sin(angle/2)+Math.abs(left-right)*2,1,13)
+    const da=Math.min(trim,a.d*.45),db=Math.min(trim,b.d*.45)
+    const u=lanePoint(p,a,-da,left),v=lanePoint(p,b,db,right)
+    const c=lanePoint(u,a,da*.70,0),d=lanePoint(v,b,-db*.70,0)
+    line.push(u)
+    const count=angle>1.45?7:4
+    for(let j=1;j<count;j++){
+      const t=j/count,one=1-t
+      line.push({x:one**3*u.x+3*one**2*t*c.x+3*one*t**2*d.x+t**3*v.x,
+        z:one**3*u.z+3*one**2*t*c.z+3*one*t**2*d.z+t**3*v.z})
+    }
+    line.push(v)
+  }
+  line.push(lanePoint(points.at(-1),dirs.at(-1),0,offsets.at(-1)))
+  return new Path(line,bus,false)
+}
+
+export function busPath(world,line) {
+  const [number,destination,ids,coords]=line,points=[],offsets=[]
+  for(let i=0;i<coords.length;i+=2) {
+    const p={x:coords[i],z:coords[i+1]},prev=points.at(-1)
+    if(prev&&distance(prev,p)<.15)continue
+    if(prev){
+      const mid=at(prev,p,.5),angle=heading(prev,p)
+      const road=world.nearest(mid.x,mid.z,22,s=>s.kind>=2&&
+        (s.one?Math.cos(s.angle-angle):Math.abs(Math.cos(s.angle-angle)))>.55)
+      offsets.push(road?laneOffset(road.s):1.28)
+    }
+    points.push(p)
+  }
+  const path=offsetPath(points,offsets,true)
+  path.route=number;path.destination=destination
+  path.stops=[]
+  let after=0
+  for(const id of ids){
+    const [name,x,z]=world.data.stops[id],spot=path.project(x,z,after)
+    if(spot.d>45||spot.pos<0)continue
+    path.stops.push({id,name,at:spot.pos,...path.sample(spot.pos)})
+    after=spot.pos+3
+  }
+  return path
+}
+
+function streetPath(first,rnd,bus=false){
+  let edge=first
+  const points=[], offsets=[], inner=!bus&&rnd()<.58
+  let traveled=0
+  for(let i=0;i<130&&traveled<1420;i++){
+    const {from,to,s,dir}=edge
+    if(!points.length)points.push(from)
+    points.push(to);offsets.push(laneOffset(s,inner))
+    traveled+=s.d
+    const choices=to.edges.filter(e=>e.to!==from&&e.s.kind>=2)
+    if(!choices.length)break
+    let best=-Infinity
+    for(const e of choices){
+      const turn=Math.abs(wrap(e.dir-dir))
+      const score=(e.s.name===s.name?.45:0)+(e.s.kind>=3?.63:0)+Math.cos(turn)*1.35+rnd()*1.37
+      if(score>best){best=score;edge=e}
+    }
+  }
+  return offsetPath(points,offsets,bus)
+}
+
+function roadPose(v,at) {
+  const p=v.path.sample(at),pass=v.pass
+  if(!pass||at<=pass.start||at>=pass.end)return p
+  let blend=1,slope=0
+  if(at<pass.out||at>pass.back){
+    const outward=at<pass.out
+    const length=outward?pass.out-pass.start:pass.end-pass.back
+    const t=(outward?at-pass.start:pass.end-at)/length
+    blend=t*t*(3-2*t)
+    slope=(outward?1:-1)*6*t*(1-t)/length
+  }
+  return {x:p.x+Math.cos(p.heading)*pass.shift*blend,
+    z:p.z+Math.sin(p.heading)*pass.shift*blend,heading:p.heading+Math.atan(pass.shift*slope)}
+}
+
+function vehicle(path,at,type,color,speed,cruise){
+  const data={...path.sample(at),path,at,type,color,speed,cruise,steer:0,wheel:0,hold:0,braking:false,
+    route:path.route,destination:path.destination,stuck:0,terminal:false,deadhead:false,service:path}
+  data.next=path.stops?.findIndex(s=>s.at>at+4)??-1
+  return data
+}
+
+export function lightsGreen(signal,time,perpendicular=false) {
+  return (time+(Math.abs(signal.s.dx)>.7?8:0)+(perpendicular?8:0))%16<7
+}
+
+export class Traffic {
+  constructor(w){
+    this.w=w;this.rnd=rng(821756)
+    this.paths=w.data.lines.map(l=>busPath(w,l))
+    this.buses=[]
+    this.cars=[]
+    for(const path of this.paths) {
+      const count=Math.max(1,Math.ceil(path.length/2450))
+      for(let j=0;j<count;j++) {
+        let at=(j+.27+this.rnd()*.42)*path.length/count
+        for(let k=0;k<45&&this.buses.some(v=>distance(v,path.sample(at))<18);k++) at=(at+21)%path.length
+        this.buses.push(vehicle(path,at,'bus','',8,10.8+this.rnd()*2.6))
+      }
+    }
+    this.cars=[];this.people=[];this.near=[]
+    this.pool=[];this.lastRef={x:Infinity,z:Infinity}
+    this.parked=[]
+    this.timer=0
+    this.nearBus=0
+    this.serial=0;this.reservations=new Map()
+  }
+  reset(pos) {
+    this.cars=[];this.people=[];this.near=[];this.parked=[]
+    this.refresh(pos)
+    for(let i=0;i<26;i++)this.addCar(pos,true)
+    for(let i=0;i<26;i++)this.addPerson(pos,true)
+    this.parking(pos)
+    this.near=[...this.buses,...this.cars].filter(a=>distance(a,pos)<280)
+  }
+  // Place one regularly scheduled service on the opening street. It continues on its BIS route.
+  opening(pos) {
+    const bus=this.buses.find(b=>b.route==='217'&&b.destination==='사평')
+    const snap=bus.path.project(1126,287)
+    if(snap.d<12){
+      Object.assign(bus,vehicle(bus.path,snap.pos,'bus','',5.6,10.6))
+    }
+    for(const b of this.buses) {
+      if(b===bus)continue
+      if(distance(b,pos)<93){
+        b.at=(b.at+188)%b.path.length
+        Object.assign(b,vehicle(b.path,b.at,'bus','',8,b.cruise))
+      }
+    }
+    this.reset(pos)
+  }
+  refresh(pos) {
+    this.lastRef={x:pos.x,z:pos.z}
+    this.pool=this.w.streetEdges.filter(e=>e.s.d>25&&!e.s.tunnel&&
+      Math.min(distance(e.from,pos),distance(e.to,pos))<339)
+    this.walkEdges=this.pool.filter(e=>e.s.kind===3&&!e.s.bridge&&!e.s.one)
+    this.walkEdges.sort((a,b)=>distance(a.from,pos)-distance(b.from,pos))
+    this.walkEdges.length=Math.min(30,this.walkEdges.length)
+  }
+  addCar(pos,initial=false) {
+    if(!this.pool.length)return
+    const rnd=this.rnd
+    for(let i=0;i<14;i++){
+      const e=pick(this.pool,rnd),f=rnd()
+      const p=at(e.from,e.to,f),d=distance(pos,p)
+      if(d<(initial?18:103)||d>(initial?232:320))continue
+      if([...this.cars,...this.buses].some(v=>distance(v,p)<17))continue
+      const path=streetPath(e,rnd)
+      if(path.length-e.s.d*f<95)continue
+      const type=pick(models,rnd)
+      const color=type==='truck'?pick(['#2770a6','#296b9c','#efeee9','#b6c6d1'],rnd):pick(carColors,rnd)
+      const v=vehicle(path,Math.min(path.length-4,e.s.d*f),type,color,6+rnd()*4,9+rnd()*6)
+      if(this.w.hitBuilding(v.x,v.z,1)||!this.w.inside(v.x,v.z)||
+        [...this.cars,...this.buses,pos].some(a=>distance(v,a)<12))continue
+      this.cars.push(v)
+      return
+    }
+  }
+  addPerson(pos,initial=false){
+    if(!this.walkEdges.length)return
+    const rnd=this.rnd
+    for(let i=0;i<10;i++){
+      const e=pick(this.walkEdges,rnd),s=e.s,u=.09+rnd()*.82
+      const off=e.sign*(s.width*.5+1.92)
+      const x=mix(s.ax,s.bx,u)-s.dz*off,z=mix(s.az,s.bz,u)+s.dx*off
+      const d=len(x-pos.x,z-pos.z)
+      if(d<(initial?7:49)||d>170||this.w.hitBuilding(x,z,.43)||this.people.some(p=>len(p.x-x,p.z-z)<3))continue
+      this.people.push({x,z,heading:e.dir,phase:rnd()*6,variant:Math.floor(rnd()*6)+1,
+        stride:.5,speed:.78+rnd()*.74,s,dir:e.sign,t:s.d*u,off})
+      return
+    }
+  }
+  parking(pos){
+    this.parked=[]
+    for(const p of this.w.plots.near(pos.x,pos.z,180)){
+      if(p.type!=='lot'||p.x1-p.x0<10||p.z1-p.z0<9)continue
+      for(let i=-1;i<=1;i++){
+        if(this.parked.length>=14)break
+        const x=p.x+i*2.8,z=p.z,s=this.w.nearest(x,z,16)
+        if(this.w.blocked(x,z,2.5)||s&&s.d<s.s.width*.5+1||distance(pos,{x,z})<7)continue
+        const type=pick(models,this.rnd)
+        this.parked.push({x,z,type,color:pick(carColors,this.rnd),heading:i===0?0:Math.PI,speed:0})
+      }
+    }
+  }
+  tryPassing(v,obstacle,neighbors) {
+    if(!obstacle||obstacle.walking||Math.abs(obstacle.speed||0)>.7||v.pass)return
+    const dx=obstacle.x-v.x,dz=obstacle.z-v.z
+    const ahead=dx*Math.sin(v.heading)-dz*Math.cos(v.heading)
+    if(ahead<5||ahead>33||Math.abs(dx*Math.cos(v.heading)+dz*Math.sin(v.heading))>2.6)return
+    const road=this.w.nearest(v.x,v.z,11,s=>s.kind>=2&&(s.one?s.lanes>=2:s.lanes>=4)&&Math.abs(Math.cos(v.heading-s.angle))>.95)
+    if(!road)return
+    const {s}=road,width=s.width/s.lanes
+    const side=road.side*Math.sign(Math.cos(v.heading-s.angle))
+    const shift=side>laneOffset(s)-width*.5?-width:width
+    const spot=v.path.project(obstacle.x,obstacle.z,v.at,v.at+40)
+    if(spot.pos<0||spot.d>(specs[v.type].width+specs[obstacle.type].width)*.5+.32)return
+    const clear=(specs[v.type].length+specs[obstacle.type].length)/2+1.6
+    const out=spot.pos-clear
+    if(out-v.at<4.8)return
+    const pass={start:v.at,out,back:spot.pos+clear,end:spot.pos+clear+15,shift,obstacle}
+    const moving={...v,pass},base=v.heading
+    // Confirm the full move and merge fit a legal passing lane on the same street.
+    for(let t=pass.start;t<=pass.end;t+=2){
+      const p=roadPose(moving,t)
+      const r=this.w.nearest(p.x,p.z,14,k=>k.name===s.name&&k.lanes===s.lanes&&k.one===s.one&&
+        Math.abs(Math.cos(k.angle-base))>.94)
+      if(!r||r.d+specs[v.type].width/2>s.width/2+.12||
+        (!s.one&&r.side*Math.sign(Math.cos(base-r.s.angle))<specs[v.type].width/2-.15)||
+        collisions({...p,type:v.type},obstacle,.17))return
+    }
+    for(const o of neighbors){
+      if(o===v)continue
+      const x=o.x-v.x,z=o.z-v.z,along=x*Math.sin(base)-z*Math.cos(base)
+      const lateral=x*Math.cos(base)+z*Math.sin(base)
+      if(Math.abs(lateral-shift)<2.65&&along> -Math.max(12,(o.speed||0)*1.7)&&along<35)return
+    }
+    v.pass=pass
+  }
+  crossingPriorities(active,time,pos) {
+    // Reserve the swept area of a turn before either driver enters. Vehicle
+    // rectangles include the bus overhang that a centre-line test misses.
+    const steps=[0,3,6,10,15,21,28,36],clock=this.crossingClock??0
+    if(time>=clock && time-clock<.16 && this.crossingClock!==undefined)return
+    this.crossingClock=time
+    for(const v of active){
+      v.yieldAt=Infinity
+      if(v.impact||!v.others.length){v.preview=null;continue}
+      v.preview=steps.map(d=>{
+        const p=roadPose(v,v.at+d),wheelbase=v.type==='bus'?3.4:1.4
+        const a=roadPose(v,v.at+d-wheelbase),b=roadPose(v,v.at+d+wheelbase)
+        return {...p,type:v.type,heading:d?heading(a,b):v.heading}
+      })
+    }
+    for(let i=0;i<active.length;i++){
+      const v=active[i]
+      if(!v.preview||distance(v,pos)>355)continue
+      for(const o of v.others){
+        if(o.order>=v.order||!o.preview)continue
+        const align=Math.cos(v.heading-o.heading)
+        if(align>.82&&Math.cos(v.preview[4].heading-o.preview[4].heading)>.82)continue
+        let entryA=Infinity,entryB=Infinity
+        for(let a=0;a<steps.length;a++)for(let b=0;b<steps.length;b++){
+          if(a>=entryA&&b>=entryB)continue
+          if(collisions(v.preview[a],o.preview[b],.20)){
+            entryA=Math.min(entryA,a);entryB=Math.min(entryB,b)
+          }
+        }
+        if(entryA===Infinity)continue
+        const da=steps[entryA],db=steps[entryB]
+        const key=o.order+':'+v.order
+        let reservation=this.reservations.get(key)
+        if(!reservation||time-reservation.time>1.1) {
+          const etaA=da/Math.max(2.0,v.speed),etaB=db/Math.max(2.0,o.speed)
+          const first=da===0&&db>0?v:db===0&&da>0?o:
+            v.hold>0&&db>0?o:o.hold>0&&da>0?v:etaA<etaB?v:o
+          reservation={first,time}
+          this.reservations.set(key,reservation)
+        }
+        if(da===0&&db>0)reservation.first=v
+        if(db===0&&da>0)reservation.first=o
+        reservation.time=time
+        const loser=reservation.first===v?o:v
+        const room=reservation.first===v?db:da
+        loser.yieldAt=Math.min(loser.yieldAt,loser.at+Math.max(0,room-3.45))
+      }
+    }
+    for(const [key,r] of this.reservations)if(time-r.time>2)this.reservations.delete(key)
+  }
+  terminal(v,pos) {
+    const service=v.service||v.path
+    if(distance(v,pos)>270 && distance(service.points[0],pos)>270 &&
+      ![...this.buses,...this.cars].some(a=>a!==v&&distance(a,service.points[0])<18)) {
+      Object.assign(v,vehicle(service,0,'bus','',0,v.cruise),{hold:2.5})
+      return
+    }
+    // Visible buses continue on the connected road after service instead of
+    // reappearing at a distant origin. Dispatch starts again only out of view.
+    if(distance(v,pos)>270){v.hold=1.2;return}
+    const match=this.w.nearest(v.x,v.z,18,s=>s.kind>=2&&
+      (s.one?Math.cos(s.angle-v.heading):Math.abs(Math.cos(s.angle-v.heading)))>.55)
+    if(!match){v.hold=2;return}
+    const seg=match.s,from=Math.cos(seg.angle-v.heading)>=0?seg.a:seg.b
+    const edge=from.edges.find(e=>e.s===seg)
+    if(!edge){v.hold=2;return}
+    let path=streetPath(edge,this.rnd,true)
+    const start=path.project(v.x,v.z,-1,edge.s.d+10)
+    if(start.d>6 || start.pos<0 || path.length-start.pos<20){v.hold=2;return}
+    const next=[{x:v.x,z:v.z},...path.points.filter(p=>p.s>start.pos+1)]
+    path=new Path(next,true,false)
+    Object.assign(v,vehicle(path,0,'bus','',0,Math.min(v.cruise,10.2)),
+      {service,route:service.route,destination:'운행 종료',deadhead:true})
+  }
+  move(v,dt,time,pos,close){
+    if(v.impact)return
+    const bus=v.type==='bus',path=v.path
+    if(v.hold>0){
+      v.hold-=dt;v.braking=true;v.speed=0
+      return
+    }
+    if(v.terminal){this.terminal(v,pos);return}
+    if(v.deadhead&&distance(v,pos)>280&&distance(v.service.points[0],pos)>280){
+      this.terminal(v,pos);return
+    }
+    let goal=v.cruise,limitAdvance=Infinity
+    if(v.pass&&v.at>=v.pass.end)v.pass=null
+    const fx=Math.sin(v.heading),fz=-Math.cos(v.heading),own=specs[v.type]
+    const neighbors=v.others||this.near
+    if(close)this.tryPassing(v,pos.walking?pos.car:pos,neighbors)
+    if(v.yieldAt<Infinity){
+      const room=Math.max(0,v.yieldAt-v.at)
+      goal=Math.min(goal,Math.sqrt(2*4.3*room),room*1.65)
+      limitAdvance=Math.min(limitAdvance,room)
+    }
+    if(close || neighbors.length) {
+      const next=roadPose(v,v.at+Math.max(8,v.speed*1.3))
+      const angle=Math.abs(wrap(v.heading-next.heading))
+      if(angle>.16)goal=Math.min(goal,Math.max(3.3,10-angle*4.8))
+      const lead=(p,player)=>{
+        if(p===v||p.done||v.pass?.obstacle===p)return
+        const x=p.x-v.x,z=p.z-v.z,ahead=x*fx+z*fz,side=x*fz-z*fx
+        if(ahead< -1||ahead>38)return
+        const foot=!!p.walking,other=specs[p.type]||specs.sport
+        const otherSpeed=Math.max(0,p.speed||0)
+        const ux=Math.sin(p.heading),uz=-Math.cos(p.heading)
+        const dot=fx*ux+fz*uz,cross=fx*uz-fz*ux
+        if(!foot&&Math.abs(dot)<.79&&Math.abs(cross)>.1&&otherSpeed>.45){
+          const myCross=(x*uz-z*ux)/cross, theirCross=(x*fz-z*fx)/cross
+          if(myCross>own.length*.5&&myCross<29&&theirCross> -other.length*.4&&theirCross<26){
+            const ourTime=myCross/Math.max(v.speed,2),theirTime=theirCross/Math.max(otherSpeed,2)
+            if(theirTime<ourTime+.12&&theirTime>ourTime-2.9){
+              const clearance=myCross-(own.length+other.width)*.5-1.15
+              goal=Math.min(goal,Math.sqrt(Math.max(0,2*3.8*clearance)))
+            }
+          }
+        }
+        if(ahead<=0)return
+        const sideLimit=foot?own.width/2+.37:(own.width+other.width*Math.abs(dot)+other.length*Math.abs(cross))*.5+.09
+        if(Math.abs(side)>sideLimit)return
+        if(!player&&dot<-.64&&Math.abs(side)>(own.width+other.width)*.46)return
+        const gap=own.length/2+(foot?.36:(other.length*Math.abs(dot)+other.width*Math.abs(cross))/2)+1.10
+        const room=Math.max(0,ahead-gap)
+        const leading=foot?0:otherSpeed*Math.max(0,dot)
+        goal=Math.min(goal,Math.max(0,Math.min(room*.91+leading*.68,
+          Math.sqrt(leading*leading+2*3.85*room))))
+      }
+      for(const other of neighbors)lead(other,false)
+      if(close){lead(pos,true);if(pos.walking&&pos.car)lead(pos.car,true)}
+    }
+    if(close){
+      for(const sig of this.w.signals){
+        const x=sig.x-v.x,z=sig.z-v.z,along=x*fx+z*fz
+        const transverse=Math.abs(fx*sig.s.dx+fz*sig.s.dz)<.62
+        const stopLine=own.length/2+Math.max(4.5,sig.s.width*.5)+1.65
+        if(along<stopLine-.42||along>40||Math.abs(x*fz-z*fx)>Math.max(6.5,sig.s.width*.5+1))continue
+        if(!lightsGreen(sig,time,transverse)){
+          const room=Math.max(0,along-stopLine)
+          goal=Math.min(goal,Math.sqrt(2*4.1*room),room*1.38)
+          limitAdvance=Math.min(limitAdvance,room)
+        }
+      }
+    }
+    if(bus&&v.next>=0){
+      const delta=path.stops[v.next].at-v.at
+      if(delta<.62){
+        v.hold=3.8;v.speed=0;v.braking=true
+        v.next=v.next+1>=path.stops.length?-1:v.next+1
+        return
+      }
+      if(delta<32)goal=Math.min(goal,Math.sqrt(4.65*delta))
+    }
+    v.braking=v.speed>goal+.6||goal<.45
+    const speed=v.speed+clamp(goal-v.speed,-dt*7.7,dt*(bus?2.05:3.1))
+    const ds=Math.min(speed*dt,limitAdvance,path.length-v.at)
+    const nextAt=v.at+ds,p=roadPose(v,nextAt),f=bus?3.4:1.4
+    const a=roadPose(v,nextAt-f),b=roadPose(v,nextAt+f),turn=heading(a,b)
+    const h=lerpAngle(v.heading,turn,1-Math.exp(-dt*14))
+    const candidate={...p,type:v.type,heading:h}
+    const occupied=other=>{
+      if(other===v||other.done||Math.abs(other.x-p.x)>12||Math.abs(other.z-p.z)>12)return false
+      if(other.walking){
+        const dx=other.x-p.x,dz=other.z-p.z,fx=Math.sin(h),fz=-Math.cos(h)
+        return Math.abs(dx*fx+dz*fz)<own.length/2+.28 && Math.abs(dx*fz-dz*fx)<own.width/2+.28
+      }
+      return collisions(candidate,other,.025)
+    }
+    if(neighbors.some(occupied)||(close&&(occupied(pos)||(pos.walking&&pos.car&&occupied(pos.car))))){
+      v.speed=0;v.braking=true;v.stuck+=dt
+      return
+    }
+    v.at=nextAt;v.x=p.x;v.z=p.z
+    v.speed=ds/dt;v.stuck=v.speed<.4?v.stuck+dt:0
+    v.wheel=(v.wheel+ds/own.radius)%6.283
+    v.steer=clamp(wrap(turn-v.heading)*3,-1,1)
+    v.heading=h
+    if(v.at>=path.length-.001){
+      if(bus){v.terminal=true;v.speed=0;v.hold=3.8}
+      else v.done=true
+    }
+  }
+  update(pos,dt,time){
+    if(distance(pos,this.lastRef)>73){this.refresh(pos);this.parking(pos)}
+    this.timer+=dt
+    this.nearBus=0;this.near=[]
+    for(const v of this.buses){
+      const d=distance(v,pos)
+      if(d<285||v.impact)this.near.push(v)
+      this.nearBus=Math.max(this.nearBus,1-d/37)
+    }
+    this.near.push(...this.cars)
+    const active=[...this.buses,...this.cars]
+    for(const v of active){v.others=[];v.order??=++this.serial}
+    for(let i=0;i<active.length;i++)for(let j=0;j<i;j++){
+      const v=active[i],o=active[j],x=o.x-v.x,z=o.z-v.z
+      if(x*x+z*z<42*42){v.others.push(o);o.others.push(v)}
+    }
+    this.crossingPriorities(active,time,pos)
+    for(const v of this.buses)this.move(v,dt,time,pos,distance(v,pos)<285)
+    for(const v of this.cars)this.move(v,dt,time,pos,true)
+    this.cars=this.cars.filter(v=>v.impact||(!v.done&&distance(v,pos)<350&&!(v.stuck>18&&distance(v,pos)>65)))
+    for(const p of this.people){
+      if(p.impact)continue
+      const step=p.dir*p.speed*dt,s=p.s
+      // On meeting another walker, keep to separate strips of the same sidewalk.
+      const target=p.off+p.dir*.39
+      const lateral=clamp(target-((p.x-s.ax)*-s.dz+(p.z-s.az)*s.dx),-dt*.66,dt*.66)
+      const x=p.x+step*s.dx-lateral*s.dz,z=p.z+step*s.dz+lateral*s.dx
+      const next={x,z}
+      if(p.t+step<2.5||p.t+step>s.d-2.5||this.w.hitBuilding(x,z,.37)||
+        (distance(pos,next)<1.6&&distance(pos,next)<distance(pos,p))){
+        p.dir*=-1;p.heading=wrap(p.heading+Math.PI)
+      }else{
+        const blocked=this.people.some(q=>q!==p&&distance(next,q)<.62&&distance(next,q)<distance(p,q))
+        if(!blocked){p.x=x;p.z=z;p.t+=step;p.phase+=dt*p.speed*4.4}
+        else {
+          const sideStep={x:p.x-lateral*s.dz,z:p.z+lateral*s.dx}
+          if(!this.w.hitBuilding(sideStep.x,sideStep.z,.35)&&
+            this.people.every(q=>q===p||distance(sideStep,q)>=.61||distance(sideStep,q)>=distance(p,q))){
+            p.x=sideStep.x;p.z=sideStep.z
+          }
+        }
+      }
+    }
+    this.people=this.people.filter(p=>p.impact||distance(pos,p)<188)
+    if(this.timer>.18){
+      this.timer=0
+      if(this.cars.length<26)this.addCar(pos)
+      if(this.people.length<24)this.addPerson(pos)
+    }
+  }
+  draw(actors,cam,player) {
+    const visible=(v,range)=>{
+      const a=v.x-cam.eye[0],b=v.z-cam.eye[2]
+      return a*cam.fx+b*cam.fz>-10&&a*a+b*b<range*range
+    }
+    for(const v of this.near)if(visible(v,v.type==='bus'?250:190))actors.vehicle(v,false,distance(v,player))
+    for(const v of this.parked)if(visible(v,152))actors.vehicle(v,false,distance(v,player))
+    for(const p of this.people)if(visible(p,106))actors.person(p,p.variant,distance(p,player))
+  }
+}

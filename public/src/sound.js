@@ -1,0 +1,355 @@
+// Procedural vehicle, weather and interaction sounds. The graph is created by a user gesture.
+const engines = {
+  sport:   {idle:850, limit:6900, cylinders:4, drive:4.10, idleGain:.091, highGain:.13, cutoff:590, bite:1.15, wave:[1,.55,.38,.17,.13,.09,.075,.046]},
+  sedan:   {idle:745, limit:5800, cylinders:4, drive:3.72, idleGain:.073, highGain:.10, cutoff:450, bite:.81, wave:[1,.33,.19,.106,.064,.033,.019]},
+  compact: {idle:885, limit:6250, cylinders:3, drive:4.24, idleGain:.071, highGain:.097,cutoff:485, bite:.94, wave:[1,.45,.15,.20,.06,.075,.029]},
+  suv:     {idle:725, limit:5750, cylinders:4, drive:3.90, idleGain:.084, highGain:.114,cutoff:420, bite:.88, wave:[1,.43,.25,.095,.096,.05,.025]},
+  truck:   {idle:685, limit:3650, cylinders:4, drive:4.54, idleGain:.10,  highGain:.13, cutoff:620, bite:1.28, wave:[1,.62,.48,.32,.24,.18,.14,.10,.07,.05]},
+};
+const ratios = [3.35,2.10,1.54,1.18,.94,.76];
+const limit = (v, min, max) => Math.min(max, Math.max(min, v));
+const finite = (v, fallback=0) => Number.isFinite(v) ? v : fallback;
+const level = v => v===true ? 1 : limit(finite(v), 0, 1);
+const timeConstant = (param, value, now, seconds) => param.setTargetAtTime(value, now, seconds);
+
+function makeNoise(context) {
+  // Each channel uses a different continuous random sequence for a wide rain field.
+  const length = Math.ceil(context.sampleRate * 1.83);
+  const buffer = context.createBuffer(2, length, context.sampleRate);
+  let seed = 0x28ab31ef;
+  for (let channel=0; channel<2; channel++) {
+    const data = buffer.getChannelData(channel);
+    let pink = 0;
+    for (let i=0; i<length; i++) {
+      seed = (Math.imul(seed,1664525)+1013904223) >>> 0;
+      const white = seed/2147483648-1;
+      pink = .71*pink+.29*white;
+      data[i] = .67*white+.33*pink;
+    }
+    // Crossfade the end into the beginning so repeated wind and rain have no loop click.
+    const fade = Math.min(192, Math.floor(length/8));
+    for (let i=0; i<fade; i++) {
+      const t = i/(fade-1), index = length-fade+i;
+      data[index] = (1-t)*data[index]+t*data[0];
+    }
+  }
+  return buffer;
+}
+
+function noiseLayer(context, destination, buffer, type, frequency, q, offset) {
+  const source=context.createBufferSource(), filter=context.createBiquadFilter(), gain=context.createGain();
+  source.buffer=buffer; source.loop=true;
+  filter.type=type; filter.frequency.value=frequency; filter.Q.value=q;
+  gain.gain.value=0;
+  source.connect(filter); filter.connect(gain); gain.connect(destination);
+  source.start(0, offset);
+  return { source, filter, gain:gain.gain };
+}
+
+function toneLayer(context, destination, type, frequency) {
+  const source=context.createOscillator(), gain=context.createGain();
+  source.type=type; source.frequency.value=frequency;
+  gain.gain.value=0;
+  source.connect(gain); gain.connect(destination); source.start();
+  return { source, gain:gain.gain };
+}
+
+export class Sound {
+  constructor() {
+    this.enabled=false;
+    this.activation=0;
+    this.context=null;
+    this.paused=false;
+    this.vehicle='sport';
+    this.gear=0;
+    this.rpm=engines.sport.idle;
+    this.shift=0;
+    this.accumulated=0;
+    this.stride=0;
+    this.step=0;
+    this.phase=0;
+    this.wet=0;
+    this.suspendTimer=null;
+    this.lastEffect=new Map();
+    this.voices=new Set();
+  }
+
+  // Call this from the sound button, keyboard input, or another trusted browser gesture.
+  async setEnabled(value) {
+    clearTimeout(this.suspendTimer);
+    const activation=++this.activation;
+    this.enabled=Boolean(value);
+    if (!this.enabled) {
+      if (this.context) {
+        const now=this.context.currentTime;
+        timeConstant(this.master.gain,0,now,.019);
+        for (const source of this.voices) {
+          try { source.stop(now+.09); } catch { /* A short effect may have already ended. */ }
+        }
+        this.suspendTimer=setTimeout(()=>{
+          if (!this.enabled && this.context?.state==='running')
+            this.context.suspend().catch(()=>{});
+        },155);
+      }
+      return false;
+    }
+    try {
+      if (!this.context || this.context.state==='closed') {
+        const Audio=globalThis.AudioContext || globalThis.webkitAudioContext;
+        if (!Audio) { this.enabled=false; return false; }
+        this.context=new Audio({latencyHint:'interactive'});
+        try { this.makeGraph(); }
+        catch (error) {
+          const partial=this.context;
+          this.context=null;
+          partial.close().catch(()=>{});
+          throw error;
+        }
+      }
+      const ctx=this.context;
+      const resume=ctx.state==='running' ? undefined : ctx.resume();
+      timeConstant(this.master.gain,this.paused?0:.64,ctx.currentTime,.040);
+      if (resume) await resume;
+      return this.activation===activation && this.enabled && this.context===ctx && ctx.state==='running';
+    } catch {
+      if (this.activation===activation) this.enabled=false;
+      return false;
+    }
+  }
+
+  makeGraph() {
+    const ctx=this.context;
+    this.master=ctx.createGain();
+    this.master.gain.value=0;
+    const dc=ctx.createBiquadFilter(), smooth=ctx.createBiquadFilter();
+    dc.type='highpass'; dc.frequency.value=25; dc.Q.value=.65;
+    smooth.type='lowpass'; smooth.frequency.value=Math.min(8500,ctx.sampleRate*.42); smooth.Q.value=.60;
+    const compressor=ctx.createDynamicsCompressor();
+    compressor.threshold.value=-13; compressor.knee.value=5; compressor.ratio.value=14;
+    compressor.attack.value=.003; compressor.release.value=.17;
+    this.master.connect(dc); dc.connect(smooth); smooth.connect(compressor); compressor.connect(ctx.destination);
+
+    this.noise=makeNoise(ctx);
+    this.exhaust=ctx.createBiquadFilter();
+    this.exhaust.type='lowpass'; this.exhaust.frequency.value=490; this.exhaust.Q.value=.66;
+    this.exhaust.connect(this.master);
+    this.motor=toneLayer(ctx,this.exhaust,'triangle',37);
+    this.mechanics=toneLayer(ctx,this.exhaust,'triangle',76);
+    this.inverter=toneLayer(ctx,this.master,'sine',160);
+    this.electricRotor=toneLayer(ctx,this.master,'triangle',65);
+    this.nearby=toneLayer(ctx,this.master,'sine',190);
+    this.squeal=toneLayer(ctx,this.master,'sine',782);
+    this.grain=noiseLayer(ctx,this.exhaust,this.noise,'bandpass',810,1.15,.151);
+    this.road=noiseLayer(ctx,this.master,this.noise,'bandpass',520,.70,.347);
+    this.wind=noiseLayer(ctx,this.master,this.noise,'lowpass',514,.63,.681);
+    this.rain=noiseLayer(ctx,this.master,this.noise,'highpass',1480,.62,.94);
+    this.skid=noiseLayer(ctx,this.master,this.noise,'bandpass',1340,1.12,1.19);
+    this.waves=new Map();
+    for (const [name,engine] of Object.entries(engines)) {
+      const real=new Float32Array(engine.wave.length+1), imag=new Float32Array(engine.wave.length+1);
+      imag.set(engine.wave,1);
+      this.waves.set(name,ctx.createPeriodicWave(real,imag));
+    }
+    this.motor.source.setPeriodicWave(this.waves.get('sport'));
+    this.vehicle='sport';
+    this.gear=0; this.rpm=engines.sport.idle; this.shift=0;
+    this.lastEffect.clear();
+  }
+
+  update(state={}, dt=1/60) {
+    const paused=Boolean(state.paused);
+    if (!this.enabled || !this.context || this.context.state!=='running') {
+      this.paused=paused;
+      return;
+    }
+    const ctx=this.context, now=ctx.currentTime;
+    if (paused!==this.paused) {
+      this.paused=paused;
+      this.accumulated=0;
+      this.stride=0;
+      timeConstant(this.master.gain,paused?0:.64,now,paused?.021:.055);
+    }
+    if (paused) return;
+    this.accumulated+=limit(finite(dt,1/60),0,.15);
+    // AudioParams interpolate between updates regardless of the rendering frame rate.
+    if (this.accumulated<1/32) return;
+    const elapsed=this.accumulated;
+    this.accumulated=0;
+    this.phase+=elapsed;
+    const speed=Math.abs(finite(state.speed)), throttle=level(state.throttle);
+    const walking=Boolean(state.walking), wet=level(state.rain);
+    const type=state.type==='bus' || Object.hasOwn(engines,state.type) ? state.type : 'sport';
+    const combustion=!walking && type!=='bus';
+    const moving=walking?0:limit(speed/33,0,1.30);
+    const slide=walking?0:level(state.skid)*Math.min(1,speed/4.2);
+    if (type!==this.vehicle) {
+      this.vehicle=type; this.gear=0; this.shift=0; this.rpm=engines[type]?.idle || 700;
+      if (this.waves.has(type)) this.motor.source.setPeriodicWave(this.waves.get(type));
+    }
+    if (combustion) {
+      const engine=engines[type];
+      const wheelRpm=speed*60/(2*Math.PI*(type==='compact'?.30:type==='suv'?.365:.34));
+      const loaded=wheelRpm*engine.drive;
+      this.shift=Math.max(0,this.shift-elapsed);
+      const rpm=loaded*ratios[this.gear];
+      const up=engine.limit*(.53+.34*throttle);
+      if (this.shift===0) {
+        if (rpm>up && this.gear<ratios.length-1) { this.gear++; this.shift=.30; }
+        else if (rpm<engine.idle*1.70 && this.gear>0) { this.gear--; this.shift=.23; }
+      }
+      const idle=engine.idle+throttle*Math.max(0,1-speed/5)*engine.idle*1.1;
+      const target=limit(Math.max(idle,loaded*ratios[this.gear]),engine.idle,engine.limit);
+      this.rpm+=(target-this.rpm)*(1-Math.exp(-elapsed*9));
+      const load=throttle*(this.shift>.14?.45:1);
+      const rev=this.rpm/engine.limit;
+      const wobble=1+.0035*Math.sin(this.phase*11)+.0018*Math.sin(this.phase*23.63);
+      const fire=this.rpm*engine.cylinders/120*wobble;
+      timeConstant(this.motor.source.frequency,fire,now,.037);
+      timeConstant(this.motor.gain,engine.idleGain+engine.highGain*(.24*rev+.76*load),now,.055);
+      timeConstant(this.mechanics.source.frequency,fire*(type==='truck'?1.5:2.013),now,.048);
+      timeConstant(this.mechanics.gain,(type==='truck'?.028:.008)+.024*rev*load,now,.065);
+      timeConstant(this.exhaust.frequency,engine.cutoff+engine.bite*(1950*rev+400*load),now,.08);
+      timeConstant(this.grain.filter.frequency,(type==='truck'?770:530)+this.rpm*.19,now,.10);
+      timeConstant(this.grain.gain,(type==='truck'?.042:.012)+load*.045,now,.075);
+    } else {
+      for (const layer of [this.motor,this.mechanics,this.grain])
+        timeConstant(layer.gain,0,now,.05);
+    }
+    const electric=!walking && type==='bus';
+    const rotation=Math.min(32,speed);
+    const pull=.10+.90*throttle;
+    timeConstant(this.inverter.source.frequency,164+rotation*19.5,now,.080);
+    timeConstant(this.electricRotor.source.frequency,47+rotation*5.2,now,.085);
+    timeConstant(this.inverter.gain,electric?(.002+.033*pull)*Math.min(1,.17+speed/4):0,now,.065);
+    timeConstant(this.electricRotor.gain,electric?.021+.048*pull*Math.min(1,speed/5):0,now,.07);
+    const nearby=(electric?0:level(state.nearBus))*(walking?1:.48);
+    timeConstant(this.nearby.source.frequency,166+nearby*81+3.2*Math.sin(this.phase*.9),now,.24);
+    timeConstant(this.nearby.gain,.026*nearby*nearby,now,.19);
+    timeConstant(this.road.gain,moving**.70*(.075+.034*wet),now,.16);
+    timeConstant(this.road.filter.frequency,270+730*moving+180*wet,now,.16);
+    timeConstant(this.wind.gain,.12*moving*moving,now,.18);
+    timeConstant(this.wind.filter.frequency,370+620*moving,now,.17);
+    timeConstant(this.rain.gain,wet*(walking?.14:.080),now,.29);
+    timeConstant(this.rain.filter.frequency,walking?1410:890,now,.19);
+    timeConstant(this.skid.gain,.147*slide,now,.036);
+    timeConstant(this.skid.filter.frequency,800+670*slide+120*Math.sin(this.phase*8.4),now,.04);
+    timeConstant(this.squeal.source.frequency,598+225*slide+31*Math.sin(this.phase*12),now,.053);
+    timeConstant(this.squeal.gain,.032*slide*slide,now,.042);
+    this.wet=wet;
+    if (walking && speed>.36) {
+      this.stride+=Math.min(speed,6.0)*elapsed;
+      const stepLength=limit(.55+.10*speed,.61,1.08);
+      if (this.stride>=stepLength) {
+        this.stride%=stepLength;
+        this.footstep(speed);
+      }
+    } else this.stride=0;
+  }
+
+  // One-shot envelopes reach zero before stopping, including when several effects overlap.
+  burst(kind, start, duration, volume, from, to, q=.74) {
+    const ctx=this.context;
+    const noisy=kind==='lowpass' || kind==='bandpass' || kind==='highpass';
+    const source=noisy?ctx.createBufferSource():ctx.createOscillator();
+    const envelope=ctx.createGain();
+    let filter;
+    if (noisy) {
+      source.buffer=this.noise;
+      source.loop=true;
+      filter=ctx.createBiquadFilter(); filter.type=kind; filter.Q.value=q;
+      filter.frequency.setValueAtTime(from,start);
+      filter.frequency.exponentialRampToValueAtTime(to,start+duration);
+      source.connect(filter); filter.connect(envelope);
+    } else {
+      source.type=kind;
+      source.frequency.setValueAtTime(from,start);
+      source.frequency.exponentialRampToValueAtTime(to,start+duration);
+      source.connect(envelope);
+    }
+    const attack=Math.min(.012,duration*.16);
+    envelope.gain.setValueAtTime(0,start);
+    envelope.gain.linearRampToValueAtTime(volume,start+attack);
+    envelope.gain.exponentialRampToValueAtTime(.00012,start+duration);
+    envelope.gain.linearRampToValueAtTime(0,start+duration+.009);
+    envelope.connect(this.master);
+    this.voices.add(source);
+    source.onended=()=>{
+      this.voices.delete(source); source.disconnect(); filter?.disconnect(); envelope.disconnect();
+    };
+    if (noisy) source.start(start,Math.random()*1.50); else source.start(start);
+    source.stop(start+duration+.014);
+  }
+
+  horn(now) {
+    const lower=this.vehicle==='bus' || this.vehicle==='truck';
+    for (const frequency of lower?[243,309]:[346,431]) {
+      const ctx=this.context, osc=ctx.createOscillator(), filter=ctx.createBiquadFilter(), gain=ctx.createGain();
+      osc.type='sawtooth'; osc.frequency.setValueAtTime(frequency*.98,now);
+      osc.frequency.exponentialRampToValueAtTime(frequency,now+.025);
+      filter.type='lowpass'; filter.frequency.value=lower?1130:1440; filter.Q.value=.67;
+      gain.gain.setValueAtTime(0,now); gain.gain.linearRampToValueAtTime(.068,now+.017);
+      gain.gain.setTargetAtTime(.044,now+.06,.045);
+      gain.gain.setTargetAtTime(.00012,now+.247,.019);
+      osc.connect(filter); filter.connect(gain); gain.connect(this.master);
+      this.voices.add(osc);
+      osc.onended=()=>{this.voices.delete(osc);osc.disconnect();filter.disconnect();gain.disconnect();};
+      osc.start(now); osc.stop(now+.389);
+    }
+  }
+
+  footstep(speed) {
+    const now=this.context.currentTime, strength=limit(.70+speed*.14,.72,1.42);
+    const alternate=(this.step++%2)?1.10:.94;
+    this.burst('lowpass',now,.094,.23*strength,530*alternate,105);
+    this.burst('bandpass',now+.017,.085,.13*strength,1020*alternate+this.wet*970,430,.93);
+    this.burst('sine',now,.073,.064*strength,81*alternate,45);
+  }
+
+  play(name) {
+    if (!this.enabled || this.paused || this.context?.state!=='running') return;
+    const now=this.context.currentTime;
+    const previous=this.lastEffect.get(name) ?? -Infinity;
+    const cooldown=name==='horn'?.33:name==='impact'?.16:.071;
+    if (now-previous<cooldown || this.voices.size>52) return;
+    this.lastEffect.set(name,now);
+    switch(name) {
+      case 'horn': this.horn(now); break;
+      case 'impact':
+        this.burst('lowpass',now,.23,.39,1270,96);
+        this.burst('sine',now,.17,.22,87,34);
+        this.burst('bandpass',now+.014,.13,.17,2190,530,.95);
+        break;
+      case 'door':
+        this.burst('bandpass',now,.048,.21,1790,590,1.0);
+        this.burst('lowpass',now+.050,.14,.27,450,98);
+        this.burst('sine',now+.051,.12,.11,97,43);
+        break;
+      case 'waypoint':
+        this.burst('bandpass',now,.052,.23,3570,940,.85);
+        this.burst('highpass',now+.069,.041,.15,2490,1760);
+        break;
+      case 'finish':
+        this.burst('bandpass',now,.12,.21,1690,3180,.80);
+        this.burst('highpass',now+.117,.085,.20,1860,3190);
+        this.burst('lowpass',now+.207,.092,.20,925,213);
+        break;
+      case 'click': this.burst('bandpass',now,.039,.18,2250,665); break;
+      case 'jump':
+        this.burst('bandpass',now,.16,.16,683+this.wet*230,1720,.78);
+        this.burst('lowpass',now,.075,.14,370,115);
+        break;
+    }
+  }
+
+  dispose() {
+    this.activation++;
+    clearTimeout(this.suspendTimer);
+    this.enabled=false;
+    for (const source of this.voices) {
+      try { source.stop(); } catch { /* Already ended. */ }
+    }
+    this.voices.clear();
+    if (this.context && this.context.state!=='closed') this.context.close().catch(()=>{});
+    this.context=null;
+  }
+}

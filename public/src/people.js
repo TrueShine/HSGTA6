@@ -1,0 +1,423 @@
+// Dimensions are metres. A person's local forward direction is -Z.
+const TAU = Math.PI * 2;
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+const mix = (a, b, t) => a + (b - a) * t;
+const add = (a, b) => a.map((n, i) => n + b[i]);
+const sub = (a, b) => a.map((n, i) => n - b[i]);
+const mul = (a, s) => a.map(n => n * s);
+const dot = (a, b) => a.reduce((n, v, i) => n + v * b[i], 0);
+const normalize = a => mul(a, 1 / (Math.hypot(...a) || 1));
+const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const power = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
+const palettes = [
+  // jacket, sleeves, trim, trousers, shoes, accent, skin, hair
+  ['#253f50','#ead9b7','#1a2c38','#42505c','#e5dfcc','#ec7c37','#c89375','#28242a'],
+  ['#588887','#87aaa1','#364e56','#384753','#ece6d5','#e3be67','#d0a384','#26252a'],
+  ['#b45e48','#ac5b49','#78423d','#485466','#dfcead','#f4c59c','#d4a487','#45302e'],
+  ['#72795b','#777c5e','#454e44','#4d4f48','#755b48','#c7b683','#b98365','#3a302b'],
+  ['#8daab8','#a0bac1','#556d7a','#53576c','#eee7cf','#eee1be','#c99677','#352a2b'],
+  ['#c7a44a','#50585a','#665938','#4b5960','#655344','#e3c67a','#bc8b70','#45403c'],
+  ['#948798','#ada1ae','#645969','#494856','#d9d9d7','#e4d6db','#c59986','#302a30'],
+];
+
+// y, horizontal radius, front/back radius, centre z
+const jacketRings = [
+  [.072,.154,.103,.010], [.101,.163,.108,.009], [.135,.178,.118,.007],
+  [.278,.195,.128,.002], [.410,.217,.132,-.002], [.477,.224,.116,.000],
+  [.513,.178,.099,.002], [.537,.083,.076,.000],
+];
+const faceRings = [
+  [0,.034,.047,-.016], [.015,.050,.065,-.012], [.056,.073,.082,-.008],
+  [.105,.081,.090,.000], [.153,.082,.092,.006], [.197,.074,.085,.009],
+  [.221,.047,.056,.013],
+];
+
+// Cross sections start at the back. Connect them in outward-facing winding order.
+function rings(mesh, transform, levels, sides, colors, exponent=.86, closeTop=false, closeBottom=false) {
+  const loops = levels.map(([y,rx,rz,z=0]) => Array.from({length:sides}, (_,i) => {
+    const t = i * TAU / sides;
+    return transform([rx*power(Math.sin(t),exponent), y, z+rz*power(Math.cos(t),exponent)]);
+  }));
+  for (let j=1; j<loops.length; j++) {
+    const color = typeof colors === 'string' ? colors : colors[j-1];
+    for (let i=0; i<sides; i++) {
+      const k=(i+1)%sides;
+      mesh.quad(loops[j-1][i],loops[j-1][k],loops[j][k],loops[j][i],color);
+    }
+  }
+  /** @type {[boolean, number, number][]} */
+  const caps=[[closeBottom,0,-1],[closeTop,loops.length-1,1]];
+  for (const [enabled,index,sign] of caps) {
+    if (!enabled) continue;
+    const [y,,,z=0]=levels[index], center=transform([0,y,z]);
+    const color=typeof colors === 'string' ? colors : colors[Math.max(0,index-1)];
+    for (let i=0;i<sides;i++) {
+      const k=(i+1)%sides;
+      mesh.tri(center,loops[index][sign===1?i:k],loops[index][sign===1?k:i],color);
+    }
+  }
+}
+
+// Construct a limb with its local y-axis running from the lower joint to the upper.
+function frame(lower,upper) {
+  const axis=normalize(sub(upper,lower)), right=normalize(cross(axis,[0,0,1]));
+  const back=cross(right,axis), length=Math.hypot(...sub(upper,lower));
+  return {length, map: ([x,y,z]) => add(lower,add(mul(right,x),add(mul(axis,y),mul(back,z))))};
+}
+
+function loftLimb(mesh,lower,upper,profile,sides,colors,closeTop=false) {
+  const f=frame(lower,upper);
+  rings(mesh,f.map,profile.map(([t,x,z])=>[t*f.length,x,z]),sides,colors,.86,closeTop);
+  return f;
+}
+
+function panel(mesh,map,points,color,normal=1,material=0) {
+  let twiceArea=0;
+  for (let i=0;i<points.length;i++) {
+    const a=points[i], b=points[(i+1)%points.length];
+    twiceArea+=a[0]*b[1]-b[0]*a[1];
+  }
+  const verts=points.map(([x,y])=>map(x,y));
+  if (twiceArea*normal<0) verts.reverse();
+  for (let i=1;i<verts.length-1;i++) mesh.tri(verts[0],verts[i],verts[i+1],color,material);
+}
+
+function disc(mesh,map,x,y,rx,ry,side,color,count=14) {
+  for(let i=0;i<count;i++) {
+    const a=side*TAU*i/count,b=side*TAU*(i+1)/count;
+    mesh.tri(map(x,y),map(x+rx*Math.cos(a),y+ry*Math.sin(a)),
+      map(x+rx*Math.cos(b),y+ry*Math.sin(b)),color);
+  }
+}
+
+function ribbon(mesh,map,a,b,width,color,side=1,material=0) {
+  const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+  const u=-dy/len*width*.5,v=dx/len*width*.5;
+  panel(mesh,map,[[a[0]+u,a[1]+v],[a[0]-u,a[1]-v],[b[0]-u,b[1]-v],[b[0]+u,b[1]+v]],color,side,material);
+}
+
+function skinSurface(levels,x,y,exponent=.86) {
+  let k=1;
+  while (k<levels.length-1 && levels[k][0]<y) k++;
+  const a=levels[k-1],b=levels[k],t=clamp((y-a[0])/(b[0]-a[0]),0,1);
+  const rx=mix(a[1],b[1],t), rz=mix(a[2],b[2],t);
+  const z=mix(a[3]||0,b[3]||0,t);
+  // A slightly raised analytic surface follows the polygonal body shell.
+  return [z,rz * Math.pow(Math.max(0,1-Math.pow(Math.abs(x)/rx,2/exponent)),exponent/2)];
+}
+
+function jacketDetails(mesh,body,sides,p,variant) {
+  const hero=variant===0, trim=p[2],accent=p[5];
+  const shell=(direction,offset) => (x,y) => {
+    const [z,depth]=skinSurface(jacketRings,x,y,.76);
+    return body([x,y,z+direction*(depth+offset)]);
+  };
+  const front=shell(-1,.0025), back=shell(1,.0045);
+  const zipper=hero?'#a7a99e':trim;
+  for (let i=1;i<jacketRings.length-1;i++) {
+    ribbon(mesh,front,[0,jacketRings[i-1][0]],[0,jacketRings[i][0]],hero?.009:.006,zipper,-1);
+  }
+  for (const sign of [-1,1]) {
+    ribbon(mesh,front,[sign*.122,.173],[sign*.151,.239],hero?.013:.009,trim,-1);
+  }
+  if (!hero) {
+    ribbon(mesh,front,[.071,.387],[.119,.387],.012,accent,-1);
+    if(variant===1 || variant===6) {
+      // A folded hood sits over the yoke and changes the back silhouette.
+      const hood=([x,y,z])=>body([x,y,z+.072]);
+      rings(mesh,hood,[[.394,.040,.043],[.449,.100,.078],[.515,.096,.066]],
+        6,p[1],.78,true,true);
+    }
+    if(variant===2 || variant===4) {
+      const bagColor=variant===2?'#715244':'#485662';
+      for(const [u,v] of [[[.126,.485],[.062,.391]],[[.062,.391],[-.029,.280]],[[-.029,.280],[-.118,.153]]])
+        ribbon(mesh,front,u,v,.015,bagColor,-1);
+      const bag=([x,y,z])=>body([x-.092,y,z-.093]);
+      rings(mesh,bag,[[.117,.063,.029],[.136,.077,.039],[.216,.075,.037],[.228,.062,.028]],6,bagColor,.60,true,true);
+    }
+    if(variant===3 || variant===5) {
+      for(const sign of [-1,1]) {
+        ribbon(mesh,front,[sign*.043,.282],[sign*.140,.282],.013,accent,-1);
+        if(variant===5) {
+          ribbon(mesh,front,[sign*.112,.308],[sign*.114,.462],.023,'#cec9a7',-1);
+          ribbon(mesh,back,[sign*.112,.294],[sign*.112,.455],.025,'#cec9a7');
+        }
+      }
+    }
+    return;
+  }
+  // Split yoke across the back, following the actual shoulder curvature.
+  for (const sign of [-1,1]) {
+    panel(mesh,back,[[0,.455],[sign*.104,.460],[sign*.177,.487],[sign*.110,.498],[0,.473]],
+      '#a9b9b2',1);
+    ribbon(mesh,back,[sign*.10,.455],[sign*.173,.480],.006,accent);
+    panel(mesh,front,[[sign*.084,.479],[sign*.178,.450],[sign*.187,.466],[sign*.118,.489]],
+      '#9eadab',-1);
+    ribbon(mesh,front,[sign*.136,.179],[sign*.155,.219],.0034,'#d9bf91',-1);
+  }
+  // Embroidered sunset and two ridges, drawn as a design in its own right.
+  const print=shell(1,.009), ink=shell(1,.013);
+  disc(mesh,print,0,.356,.055,.052,1,accent,20);
+  panel(mesh,ink,[[-.113,.293],[-.074,.333],[-.058,.319],[-.030,.353],[.008,.307],[-.001,.298]],'#e9d9b7');
+  panel(mesh,ink,[[-.012,.292],[.038,.344],[.058,.323],[.070,.331],[.111,.292]],'#d5c09a');
+  panel(mesh,ink,[[-.075,.281],[-.039,.297],[.051,.296],[.090,.281]],'#dcd4b6');
+  ribbon(mesh,back,[-.042,.264],[.039,.264],.0045,accent);
+  for (let i=0;i<3;i++) {
+    const x=.069+i*.016;
+    panel(mesh,front,[[x,.393],[x+.009,.393],[x+.020,.416],[x+.011,.416]],
+      i===0?accent:'#e6dbbd',-1);
+  }
+  // A contrasting zipper pull, raised enough to read in a three-quarter view.
+  panel(mesh,shell(-1,.010),[[-.003,.402],[.008,.402],[.006,.380],[-.002,.378]],'#cdad76',-1,6);
+  rings(mesh,body,[[.086,.158,.105,.010],[.091,.160,.106,.010]],sides,'#bd784a',.76);
+  rings(mesh,body,[[.526,.095,.077],[.532,.090,.073]],sides,'#c3ae8a',.81);
+}
+
+function head(mesh,transform,p,variant,hero) {
+  const skin=p[6],hair=p[7],sides=hero?12:8;
+  rings(mesh,transform,faceRings,sides,skin,.82,!hero,true);
+  const face=(x,y,depth=.002) => {
+    const [z,d]=skinSurface(faceRings,x,y,.82);
+    return transform([x,y,z-d-depth]);
+  };
+  // Ears sit behind the cheekbone; the cartilage stays visible below the hairline.
+  for (const side of [-1,1]) {
+    const earMap=([x,y,z])=>transform([side*.079+x,.091+y,.012+z]);
+    rings(mesh,earMap,[[-.023,.006,.011],[-.007,.012,.017],[.015,.011,.017],[.021,.005,.012]],
+      hero?6:4,skin,.96,true,true);
+  }
+  // Asymmetric cropped hair, with a low hairline at the nape and a side-swept fringe.
+  const bob=variant===2||variant===6, cap=variant===3;
+  const hairCount=hero?14:8;
+  const rim=[],temple=[],crown=[],part=[];
+  for(let i=0;i<hairCount;i++) {
+    const t=TAU*i/hairCount, x=Math.sin(t), z=Math.cos(t), front=Math.max(0,-z);
+    const bangs=(.5+.5*Math.sin(3*t+.2))*.012*front;
+    const hairline=bob
+      ? .015+.158*(1-Math.pow(1-front,3))-.005*Math.abs(x)-.4*bangs
+      : .082+.097*front-.020*Math.abs(x)-bangs;
+    rim.push(transform([.086*power(x,.82),hairline,.005+.096*power(z,.82)]));
+    temple.push(transform([.089*power(x,.82),.162+.015*front,.007+.100*power(z,.82)]));
+    crown.push(transform([-.006+.077*x,.207+.008*x,.010+.089*z]));
+    part.push(transform([-.014+.053*x,.233+.007*x+.002*z,.016+.054*z]));
+  }
+  const peak=transform([-.019,.242,.014]);
+  for(let i=0;i<hairCount;i++) {
+    const j=(i+1)%hairCount;
+    mesh.quad(rim[i],rim[j],temple[j],temple[i],hair);
+    mesh.quad(temple[i],temple[j],crown[j],crown[i],hair);
+    mesh.quad(crown[i],crown[j],part[j],part[i],hero&&i%5===2?'#393036':hair);
+    mesh.tri(peak,part[i],part[j],hair);
+  }
+  if(hero) {
+    const fringe=(x,y)=>face(x,y,.008);
+    panel(mesh,fringe,[[-.069,.173],[-.023,.193],[.055,.177],[.036,.161],[-.021,.172]],'#332c31',-1);
+    panel(mesh,fringe,[[-.061,.184],[-.018,.184],[.016,.176],[-.027,.173],[-.054,.150]],hair,-1);
+  }
+  const eye=(x,y)=>face(x,y,.006);
+  if (hero) {
+    for (const s of [-1,1]) {
+      const lens=(scale,color,offset) => {
+        const outline=[[.006,.132],[.019,.142],[.061,.139],[.073,.130],[.068,.111],[.055,.104],[.022,.107],[.012,.114]];
+        panel(mesh,(x,y)=>face(x,y,offset),outline.map(([x,y])=>[s*(.039+(x-.039)*scale),.123+(y-.123)*scale]),color,-1,2);
+      };
+      lens(1,'#ada995',.008);
+      lens(.83,'#283840',.012);
+      ribbon(mesh,(x,y)=>face(x,y,.015),[s*.033,.134],[s*.051,.131],.002,'#829296',-1);
+      // The temple curves backwards from the glasses into the cropped hair.
+      const a=transform([s*.069,.135,-.065]),b=transform([s*.086,.128,.021]);
+      mesh.quad(a,b,add(b,[0,-.007,0]),add(a,[0,-.006,0]),'#a89777',6);
+    }
+    ribbon(mesh,(x,y)=>face(x,y,.013),[-.012,.127],[.013,.127],.005,'#a89e87',-1,6);
+    for (const s of [-1,1]) {
+      ribbon(mesh,(x,y)=>face(x,y,.012),[s*.025,.148],[s*.056,.149],.0057,hair,-1);
+    }
+  } else {
+    for (const s of [-1,1]) {
+      panel(mesh,eye,[[s*.019,.125],[s*.027,.131],[s*.046,.131],[s*.056,.127],[s*.041,.123],[s*.027,.123]],'#ddc5af',-1);
+      panel(mesh,(x,y)=>face(x,y,.008),[[s*.031,.123],[s*.040,.123],[s*.043,.130],[s*.032,.131]],hair,-1);
+      ribbon(mesh,eye,[s*.019,.131],[s*.053,.132],.0028,hair,-1);
+      ribbon(mesh,eye,[s*.021,.142],[s*.054,.144],.0044,hair,-1);
+    }
+  }
+  const tip=face(0,.095,.019), top=face(0,.130,.002), left=face(-.013,.089,.001), right=face(.013,.089,.001);
+  mesh.tri(tip,left,top,skin);mesh.tri(tip,top,right,skin);mesh.tri(tip,right,left,'#a77460');
+  ribbon(mesh,eye,[-.020,.059],[.019,.059],hero?.0038:.003,'#925f56',-1);
+  if (cap) {
+    rings(mesh,transform,[[.144,.089,.098,.007],[.192,.090,.102,.006],[.223,.065,.069,.007]],
+      8,p[2],.84,true);
+    panel(mesh,(x,z)=>transform([x,.168-.021*Math.abs(x),z]),
+      [[-.076,-.065],[-.065,-.127],[-.040,-.153],[.041,-.153],[.066,-.126],[.077,-.065]],p[0],-1);
+  }
+  if (variant===6) {
+    rings(mesh,q=>transform([q[0],q[1],q[2]+.096]),[[.055,.023,.026],[.082,.034,.029],[.141,.031,.022]],
+      6,hair,.9,false,true);
+  }
+}
+
+function legPose(phase,stride,side,airborne) {
+  const u=((phase/TAU+(side>0?0:.5))%1+1)%1;
+  const stance=.63-.15*stride;
+  const swinging=u>=stance;
+  const t=swinging?(u-stance)/(1-stance):u/stance;
+  const span=.373*stride, ease=t-Math.sin(TAU*t)/TAU;
+  const travel=swinging?mix(span,-span,ease):mix(-span,span,t);
+  let lift=swinging?Math.pow(Math.max(0,Math.sin(Math.PI*t)),1.35)*(.044+.220*stride)*stride:0;
+  let pitch=stride*(swinging?mix(-.56,.25,t):.25*Math.pow(1-t,3)-.56*Math.pow(t,4));
+  let z=travel+.012;
+  if(airborne) { lift=side>0?.28:.17;z=side>0?-.100:.212;pitch=side>0?.04:-.33; }
+  const sin=Math.sin(pitch), cos=Math.cos(pitch);
+  // Keep the supporting toe or heel tangent to the ground as the shoe rolls.
+  const ankleY=lift+.092*cos+Math.max(.090*sin,-.192*sin);
+  const ankle=[side*(.095+.011*stride),ankleY,z];
+  const yaw=-side*.083, cy=Math.cos(yaw),sy=Math.sin(yaw);
+  const foot=([x,y,z])=>{
+    const pz=y*sin+z*cos;
+    return add(ankle,[x*cy+pz*sy,y*cos-z*sin,-x*sy+pz*cy]);
+  };
+  return {ankle,foot};
+}
+
+function kneeAt(hip,ankle) {
+  const vector=sub(ankle,hip), dist=Math.hypot(...vector), dir=normalize(vector);
+  const forward=[0,0,-1], bend=normalize(sub(forward,mul(dir,dot(forward,dir))));
+  const thigh=.431, shin=.417, along=clamp((thigh*thigh-shin*shin+dist*dist)/(2*dist),0,dist);
+  return add(hip,add(mul(dir,along),mul(bend,Math.sqrt(Math.max(0,thigh*thigh-along*along)))));
+}
+
+function sneaker(mesh,foot,p,hero,side) {
+  const sides=hero?10:6, shoe=p[4],sole=hero?'#bbab8e':'#a29c8b';
+  const shoeShell=[[-.092,.055,.140,-.051],[-.076,.058,.140,-.049],[-.063,.059,.138,-.047],
+    [-.038,.055,.128,-.043],[-.006,.049,.093,-.018],[.028,.041,.053,.005]];
+  rings(mesh,foot,hero?shoeShell:[shoeShell[0],shoeShell[1],shoeShell[3],shoeShell[5]],sides,
+    hero?[sole,'#ded5bd',shoe,shoe,shoe]:[sole,shoe,shoe],.75,true,true);
+  if (!hero) return;
+  // Project the tongue and laces onto the curved upper so they stay visible
+  // throughout the foot's roll. Each section narrows above the toe box.
+  const top=(x,z)=>{
+    let lo=-.063, hi=.028;
+    for(let n=0;n<9;n++) {
+      const y=(lo+hi)/2,[center,radius]=skinSurface(shoeShell,x,y,.75);
+      if(Math.abs(z-center)<radius) lo=y; else hi=y;
+    }
+    return foot([x,lo+.003,z]);
+  };
+  panel(mesh,top,[[-.024,-.118],[.024,-.118],[.027,-.071],[.015,-.055],[-.019,-.055]],'#7c817b',-1);
+  for(let i=0;i<3;i++) {
+    const z=-.111+i*.017;
+    ribbon(mesh,(x,t)=>{const v=top(x,t);v[1]+=.002;return v;},[-.021,z],[.020,z+.004],.005,'#ded8c6',-1);
+  }
+  const heel=(x,y)=>{
+    const [z,d]=skinSurface(shoeShell,x,y,.75);
+    return foot([x,y,z+d+.004]);
+  };
+  panel(mesh,heel,[[-.029,-.064],[.029,-.064],[.026,-.037],[-.026,-.037]],p[5]);
+  const lateral=(z,y)=>{
+    const k=shoeShell.findIndex(level=>level[0]>=y);
+    const a=shoeShell[Math.max(0,k-1)], b=shoeShell[Math.max(0,k)];
+    const t=clamp((y-a[0])/((b[0]-a[0])||1),0,1);
+    const rz=mix(a[2],b[2],t),center=mix(a[3],b[3],t);
+    const x=mix(a[1],b[1],t)*Math.pow(Math.max(0,1-Math.pow(Math.abs(z-center)/rz,2/.75)),.75/2);
+    return foot([side*(x+.004),y,z]);
+  };
+  panel(mesh,lateral,[[-.123,-.051],[-.099,-.057],[.037,-.030],[.047,-.017]],p[2],-side);
+  panel(mesh,lateral,[[.014,-.058],[.066,-.061],[.062,-.044],[.032,-.045]],p[5],-side);
+}
+
+function trousers(mesh,hip,pose,side,p,hero) {
+  const {ankle,foot}=pose, knee=kneeAt(hip,ankle), sides=hero?9:6;
+  const upper=loftLimb(mesh,knee,hip,hero?[
+    [-.075,.067,.073],[.080,.076,.078],[.47,.086,.092],[.81,.096,.104],[1.05,.088,.099],
+  ]:[[-.08,.064,.066],[.50,.080,.089],[1.05,.086,.095]],sides,p[3]);
+  loftLimb(mesh,ankle,knee,hero?[
+    [.067,.046,.047],[.113,.058,.057],[.19,.059,.062],[.48,.065,.066],[.83,.071,.071],[1.06,.067,.070],
+  ]:[[.065,.046,.046],[.27,.058,.060],[1.06,.068,.068]],sides,hero?[p[2],p[3],p[3],p[3],p[3]]:p[3]);
+  if(hero) {
+    const cargo=(z,y)=>upper.map([side*(.085+.019*(y/upper.length-.5)),y,z]);
+    panel(mesh,cargo,[[-.043,.137],[.049,.140],[.053,.228],[-.041,.231]],'#384650',-side);
+    panel(mesh,cargo,[[-.044,.224],[.052,.222],[.052,.246],[-.041,.249]],'#54616a',-side);
+    ribbon(mesh,cargo,[.027,.228],[.044,.227],.006,p[5],-side);
+  }
+  sneaker(mesh,foot,p,hero,side);
+}
+
+function arm(mesh,body,phase,stride,side,p,hero,airborne) {
+  const forward=Math.cos(phase+(side>0?0:Math.PI)-.22);
+  const shoulder=body([side*(hero?.209:.193),.470,.0]);
+  let upperAngle=(.79*forward-.10)*stride-.048+side*.045*(1-stride);
+  let elbowFlex=.16+.72*stride+.25*stride*Math.max(0,-forward);
+  if(airborne) {upperAngle=side>0?.38:-.76;elbowFlex=side>0?.65:1.18;}
+  const elbow=add(shoulder,[side*(.044+.013*stride),-.274*Math.cos(upperAngle),.274*Math.sin(upperAngle)]);
+  const lowerAngle=upperAngle-elbowFlex;
+  const wrist=add(elbow,[-side*(.018+.009*stride),-.232*Math.cos(lowerAngle),.232*Math.sin(lowerAngle)]);
+  const sides=hero?9:6;
+  const sleeve=loftLimb(mesh,elbow,shoulder,hero?[
+    [-.09,.063,.066],[.15,.067,.073],[.56,.075,.079],[.87,.082,.085],[1.03,.077,.079],[1.10,.060,.064],[1.14,.032,.034],
+  ]:[[-.10,.059,.064],[.66,.072,.077],[1.10,.046,.051]],sides,p[1],true);
+  const forearm=loftLimb(mesh,wrist,elbow,hero?[
+    [-.03,.042,.045],[.12,.044,.047],[.15,.053,.054],[.47,.059,.061],[.86,.065,.068],[1.07,.064,.066],
+  ]:[[-.02,.039,.042],[.15,.047,.048],[1.07,.060,.064]],sides,hero?[p[2],p[5],p[1],p[1],p[1]]:[p[2],p[1]]);
+  if(hero) {
+    const sleevePatch=(z,y)=>sleeve.map([side*(.073+.015*(y/sleeve.length-.55)),y,z]);
+    panel(mesh,sleevePatch,[[-.028,.139],[.024,.139],[.031,.184],[.021,.197],[-.022,.197],[-.030,.182]],p[2],-side);
+    ribbon(mesh,sleevePatch,[-.016,.160],[.014,.177],.0066,p[5],-side);
+    rings(mesh,forearm.map,[[.014,.044,.047],[.018,.045,.047]],sides,'#a38c6c');
+  }
+  const hand=([x,y,z])=>forearm.map([x,-.010+y,z-.004]);
+  rings(mesh,hand,[[-.107,.017,.023],[-.090,.029,.033],[-.045,.032,.036],[-.006,.024,.025]],
+    hero?7:5,p[6],.84,true,true);
+  if (hero) {
+    const thumb=q=>hand([q[0]-side*.022,q[1],q[2]-.021]);
+    rings(mesh,thumb,[[-.066,.009,.009],[-.044,.012,.014],[-.021,.009,.012]],6,p[6],.86,true,true);
+    for(let i=0;i<3;i++){
+      const z=-.017+i*.014;
+      ribbon(mesh,(z,y)=>hand([side*(.026-.21*Math.abs(z)),y,z]),[z,-.088],[z+.001,-.069],.0014,'#a87762',-side);
+    }
+  }
+}
+
+/**
+ * Append a posed adult to mesh. Variant 0 is the driver, 1–6 are town residents.
+ * Phase is gait-cycle radians. Stride ranges from idle (0) to sprint (1).
+ */
+export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false) {
+  stride=clamp(stride,0,1);
+  variant=((Math.trunc(variant)%palettes.length)+palettes.length)%palettes.length;
+  const hero=variant===0,p=palettes[variant],sides=hero?12:8;
+  if(!hero) {
+    const [width,height,depth]=[[1,1,1],[.96,.981,1],[.91,.956,.96],[1.06,.970,1.08],
+      [.93,.980,.97],[1.10,1.018,1.06],[.92,.949,.98]][variant];
+    const scale=([x,y,z])=>[x*width,y*height,z*depth], target=mesh;
+    mesh={
+      tri(a,b,c,color,material=0) {target.tri(scale(a),scale(b),scale(c),color,material);},
+      quad(a,b,c,d,color,material=0) {target.quad(scale(a),scale(b),scale(c),scale(d),color,material);},
+    };
+  }
+  const sway=Math.cos(phase)*.013*stride, bounce=(.015+.016*stride)*stride*Math.cos(phase*2+.4);
+  const hipY=.928-.051*stride+bounce-(airborne?.037:0);
+  const yaw=Math.cos(phase+.10)*.112*stride, lean=-.115*stride-(airborne?.07:0);
+  const body=([x,y,z])=>{
+    const cy=Math.cos(yaw),sy=Math.sin(yaw),cx=Math.cos(lean),sx=Math.sin(lean);
+    const v=y*sx+z*cx;
+    return [sway+x*cy+v*sy,hipY+y*cx-z*sx,-x*sy+v*cy];
+  };
+  rings(mesh,body,[[-.066,.128,.091,.009],[-.009,.151,.108,.010],[.101,.145,.103,.010]],sides,p[3],.80);
+  for(const side of [-1,1]) {
+    const hip=[sway+side*.092,hipY,.010];
+    trousers(mesh,hip,legPose(phase,stride,side,airborne),side,p,hero);
+  }
+  rings(mesh,body,[[.042,.147,.100,.010],[.080,.157,.107,.009],[.107,.151,.101,.010]],sides,
+    hero?'#d1cab7':p[2],.79);
+  const levels=hero?jacketRings:[jacketRings[0],jacketRings[2],jacketRings[4],jacketRings[6],jacketRings[7]];
+  rings(mesh,body,levels,sides,hero?[p[2],p[0],p[0],p[0],p[0],p[0],p[2]]:[p[2],p[0],p[0],p[0]],.76,true,true);
+  rings(mesh,body,[[.505,.073,.064],[.542,.064,.058],[.610,.050,.052,-.003]],sides,p[6],.90);
+  if (hero) {
+    rings(mesh,body,[[.491,.101,.083],[.518,.100,.083],[.542,.081,.067]],sides,p[2],.81);
+  }
+  jacketDetails(mesh,body,sides,p,variant);
+  for(const side of [-1,1]) arm(mesh,body,phase,stride,side,p,hero,airborne);
+  const headBase=body([0,.609,-.003]);
+  const scale=variant===2||variant===6?.96:1;
+  const ny=yaw*.32,cy=Math.cos(ny),sy=Math.sin(ny);
+  head(mesh,([x,y,z])=>add(headBase,[scale*(x*cy+z*sy),scale*y,scale*(-x*sy+z*cy)]),p,variant,hero);
+}

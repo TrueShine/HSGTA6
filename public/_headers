@@ -1,0 +1,12 @@
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(), camera=(), microphone=()
+  Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; frame-ancestors 'none'; base-uri 'none'
+  Cache-Control: public, max-age=0, must-revalidate
+/
+  Cache-Control: no-transform
+/credits
+  Cache-Control: no-transform
+/fonts/*
+  Cache-Control: public, max-age=2592000
