@@ -244,7 +244,7 @@ export class UI {
   settings(){
     const controls=matchMedia('(pointer:coarse)').matches?[
       ['조이스틱 ↕','가속 · 제동 및 후진'],['조이스틱 ↔','차량 조향'],['도보 조이스틱','밀어서 이동 · 거리로 속도 조절'],
-      ['오른쪽 페달','가속 · 제동 및 후진'],['화면 드래그','시점 회전'],['하차 · 탑승','정차 후 차량에서 내리거나 타기']
+      ['오른쪽 페달','가속 · 브레이크로 정차'],['화면 드래그','시점 회전'],['하차 · 탑승','정차 후 차량에서 내리거나 타기']
     ]:bindings
     el('pane').innerHTML='<div class="kicker">PAUSED</div><h2>잠시 정차 중</h2><div class="settings"><div><h3>조작 방법</h3>'+controls.map(([k,v])=>'<div class="binding"><kbd>'+k+'</kbd><b>'+v+'</b></div>').join('')+'</div><div><h3>시간과 날씨</h3><div class="choices">'+skies.map((s,i)=>'<button data-sky="'+i+'" class="btn '+(this.g.weather===i?'selected':'')+'">'+s.name+'</button>').join('')+'</div><h3>게임 설정</h3><div class="choices">'+btn(this.g.sound.enabled?'소리 끄기':'소리 켜기','sound')+btn('화질 '+(this.g.ren.quality?'높음':'절전'),'quality')+btn('순찰차 추격 '+(this.g.patrol.enabled?'켜짐':'꺼짐'),'patrol')+btn('사진 모드','photo')+btn('도로 복귀','reset')+btn('전체 화면','fullscreen')+'</div><p>전남광주통합특별시 화순군 화순읍<br>69.46 km² · 실제 도로 기반의 게임용 재구성</p><a href="/credits.html" target="_blank" rel="noopener">지도·지형 자료와 저작권 안내 ↗</a></div></div><div class="buttons">'+btn('계속 주행','resume',true)+(this.j.target?btn('경로 종료','cancel'):'')+'</div>'
   }

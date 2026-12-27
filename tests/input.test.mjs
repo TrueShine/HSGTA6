@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {Input} from '../public/src/input.js'
 import {Driver} from '../public/src/driver.js'
 import {world} from './fixture.mjs'
@@ -30,9 +31,11 @@ function controls(t){
   const stick=new Surface(),knob=new Surface(),canvas=new Surface()
   knob.offsetWidth=44 // 25 px of travel inside this 100 px pad.
   const actions=[],drags=[],listeners=new Map()
-  const pads=Object.fromEntries(['forward','back','sprint','brake'].map(name=>{
+  const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8')
+  const pads=Object.fromEntries(Array.from(html.matchAll(/<button data-pad="([^"]+)"[^>]*>([^<]*)/g),([,name,label])=>{
     const pad=new Surface()
     pad.dataset.pad=name
+    pad.textContent=label
     return [name,pad]
   }))
   const hud=new Surface()
@@ -87,7 +90,7 @@ test('stick, pedals, boost and camera track their own fingers',t=>{
   stick.pointer('down',5,60,105)
   stick.pointer('up',5)
   assert.deepEqual(input.read(),original)
-  pads.back.pointer('down',2)
+  pads.stop.pointer('down',2)
   pads.sprint.pointer('down',3)
   canvas.pointer('down',4,100,120)
   canvas.pointer('down',6,50,60)
@@ -96,11 +99,13 @@ test('stick, pedals, boost and camera track their own fingers',t=>{
   canvas.pointer('move',4,115,112)
   assert.deepEqual(drags,[[15,-8]])
   assert.equal(input.read().turn,original.turn)
-  assert.equal(input.read().forward,-1)
+  assert.equal(input.read().forward,0)
+  assert.equal(input.read().footBrake,true)
   assert.equal(input.read().sprint,true)
   pads.forward.pointer('down',7)
-  assert.equal(input.read().forward,0,'opposing pedals hold neutral')
-  pads.back.pointer('up',2)
+  assert.equal(input.read().forward,0,'the brake overrides a held accelerator')
+  assert.equal(input.read().footBrake,true)
+  pads.stop.pointer('up',2)
   assert.equal(input.read().forward,1)
   pads.brake.pointer('down',8)
   assert.deepEqual(actions,['jump'])
@@ -139,7 +144,7 @@ test('menu, lost capture, rotation and blur recenter the stick without reactivat
   key('keydown','ArrowLeft')
   assert.equal(input.read().turn,-1)
   listeners.get('blur')()
-  assert.deepEqual(input.read(),{forward:0,turn:0,brake:false,sprint:false,rear:false})
+  assert.deepEqual(input.read(),{forward:0,footBrake:false,turn:0,brake:false,sprint:false,rear:false})
 })
 
 test('walking follows the thumb direction relative to the camera and responds to its distance',t=>{
@@ -178,6 +183,59 @@ test('one thumb can accelerate, steer, brake and reverse the starting car',t=>{
   assert.equal(player.braking,true)
   simulate(80)
   assert.ok(player.speed<-.5)
+})
+
+test('the labelled brake pedal holds from both directions, including with gas and boost held',t=>{
+  const {input,pads,stick,actions}=controls(t)
+  const player=new Driver(world,null)
+  assert.equal(pads.stop.textContent,'브레이크')
+  for(const initial of [8,-4,0]){
+    player.speed=initial
+    pads.forward.pointer('down',1)
+    pads.sprint.pointer('down',2)
+    pads.stop.pointer('down',3)
+    for(let i=0;i<240;i++){
+      const before=Math.abs(player.speed)
+      player.update(input.read(),1/60,player.heading)
+      assert.ok(Math.abs(player.speed)<=before&&initial*player.speed>=0)
+      assert.equal(player.braking,true)
+      assert.equal(player.boosting,false)
+      assert.equal(player.throttle,0)
+    }
+    assert.equal(player.speed,0)
+    const {x,z,wheel}=player
+    pads.forward.pointer('up',1)
+    pads.sprint.pointer('up',2)
+    stick.pointer('down',4,60,98)
+    for(let i=0;i<60;i++)player.update(input.read(),1/60,player.heading)
+    assert.deepEqual([player.x,player.z,player.wheel],[x,z,wheel])
+    stick.pointer('up',4)
+    pads.stop.pointer('up',3)
+    player.update(input.read(),1/60,player.heading)
+    assert.equal(player.braking,false)
+    assert.equal(player.speed,0)
+  }
+  assert.deepEqual(actions,[],'the foot brake does not trigger the handbrake jump binding')
+})
+
+test('releasing the pedal restores joystick and keyboard reverse without a stuck brake',t=>{
+  const {input,key,stick,pads}=controls(t)
+  stick.pointer('down',1,60,100)
+  pads.stop.pointer('down',2)
+  assert.equal(input.read().forward,0)
+  pads.stop.pointer('up',2)
+  assert.equal(input.read().forward,-1)
+  assert.equal(input.read().footBrake,false)
+  stick.pointer('up',1)
+  for(const code of ['KeyS','ArrowDown']){
+    key('keydown',code)
+    pads.stop.pointer('down',3)
+    assert.equal(input.read().forward,0)
+    pads.stop.pointer('cancel',3)
+    assert.equal(input.read().forward,-1)
+    assert.equal(input.read().footBrake,false)
+    key('keyup',code)
+  }
 })
 
 test('the free thumb can activate a HUD action once while the stick stays held',t=>{

@@ -130,9 +130,11 @@ export class Input {
   read(){
     const held=[...this.pads.values()]
     const get=(a,b,c)=>this.down.has(a)||this.down.has(b)||held.includes(c)
-    const forward=get('KeyW','ArrowUp','forward'),back=get('KeyS','ArrowDown','back')
+    const forward=get('KeyW','ArrowUp','forward'),back=this.down.has('KeyS')||this.down.has('ArrowDown')
+    // Cached versions of the HUD used "back" for the same brake pedal.
+    const footBrake=held.includes('stop')||held.includes('back')
     const right=get('KeyD','ArrowRight','right'),left=get('KeyA','ArrowLeft','left')
-    return {forward:forward||back?Number(forward)-Number(back):this.forward,
+    return {footBrake,forward:footBrake?0:forward||back?Number(forward)-Number(back):this.forward,
       turn:right||left?Number(right)-Number(left):this.turn,
       brake:get('Space','Space','brake'),sprint:get('ShiftLeft','ShiftRight','sprint'),rear:this.down.has('KeyV')}
   }

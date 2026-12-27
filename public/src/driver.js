@@ -204,13 +204,14 @@ export class Driver {
     const near=this.w.streetAt(this,15)
     const offroad=!near||near.d>near.s.width/2+.68
     const cap=offroad?Math.min(12,limit*.37):limit
-    const target=input.forward
+    const target=input.footBrake?0:input.forward
     this.throttle=Math.abs(target)
-    this.braking=input.brake||this.speed*target<-.08
+    this.braking=input.footBrake||input.brake||this.speed*target<-.08
     this.steer=damp(this.steer,input.turn,Math.abs(input.turn)>.04?8.1:11.5,dt)
     this.boosting=input.sprint&&target>.2&&this.speed>2&&this.boost>.018&&!offroad&&this.type!=='bus'
     this.boost=clamp(this.boost+dt*(this.boosting?-.235:input.sprint?0:.078),0,1)
-    if(input.brake)this.speed=approach(this.speed,0,dt*(this.type==='bus'?8.7:12.6))
+    if(input.footBrake)this.speed=approach(this.speed,0,dt*13.3)
+    else if(input.brake)this.speed=approach(this.speed,0,dt*(this.type==='bus'?8.7:12.6))
     else if(target){
       const drag=1-Math.min(.92,v/limit)*.76
       const rate=this.braking?13.3:(target<0?4.5:accel*drag)*(this.boosting?1.85:1)
