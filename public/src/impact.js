@@ -135,7 +135,7 @@ function vehicleClear(w,v,x,z,heading) {
   const s=specs[v.type],d=s.length*.5-s.width*.44
   for(const k of [-1,-.5,0,.5,1]){
     const px=x+k*d*Math.sin(heading),pz=z-k*d*Math.cos(heading),r=s.width*.44
-    if(w.blocked(px,pz,r)||w.viaducts?.collision(px,pz,r,v.lift||0))return false
+    if(w.blocked(px,pz,r,v.lift)||w.viaducts?.collision(px,pz,r,v.lift||0))return false
   }
   return true
 }
@@ -208,7 +208,7 @@ function tumble(p,v,dt){
   h.vy-=12.6*dt
   v.jump=Math.max(0,v.jump+h.vy*dt)
   const x=v.x+h.vx*dt,z=v.z+h.vz*dt
-  if(!p.w.blocked(x,z,.28)&&!p.w.viaducts?.collision(x,z,.28,v.lift||0)){v.x=x;v.z=z}
+  if(!p.w.blocked(x,z,.28,v.lift)&&!p.w.viaducts?.collision(x,z,.28,v.lift||0)){v.x=x;v.z=z}
   else {h.vx*=-.18;h.vz*=-.18}
   const k=Math.exp(-dt*(v.jump>0?.52:7.5))
   h.vx*=k;h.vz*=k

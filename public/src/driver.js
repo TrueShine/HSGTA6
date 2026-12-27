@@ -104,7 +104,7 @@ export class Driver {
   }
   nearCar(){return nearestVehicle(this)}
   canStand(x,z){
-    if(this.w.viaducts?.collision(x,z,.28,this.lift)||this.w.blocked(x,z,.28))return false
+    if(this.w.viaducts?.collision(x,z,.28,this.lift)||this.w.blocked(x,z,.28,this.lift))return false
     const inside=car=>{
       if(Math.abs((car.lift||0)-this.lift)>2.6)return false
       const dx=x-car.x,dz=z-car.z
@@ -190,7 +190,7 @@ export class Driver {
     const fx=Math.sin(angle)*step,fz=-Math.cos(angle)*step,k=this.type==='bus'?3:1
     for(let i=-k;i<=k;i++){
       if(this.w.viaducts?.collision(x+i*fx,z+i*fz,r,lift))return 'building'
-      const block=this.w.blocked(x+i*fx,z+i*fz,r)
+      const block=this.w.blocked(x+i*fx,z+i*fz,r,lift)
       if(block)return block
     }
     return ''

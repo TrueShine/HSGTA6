@@ -19,7 +19,7 @@ function route(world,from,to) {
 }
 
 function clearRoad(world,p,radius=.70) {
-  if(world.blocked(p.x,p.z,radius)||world.viaducts.collision(p.x,p.z,radius,p.lift))return false
+  if(world.blocked(p.x,p.z,radius,p.lift)||world.viaducts.collision(p.x,p.z,radius,p.lift))return false
   return world.roads.at(p.x,p.z).some(s=>s.kind>0&&
     closestSegment(p.x,p.z,s.ax,s.az,s.bx,s.bz).d<s.width/2+.16)
 }

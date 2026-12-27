@@ -543,7 +543,8 @@ export class Traffic {
       }
       return collisions(candidate,other,.025)
     }
-    if(this.w.viaducts?.collision(p.x,p.z,own.width*.40,v.lift)||neighbors.some(occupied)||(close&&(occupied(pos)||(pos.walking&&pos.car&&occupied(pos.car))))){
+    if(this.w.viaducts?.collision(p.x,p.z,own.width*.40,v.lift)||this.w.wet(p.x,p.z,candidate.lift)||
+      neighbors.some(occupied)||(close&&(occupied(pos)||(pos.walking&&pos.car&&occupied(pos.car))))){
       v.speed=0;v.braking=true;v.stuck+=dt
       return
     }

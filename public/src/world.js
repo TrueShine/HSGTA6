@@ -290,17 +290,25 @@ export class World {
     }
     return null
   }
-  wet(x,z) {
+  wet(x,z,lift=0) {
     const river=nearest(this.water.at(x,z),x,z,null,22)
     const water=(river&&river.d<river.s.width*.45)||this.plots.at(x,z).some(p=>p.type==='lake'&&inRing(p.ring,x,z))
     if(!water)return false
-    const road=this.nearest(x,z,16)
-    return !road||road.d>road.s.width*.5+1
+    // A narrow path below can be closer in plan than the outer lane of a
+    // four-lane bridge. Only a surface supporting this actor keeps it dry.
+    const deck=this.viaducts.nearestDeck(x,z,0,null,-1)
+    if(deck&&Math.abs(deck.lift-lift)<1.65)return false
+    if(lift>1.15)return true
+    return !this.roads.at(x,z).some(s=>{
+      if(this.viaducts.has(s.index))return false
+      if(closestSegment(x,z,s.ax,s.az,s.bx,s.bz).d>s.width*.5+1)return false
+      return Math.abs(this.viaducts.surface(x,z,-1,s.angle,s.index)-lift)<1.65
+    })
   }
-  blocked(x,z,r=0) {
+  blocked(x,z,r=0,lift=0) {
     if(!this.inside(x,z))return 'boundary'
     if(this.hitBuilding(x,z,r))return 'building'
-    if(this.wet(x,z))return 'water'
+    if(this.wet(x,z,lift))return 'water'
     return ''
   }
   // Shortest path over the directed OSM graph. Service alleys carry a mild penalty.
