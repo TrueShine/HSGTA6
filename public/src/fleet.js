@@ -9,9 +9,10 @@ import {italianExotics} from './italian-exotics.js'
 import {teslaCars} from './tesla.js'
 import {koreanElectric} from './korean-electric.js'
 import {hypercars} from './hypercars.js'
+import {m4} from './m4.js'
 
 // Geometry, dimensions, plate locations and driving parameters travel together.
-export const regularFleet={...hyundaiSedans,...koreanSuvs,...urbanCars,casper,...koreanTrucks,...teslaCars,...koreanElectric}
+export const regularFleet={m4,...hyundaiSedans,...koreanSuvs,...urbanCars,casper,...koreanTrucks,...teslaCars,...koreanElectric}
 export const exotics={...italianExotics,...trackSpecials,...britishGrand,...hypercars}
 export const isExotic=type=>Object.hasOwn(exotics,type)
 export const fleet={...regularFleet,...exotics}

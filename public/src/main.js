@@ -3,7 +3,7 @@ import {Renderer,skies} from './renderer.js'
 import {Atlas} from './atlas.js'
 import {Scenery} from './scenery.js'
 import {Ground} from './ground.js'
-import {Actors,specs} from './actors.js'
+import {Actors,specs,randomPaint} from './actors.js'
 import {registrationFor} from './registration.js'
 import {Patrol} from './patrol.js'
 import {Traffic} from './traffic.js'
@@ -44,8 +44,14 @@ class Game {
       if(document.hidden){this.input.clear();this.sound.update({paused:true})}
       this.last=performance.now()
     })
-    const placeId=new URLSearchParams(location.search).get('place')
-    const entry=this.journey.places.find(p=>p.id===placeId)
+    const params=new URLSearchParams(location.search)
+    const entry=this.journey.places.find(p=>p.id===params.get('place'))
+    const car=params.get('car')
+    if(entry&&car&&car!=='sport'&&Object.hasOwn(specs,car)&&this.finds.available(car)){
+      this.player.type=car
+      this.player.color=randomPaint(car,0)
+      this.player.registration=registrationFor(car,this.player.route)
+    }
     if(entry&&entry.id!=='gwang')this.journey.travel(entry)
     this.last=performance.now();this.frame=this.frame.bind(this)
     if(entry)this.draw(1/60)
@@ -173,7 +179,7 @@ class Game {
     canvas.height=Math.round(canvas.width/aspect)
     const special=start?u.pick.id:''
     const target=landmarkViews[special]
-    const road=['flyover','underpass','ramp','exit','seoyang','gyori'].includes(special)
+    const road=['flyover','underpass','ramp','exit','seoyang','gyori','practice'].includes(special)
     let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+.75
     const length=specs[p.type].length
     const height=specs[p.type].height||({bus:3.23,truck:2.06,suv:1.74}[p.type]||1.50)
@@ -214,6 +220,7 @@ class Game {
       if(distance(p,p.car)<300)this.actors.vehicle(p.car,true)
       this.actors.person(p)
     }else if(c.mode!==2)this.actors.vehicle(p,true)
+    r.skidmarks.update(this.world,p,this.time,this.warp)
     const matrix=r.render(c,p,this.time,this.weather,dt)
     this.warp=false
     if(!this.photo)this.ui.update(matrix,this.time)

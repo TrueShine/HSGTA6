@@ -42,6 +42,7 @@
     <span class="mapkey" data-icon="expand"></span>
   </button>
   <div id="speed">
+    <div id="driftReadout" hidden><span id="driftLabel">드리프트</span><strong id="driftMetres"></strong></div>
     <svg id="dial" viewBox="0 0 250 214" aria-hidden="true"></svg>
     <div id="reading"><span id="digits">0</span><div class="unit"><b id="gear">D</b> KM/H</div></div>
     <div id="charge"><span data-icon="bolt"></span><div><i id="power"></i></div></div>
@@ -49,6 +50,7 @@
   <div class="shortcuts">
     <span><kbd>WASD</kbd><label id="moveLabel">주행</label></span>
     <span><kbd>Shift</kbd><label id="sprintLabel">부스트</label></span>
+    <span class="slideHelp"><kbd>Space</kbd><label id="slideLabel">드리프트</label></span>
     <button data-action="interact"><kbd>F</kbd><label id="enterLabel">하차</label></button>
     <button data-action="map"><kbd>M</kbd>지도</button>
     <button data-action="garage"><kbd>G</kbd>차고</button>
@@ -67,6 +69,7 @@
   <div class="touch" id="actions">
     <button data-action="interact" id="getIn">하차</button>
     <button data-pad="sprint" id="boostButton" aria-label="부스트"><span data-icon="bolt"></span><span class="walkOnly" aria-hidden="true">달리기</span></button>
+    <button data-pad="drift" id="driftButton" aria-label="드리프트 유지">드리프트</button>
     <button data-pad="brake" id="handbrake" aria-label="핸드브레이크">제동</button>
   </div>
   <a class="credit" href="/credits.html" target="_blank" rel="noopener">© OpenStreetMap contributors · 지도 출처</a>

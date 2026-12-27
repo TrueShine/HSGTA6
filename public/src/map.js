@@ -1,3 +1,4 @@
+import {paintCourseMap} from './practice-paint.js'
 // Both maps use the same local metric projection as the simulation. The scenery
 // is cached separately from route guidance, labels and the moving driver.
 const TILE=256, lime='#d6fb55', paper='#f7f4e9';
@@ -9,6 +10,8 @@ const landColors={
 };
 const roadColors=['#6d7c72','#74817e','#98a29b','#c5c4ac','#dbd7bd','#e4ddbd'];
 const symbols={
+  practice:'M-3 5V-5H4L2-2L4 1H-3M-1-5V1M1-5V1M-3-2H2',
+  drift:'M4.2-2.3A4.8 4.8 0 1 0 4 2.7M4.2-5V-2H1.2M1 0A1 1 0 1 1-1 0A1 1 0 1 1 1 0',
   hanyang:'M-4 5V-3H0V5M0 5V-5H4V5M-5 5H5M-3 0H-1M1-2H3M1 1H3',
   nanum:'M0-5V5M-3.5-1.8H3.5',
   flyover:'M-5 3V0Q0-5 5 0V3M-3 3V-1M3 3V-1M-5-3H5',
@@ -151,6 +154,7 @@ export class Maps {
           g.strokeStyle=margin?'#283437':roadColors[v.kind]||'#a5a59c';g.stroke(v.path);
         }
       }
+      paintCourseMap(g,x,z,size,scale)
       if(scale>=.10){
         g.lineWidth=1.25/scale;g.strokeStyle='#445052';
         for(const v of this.rail)if(boxVisible(v,x,z,size,5))g.stroke(v.path);
@@ -244,7 +248,13 @@ export class Maps {
     this.queue();
   }
   center(point=this.player){
-    if(!point)return;this.focus={x:point.x,z:point.z};
+    if(!point)return;
+    if(point.id==='practice'||point.id==='drift'){
+      this.focus={x:-137,z:943};
+      this.scale=clamp(Math.min(this.full.clientWidth/578,this.full.clientHeight/405),this.fit(),1.7);
+      this.draw();return;
+    }
+    this.focus={x:point.x,z:point.z};
     this.scale=clamp(Math.max(this.scale,.22),this.fit(),1.7);this.draw();
   }
   zoom(factor){this.zoomAt(factor,this.full.clientWidth/2,this.full.clientHeight/2);}

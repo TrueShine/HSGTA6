@@ -54,6 +54,10 @@ canvas{display:block;touch-action:none;outline:none}
 .shortcuts>span,.shortcuts button{display:flex;align-items:center;gap:7px}
 .shortcuts label{cursor:inherit}
 .moving .shortcuts{opacity:0;visibility:hidden}
+#driftReadout{position:absolute;left:50%;top:0;transform:translate(-50%,-100%) skew(-7deg);display:flex;align-items:center;gap:9px;white-space:nowrap;border-left:4px solid var(--lime);border-radius:4px;background:var(--glass);padding:4px 12px 5px 10px;font:800 13px Pretendard,sans-serif;color:#fff}
+#driftMetres{font:italic 800 23px/1 Barlow,sans-serif;color:var(--lime)}
+@media(max-width:1150px){.shortcuts>.slideHelp{display:none}}
+@media(pointer:coarse),(max-width:800px){#driftReadout{gap:6px;font-size:11px;padding:4px 7px}#driftMetres{font-size:18px}}
 #nav{top:var(--pad);left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:15px;border-radius:14px;padding:12px 17px;min-width:280px}
 #navInfo{font-size:12px;color:#c3cfd6;margin-bottom:4px}
 #navName{font-size:16px}
@@ -166,7 +170,8 @@ canvas{display:block;touch-action:none;outline:none}
   .touch button svg{width:28px;height:28px;stroke-width:2.8}
   #steer{left:calc(var(--pad) + env(safe-area-inset-left))}
   #pedals{right:calc(var(--pad) + env(safe-area-inset-right))}
-  #hud.walking #pedals{display:none}
+  #hud.walking #pedals,#hud.walking #driftButton,#hud:not(.walking) #handbrake{display:none}
+  #actions #driftButton{font-size:11px;white-space:nowrap;padding:0}
   #hud.walking #actions{right:calc(var(--pad) + env(safe-area-inset-right));bottom:calc(25px + env(safe-area-inset-bottom))}
   .touch button.pressed,#gas{background:var(--lime);color:var(--ink)}
   #gas.pressed{background:white}
@@ -252,6 +257,23 @@ canvas{display:block;touch-action:none;outline:none}
 #alertBar{position:absolute;bottom:0;height:3px;background:#ffcf5c;left:0}
 @media(max-width:800px),(pointer:coarse){#alert{font-size:11px;top:calc(65px + env(safe-area-inset-top));padding:8px 9px;gap:4px}#alertLevel{letter-spacing:0}}
 @media(max-width:365px){#alertStatus{display:none}}
+@media(max-width:440px) and (orientation:portrait){
+  #location{max-width:calc(100vw - 202px);gap:6px}
+  #location>div{min-width:0}
+  #road{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:clamp(16px,4.9vw,21px)}
+  #location .brand{flex-shrink:0;width:25px}
+}
+@media(max-width:375px) and (orientation:portrait){#location .brand{display:none}}
+@media(max-height:764px) and (max-width:510px) and (orientation:portrait){
+  #radar,#speed{width:clamp(94px,28vw,112px);top:calc(28dvh + 22px + env(safe-area-inset-top));bottom:auto}
+  #speed{top:calc(28dvh + 24px + env(safe-area-inset-top))}
+  #radar{border-radius:11px}
+  .mapkey{width:19px;height:19px;right:4px;bottom:4px}
+  #driftReadout{font-size:10px;gap:3px;padding:3px 6px 4px}
+  #driftMetres{font-size:16px}
+  #hud #toast,#hud #rareCar ~ #toast{top:auto;bottom:calc(151px + env(safe-area-inset-bottom));padding:7px 10px;font-size:11px}
+  #nav:not([hidden]) ~ #speed,#nav:not([hidden]) ~ #radar{top:calc(max(30dvh,179px) + 17px + env(safe-area-inset-top))}
+}
 
 /* The launch map shares the navigation map and projects the selected lane in metres. */
 .startOnly{display:none}

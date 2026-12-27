@@ -93,9 +93,9 @@ test('each real mission leg stays on the connected road network inside Hwasun-eu
   assert.ok(metres>15000)
 })
 
-test('all five missions advance through their own targets, respect arrival conditions and save records',t=>{
+test('all six missions advance through their own targets, respect arrival conditions and save records',t=>{
   const {journey:j,driver:p,traffic,events}=session(t)
-  assert.deepEqual(new Set(j.missions.map(m=>m.id)),new Set(['sprint','bus','parcel','night','hill']))
+  assert.deepEqual(new Set(j.missions.map(m=>m.id)),new Set(['practice','sprint','bus','parcel','night','hill']))
   for(const mission of j.missions){
     j.start(mission.id)
     assert.equal(j.active,mission)
@@ -129,7 +129,7 @@ test('all five missions advance through their own targets, respect arrival condi
   }
   const restored=new Journey(world,p,traffic)
   assert.deepEqual(restored.records,j.records)
-  assert.equal(events.filter(([type])=>type==='finish').length,5)
+  assert.equal(events.filter(([type])=>type==='finish').length,j.missions.length)
 })
 
 test('free navigation clears upon arrival and records a visited location only once',t=>{

@@ -1,6 +1,7 @@
 // A span is selected only when a mapped grade-separated road actually crosses
 // another carriageway or a surface railway. River-only bridges keep their old surface.
 import {approaches,crossing} from './approaches.js'
+import {practiceBridgeSpans} from './practice-bridge.js'
 const RISE=8.2,STEP=7,CELL=64
 const hwabo=index=>index===427||index===428
 const clamp=(a,l,h)=>Math.max(l,Math.min(h,a))
@@ -196,8 +197,9 @@ export class Viaducts {
       c[atStart?'na':'nb']=[(-s.dz-near.dz*sign)/(1+Math.abs(dot)),(s.dx+near.dx*sign)/(1+Math.abs(dot))]
     }
     taperWidths(world,built)
+    const surfaces=this.spans.concat(practiceBridgeSpans(world))
     // At abutments the road crown blends into the actual ground across the full width.
-    for(const s of this.spans){
+    for(const s of surfaces){
       const pad=Math.max(s.wa,s.wb)+2
       cellPut(this.cells,s,Math.min(s.ax,s.bx)-pad,Math.min(s.az,s.bz)-pad,Math.max(s.ax,s.bx)+pad,Math.max(s.az,s.bz)+pad)
       function tilt(x,z,n,h){
@@ -207,7 +209,7 @@ export class Viaducts {
       s.ta=tilt(s.ax,s.az,s.na,s.ha);s.tb=tilt(s.bx,s.bz,s.nb,s.hb)
     }
     fitCrossStreets(this,built)
-    for(const s of this.spans){
+    for(const s of surfaces){
       const a=spanPoint(s,0,-s.half),b=spanPoint(s,0,s.half),c=spanPoint(s,1,s.half),d=spanPoint(s,1,-s.half)
       s.topA=deckTriangle(a,b,c);s.topB=deckTriangle(a,c,d)
     }

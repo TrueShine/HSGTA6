@@ -48,6 +48,8 @@ export class Driver {
     this.walking=false;this.car=null;this.spin=0;this.shock=0;this.shower=null
     this.x=p.x;this.z=p.z;this.heading=p.heading??0
     this.speed=0;this.lateral=0;this.steer=0;this.jump=0;this.boosting=false
+    this.driftDistance=0;this.driftAge=2
+    this.drifting=false;this.driftLoad=0;this.driftDirection=0
     this.roll=0;this.pitch=0;this.skid=0;this.throttle=0;this.braking=false
     this.lift=p.lift??this.w.viaducts?.surface(this.x,this.z,-1,this.heading,p.roadIndex)??0
     this.y=this.w.height(this.x,this.z)+this.lift
@@ -142,6 +144,8 @@ export class Driver {
         this.car={x:this.x,z:this.z,lift:this.lift,type:this.type,color:this.color,heading:this.heading,route:this.route,registration:this.registration,
           destination:this.destination,wheel:this.wheel,rearWheel:this.rearWheel,steer:this.steer,boost:this.boost,damage:this.damage.slice(),speed:0}
         this.x=p.x;this.z=p.z;this.speed=0;this.lateral=0;this.walking=true
+        this.driftDistance=0;this.driftAge=2
+        this.drifting=false;this.driftLoad=0;this.driftDirection=0
         this.jump=0;this.vy=0;this.boosting=false;this.skid=0;this.throttle=0
         this.setHeight()
         this.emit('door','도보 탐색')
@@ -164,7 +168,13 @@ export class Driver {
     const oldX=this.x,oldZ=this.z
     if(this.walking)this.walk(input,dt,yaw)
     else this.drive(input,dt,wet)
-    this.odometer+=len(this.x-oldX,this.z-oldZ)
+    const travelled=len(this.x-oldX,this.z-oldZ)
+    this.odometer+=travelled
+    if(this.drifting){
+      // Allow a short neutral interval as the wheel crosses centre.
+      this.driftDistance=(this.driftAge<.3?this.driftDistance:0)+travelled
+      this.driftAge=0
+    }else this.driftAge+=dt
     this.setHeight()
   }
   walk(input,dt,yaw) {
@@ -206,16 +216,25 @@ export class Driver {
     const [limit,accel,grip]=tuning[this.type]
     const v=Math.abs(this.speed)
     const near=this.w.streetAt(this,15)
-    const offroad=!near||near.d>near.s.width/2+.68
+    const onStreet=near&&near.d<=near.s.width/2+.68
+    const offroad=!onStreet&&!this.w.isPracticePavement?.(this.x,this.z,this.lift)
     const cap=offroad?Math.min(12,limit*.37):limit
     const target=input.footBrake?0:input.forward
+    const sliding=input.brake&&!input.footBrake&&target>=0&&Math.abs(input.turn)>.15&&
+      this.speed>(this.driftDirection?3.8:6)
+    if(sliding&&!this.driftDirection)this.driftDirection=Math.sign(input.turn)
+    if(!input.brake||input.footBrake||target<0||this.speed<=3.8||(!sliding&&this.driftLoad<.2))this.driftDirection=0
+    this.driftLoad=damp(this.driftLoad,sliding?1:0,sliding?3.5:5.5,dt)
     this.throttle=Math.abs(target)
     this.braking=input.footBrake||input.brake||this.speed*target<-.08
     this.steer=damp(this.steer,input.turn,Math.abs(input.turn)>.04?8.1:11.5,dt)
-    this.boosting=input.sprint&&target>.2&&this.speed>2&&this.boost>.018&&!offroad&&this.type!=='bus'
+    this.boosting=!input.brake&&input.sprint&&target>.2&&this.speed>2&&this.boost>.018&&!offroad&&this.type!=='bus'
     this.boost=clamp(this.boost+dt*(this.boosting?-.235:input.sprint?0:.078),0,1)
     if(input.footBrake)this.speed=approach(this.speed,0,dt*13.3)
-    else if(input.brake)this.speed=approach(this.speed,0,dt*(this.type==='bus'?8.7:12.6))
+    else if(sliding){
+      const slideSpeed=target>0?Math.min(cap,6+Math.min(12,limit*.22)*target):0
+      this.speed=approach(this.speed,slideSpeed,(target>0?accel*.55:4.6)*dt)
+    }else if(input.brake)this.speed=approach(this.speed,0,dt*(this.type==='bus'?8.7:12.6))
     else if(target){
       const drag=1-Math.min(.92,v/limit)*.76
       const rate=this.braking?13.3:(target<0?4.5:accel*drag)*(this.boosting?1.85:1)
@@ -224,14 +243,21 @@ export class Driver {
     if(v>cap)this.speed=approach(this.speed,Math.sign(this.speed)*cap,dt*12)
     if(offroad)this.speed*=1-dt*.35
     const old=this.heading
-    const steerAngle=this.steer*(.58/(1+v*.058))*(input.brake?1.52:1)
+    const steerAngle=this.steer*(.58/(1+v*.058))
     const wheelbase=specs[this.type].axleRear+specs[this.type].axleFront
-    const yaw=clamp(this.speed/wheelbase*Math.tan(steerAngle),-1.57,1.57)*grip
+    const roadYaw=clamp(this.speed/wheelbase*Math.tan(steerAngle),-1.57,1.57)*grip
+    // Locked rear tyres rotate the body ahead of its path. Opposite lock
+    // reduces this rotation while the rear still carries its sideways speed.
+    const slideYaw=(this.driftDirection*.78+this.steer*1.05)*grip*Math.min(1,3/wheelbase)
+    const yaw=mix(roadYaw,slideYaw,this.driftLoad)
     this.heading+=(yaw+this.spin)*dt
     this.spin*=Math.exp(-dt*2.95)
     const slip=Math.abs(yaw)*v
-    this.skid=clamp((slip-13+wet*4)/20+(input.brake?v/18:0),0,1)
-    this.lateral=damp(this.lateral,-yaw*this.speed*(.065+this.skid*.16+wet*.045),this.shock>.09?2.9:input.brake?3.6:7.9,dt)
+    const tyreSlip=clamp((slip-13+wet*4)/20,0,1)
+    const sideRatio=clamp(-yaw*mix(.065+tyreSlip*.16+wet*.045,.58+wet*.08,this.driftLoad),-1,1)
+    this.lateral=damp(this.lateral,this.speed*sideRatio,this.shock>.09?2.9:mix(7.9,2.5,this.driftLoad),dt)
+    this.drifting=!!sliding&&Math.abs(this.lateral)>1.25&&this.driftLoad>.15
+    this.skid=clamp(Math.max(tyreSlip,this.driftLoad*Math.min(v/8,1)*.45+Math.abs(this.lateral)/Math.max(v,4)*.8),0,1)
     this.roll=damp(this.roll,clamp(yaw*this.speed*.0024+this.spin*.065,-.17,.17),8,dt)
     this.pitch=damp(this.pitch,this.braking?-.027:(target>0?.009:0),7,dt)
     rollWheels(this,this.speed*dt)
@@ -250,6 +276,7 @@ export class Driver {
       }
     }
     if(block) {
+      this.drifting=false;this.driftLoad=0;this.driftDirection=0;this.skid=0
       const next={...p,heading:this.heading}
       this.heading=old
       if(other)strikeVehicle(this,other,next)
@@ -264,7 +291,7 @@ export class Driver {
       }
     } else {
       this.x=p.x;this.z=p.z
-      if(!offroad&&near.d<near.s.width/2&&this.speed>2)
+      if(near&&near.d<near.s.width/2&&this.speed>2)
         this.lastSafe={x:this.x,z:this.z,heading:this.heading,lift:this.lift}
     }
   }

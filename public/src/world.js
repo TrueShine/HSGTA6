@@ -1,8 +1,11 @@
 import {towerProfile} from './apartments.js'
+import {practicePillars,practiceWalls} from './practice.js'
 import {gradeRoads,terrainHeight} from './terrain.js'
 import {Viaducts} from './viaducts.js'
 import {forecourtSolids} from './parking.js'
 import {lookoutFooting} from './landmarks.js'
+import {buildPracticeGraph,onSkidpad} from './practice-nav.js'
+import {practiceBridge} from './practice-bridge.js'
 import {nanumFloor} from './nanum.js'
 import {clamp, mix, len, distance, closestSegment, polyBounds, inRing, ringsDistance} from './math.js'
 
@@ -126,6 +129,10 @@ export class World {
     this.initLand(data)
     this.viaducts=new Viaducts(this)
     this.initDetails(data)
+    this.practiceRoads=new Grid(64)
+    this.practice=buildPracticeGraph(this.practiceRoads,addLine)
+    const gate=this.practice.gate
+    this.practice.streetGate=this.nearest(gate.x,gate.z,4,s=>s.index===634)
   }
   initRoads(data){
     const node=(x,z)=>{
@@ -190,7 +197,9 @@ export class World {
       const bounds=polyBounds(ring)
       this.barriers.insert({...bounds,ring,height,y:this.height(bounds.x,bounds.z)},4)
     }
-    for(const [x,z,w,d,h] of [...forecourtSolids,[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
+    this.practiceWalls=practiceWalls(this)
+    for(const wall of this.practiceWalls)solid(wall.ring,.85)
+    for(const [x,z,w,d,h] of [...forecourtSolids,...practicePillars,[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
       [-36.15,764.2,.95,1.94,5.55],[-51.92,766.92,4.32,3.43,3.08],[-45.76,764.31,.71,3.72,1.32]]){
       solid([x-w/2,z-d/2,x+w/2,z-d/2,x+w/2,z+d/2,x-w/2,z+d/2],h)
     }
@@ -260,27 +269,62 @@ export class World {
   nearest(x,z,r=30,fn=null){
     return nearest(r<=32?this.roads.at(x,z):this.roads.near(x,z,r),x,z,fn,r)
   }
+  practiceAt(x,z,r,lift,index,paved=false){
+    const list=r<=32?this.practiceRoads.at(x,z):this.practiceRoads.near(x,z,r)
+    return nearest(list,x,z,s=>{
+      if(index!=null&&s.index!==index)return false
+      if(paved&&closestSegment(x,z,s.ax,s.az,s.bx,s.bz).d>s.width/2)return false
+      if(lift==null)return true
+      const y=s.index===practiceBridge.index?this.viaducts.surface(x,z,-1,s.angle,s.index):0
+      return Math.abs(y-lift)<1.65
+    },r)
+  }
+  isPracticePavement(x,z,lift=0){
+    if(lift<1.65&&onSkidpad(x,z))return true
+    // At a merge the nearer centreline can belong to the narrower lane.
+    return !!this.practiceAt(x,z,12,lift,null,true)
+  }
+  pickPractice(x,z,r,lift,street){
+    const pad=onSkidpad(x,z)
+    let p=this.practiceAt(x,z,Math.min(r,pad?100:14),lift)
+    if(p&&!pad&&p.d>p.s.width/2+.7)p=this.practiceAt(x,z,Math.min(r,12),lift,null,true)
+    if(!p)return street
+    if(street&&street.d<=street.s.width/2&&
+      (street.s.index===634||p.s.index===practiceBridge.index&&lift==null||street.s.kind>=2&&street.d<p.d))return street
+    return p
+  }
   // At a grade separation the closest line in plan can be several metres overhead.
-  streetAt(p,r=25,named=false,minKind=1,connected=false){
+  streetAt(p,r=25,named=false,minKind=1,connected=false,publicOnly=false){
     const {x,z,lift}=p
     const deck=lift!=null&&this.viaducts.nearestDeck(x,z,.2,null,-1)
-    return this.nearest(x,z,r,s=>s.kind>=minKind&&(!named||s.name)&&
+    const street=this.nearest(x,z,r,s=>s.kind>=minKind&&(!named||s.name)&&
       (!connected||s.a.component===this.mainComponent)&&
       (!deck||Math.abs(this.viaducts.surface(x,z,-1,s.angle,s.index)-lift)<2.6))
+    return publicOnly||minKind>2?street:this.pickPractice(x,z,r,lift,street)
   }
-  roadFor(p,r=1000,minKind=1){
+  roadFor(p,r=1000,minKind=1,publicOnly=false){
     if(p.roadIndex!=null){
+      if(!publicOnly&&minKind<=2&&p.roadIndex>=practiceBridge.index){
+        const exact=this.practiceAt(p.x,p.z,Math.min(18,r),p.lift,p.roadIndex)
+        if(exact)return exact
+      }
       const exact=this.nearest(p.x,p.z,Math.min(18,r),s=>s.index===p.roadIndex&&s.kind>=minKind&&s.a.component===this.mainComponent)
       if(exact)return exact
     }
-    return this.streetAt(p,Math.min(30,r),false,minKind,true)||this.navPoint(p.x,p.z,r,minKind)
+    if(!publicOnly&&minKind<=2&&(p.lift??0)<1.65&&onSkidpad(p.x,p.z))return this.navPoint(p.x,p.z,r,minKind)
+    return this.streetAt(p,Math.min(30,r),false,minKind,true,publicOnly)||this.navPoint(p.x,p.z,r,minKind,publicOnly)
   }
-  navPoint(x,z,r=1000,minKind=1) {
+  navPoint(x,z,r=1000,minKind=1,publicOnly=false) {
+    if(!publicOnly&&minKind<=2&&onSkidpad(x,z)){
+      const pad=this.practiceAt(x,z,Math.min(r,100))
+      if(pad)return pad
+    }
     const fn=s=>s.kind>=minKind&&s.a?.component===this.mainComponent
     for(const radius of [30,100,300,r]){
       if(radius>r&&radius!==r)continue
       const p=this.nearest(x,z,radius,fn)
-      if(p)return p
+      const best=publicOnly||minKind>2?p:this.pickPractice(x,z,radius,null,p)
+      if(best)return best
     }
     return null
   }
@@ -326,12 +370,20 @@ export class World {
     return ''
   }
   // Shortest path over the directed OSM graph. Service alleys carry a mild penalty.
-  route(from,to){
-    const a=this.roadFor(from),b=this.roadFor(to)
+  route(from,to,publicOnly=false){
+    const a=this.roadFor(from,1000,1,publicOnly),b=this.roadFor(to,1000,1,publicOnly)
     if(!a||!b)return []
+    if(!!a.s.practice===!!b.s.practice)return this.graphRoute(a,b,a.s.practice?this.practice.graph:this.graph)
+    const {gate,streetGate,graph}=this.practice
+    if(!streetGate)return []
+    const first=a.s.practice?this.graphRoute(a,gate,graph):this.graphRoute(a,streetGate,this.graph)
+    const second=b.s.practice?this.graphRoute(gate,b,graph):this.graphRoute(streetGate,b,this.graph)
+    return first.length&&second.length?first.concat(second.slice(1)):[]
+  }
+  graphRoute(a,b,graph){
     if(a.s===b.s&&(!a.s.one||a.t<=b.t))return [a,b]
-    const costs=new Float64Array(this.graph.length).fill(Infinity)
-    const prev=new Int32Array(this.graph.length).fill(-1)
+    const costs=new Float64Array(graph.length).fill(Infinity)
+    const prev=new Int32Array(graph.length).fill(-1)
     const queue=[]
     const add=(n,g,parent)=>{
       if(g>=costs[n.index])return
@@ -362,7 +414,7 @@ export class World {
       if(g>costs[n.index])continue
       if(n===b.s.a||(!b.s.one&&n===b.s.b)){
         const path=[b]
-        for(let j=n.index;j>=0;j=prev[j])path.push(this.graph[j])
+        for(let j=n.index;j>=0;j=prev[j])path.push(graph[j])
         path.push(a)
         return path.reverse().map(p=>({x:p.x,z:p.z}))
       }

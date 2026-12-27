@@ -2,6 +2,7 @@ import {ID, look, multiply, ortho, projection, rng, unit, mix} from './math.js'
 import * as src from './shaders.js'
 import {Reflections,captureVS,captureFS} from './reflections.js'
 import {specs} from './actors.js'
+import {Skidmarks} from './skidmarks.js'
 
 // Program-local uniform state. Shared, undamaged meshes require no uploads until
 // the previous body in this pass actually had contact data.
@@ -85,6 +86,7 @@ export class Renderer {
     this.atlasTexture=gl.createTexture()
     this.inkTile=new Float32Array(4);this.roadTexture=undefined
     this.objects=[];this.contacts=[]
+    this.skidmarks=new Skidmarks(gl,program,()=>this.quality>0)
     this.shadowSize=gl.getParameter(gl.MAX_TEXTURE_SIZE)>=2048?2048:1024
     this.makeShadow()
     this.light={...skies[0]}
@@ -273,6 +275,10 @@ export class Renderer {
     gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
     gl.depthMask(false)
     for(const obj of this.contacts)draw(obj)
+    const markTriangles=preview?0:this.skidmarks.draw(matrix,time)
+    if(markTriangles){this.draws++;this.triangles+=markTriangles}
+    const smokeTriangles=preview?0:this.skidmarks.drawSmoke(matrix,view,time,light.night)
+    if(smokeTriangles){this.draws++;this.triangles+=smokeTriangles}
     gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null)
     this.objects.length=this.contacts.length=0
     return matrix

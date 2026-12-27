@@ -7,6 +7,7 @@ import {SPAWN} from './driver.js'
 import {skies} from './renderer.js'
 import {fleet,electricCar,isExotic} from './fleet.js'
 import {collectionSize,fullName} from './discoveries.js'
+import {onSkidpad} from './practice-nav.js'
 
 const garageModels={
   sport:{make:'기아',year:'2021 · DL3'},...fleet,
@@ -38,7 +39,7 @@ const pad=n=>String(n).padStart(2,'0')
 const write=(id,value)=>{const e=el(id);if(e.textContent!==value)e.textContent=value}
 const btn=(text,action,primary=false)=>'<button class="btn '+(primary?'primary':'')+'" data-action="'+action+'">'+text+'</button>'
 const escapeText=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
-const bindings=[['W A S D','주행 · 걷기'],['Shift','부스트 · 달리기'],['Space','핸드브레이크 · 점프'],['F','승하차'],['R / T','도로 복귀 · 차체 수리'],['드래그 / 휠','시점 회전 · 확대'],['C / V','시점 변경 · 뒤 보기'],['H / N','경적 · 음향'],['B / P','날씨 · 사진 모드'],['M / J / G','지도 · 미션 · 차고']]
+const bindings=[['W A S D','주행 · 걷기'],['Shift','부스트 · 달리기'],['Space','핸드브레이크 · 점프'],['조향 + Space','주행 중 드리프트'],['F','승하차'],['R / T','도로 복귀 · 차체 수리'],['드래그 / 휠','시점 회전 · 확대'],['C / V','시점 변경 · 뒤 보기'],['H / N','경적 · 음향'],['B / P','날씨 · 사진 모드'],['M / J / G','지도 · 미션 · 차고']]
 function makeDial(){
   const pt=(f,r)=>{const a=(148+244*f)*Math.PI/180;return [125+r*Math.cos(a),122+r*Math.sin(a)].join(' ')}
   let html=''
@@ -141,7 +142,10 @@ export class UI {
       this.maps.selected={...p,...spawn}
       const ri=this.g.world.village(spawn.x,spawn.z)
       const desc=p.road&&p.road!==p.name?' · '+escapeText(p.road):''
-      write('pickHint',p.offset>5?'가까운 도로로 '+formatDistance(p.offset)+' 이동했습니다':'지도에서 원하는 출발 지점을 눌러 보세요')
+      const driftHint=matchMedia('(pointer:coarse)').matches?'조향하며 드리프트 버튼을 길게 누르세요':'조향하며 Space를 길게 누르세요'
+      write('pickHint',p.id==='practice'?'고가를 건너면 한양립스 앞 연습 코스로 이어집니다':
+        p.id==='drift'?'시속 25km 이상에서 '+driftHint:
+        p.offset>5?'가까운 도로로 '+formatDistance(p.offset)+' 이동했습니다':'지도에서 원하는 출발 지점을 눌러 보세요')
       el('selected').innerHTML='<div><div class="kicker">출발 위치</div><h2>'+escapeText(p.name)+'</h2><p>화순읍 · '+escapeText(ri)+desc+'</p></div>'
       write('placeCount',this.j.places.length+'곳')
       if(!el('placeList').querySelector('.departure')){
@@ -234,7 +238,7 @@ export class UI {
     const info=garageModels[id]
     const rare=isExotic(id),locked=!this.g.finds.available(id)
     this.vehicle=id
-    this.color=paint??this.garagePaints.get(id)??this.g.finds.found.get(id)??randomPaint(id,rare?0:Math.random())
+    this.color=paint??this.garagePaints.get(id)??this.g.finds.found.get(id)??randomPaint(id,rare||id==='m4'?0:Math.random())
     this.garagePaints.set(id,this.color)
     if(!this.numbers.has(id))this.numbers.set(id,registrationFor(id,'220'))
     this.number=this.numbers.get(id)
@@ -243,9 +247,10 @@ export class UI {
     el('modelPlate').classList.toggle('electric',electricCar(id))
     const box=el('vehiclePaint')
     box.hidden=id==='bus'
-    if(box.dataset.range!==(rare?'rare':'normal')){
+    const range=rare?'rare':id==='m4'?'m4':'normal'
+    if(box.dataset.range!==range){
       const [colors,names]=paintOptions(id)
-      box.dataset.range=rare?'rare':'normal'
+      box.dataset.range=range
       box.innerHTML=colors.map((c,i)=>'<button aria-label="'+names[i]+'" title="'+names[i]+
         '" data-paint="'+c+'" style="background-color:'+c+'"></button>').join('')
     }
@@ -262,7 +267,7 @@ export class UI {
   settings(){
     const controls=matchMedia('(pointer:coarse)').matches?[
       ['조이스틱 ↕','가속 · 제동 및 후진'],['조이스틱 ↔','차량 조향'],['도보 조이스틱','밀어서 이동 · 거리로 속도 조절'],
-      ['오른쪽 페달','가속 · 브레이크로 정차'],['화면 드래그','시점 회전'],['하차 · 탑승','정차 후 차량에서 내리거나 타기']
+      ['오른쪽 페달','가속 · 브레이크로 정차'],['드리프트','주행 중 좌우로 조향하며 길게 누르기'],['화면 드래그','시점 회전'],['하차 · 탑승','정차 후 차량에서 내리거나 타기']
     ]:bindings
     el('pane').innerHTML='<div class="kicker">PAUSED</div><h2>잠시 정차 중</h2><div class="settings"><div><h3>조작 방법</h3>'+controls.map(([k,v])=>'<div class="binding"><kbd>'+k+'</kbd><b>'+v+'</b></div>').join('')+'</div><div><h3>시간과 날씨</h3><div class="choices">'+skies.map((s,i)=>'<button data-sky="'+i+'" class="btn '+(this.g.weather===i?'selected':'')+'">'+s.name+'</button>').join('')+'</div><h3>게임 설정</h3><div class="choices">'+btn(this.g.sound.enabled?'소리 끄기':'소리 켜기','sound')+btn('화질 '+(this.g.ren.quality?'높음':'절전'),'quality')+btn('순찰차 추격 '+(this.g.patrol.enabled?'켜짐':'꺼짐'),'patrol')+btn('사진 모드','photo')+btn('도로 복귀','reset')+btn('전체 화면','fullscreen')+'</div><p>전남광주통합특별시 화순군 화순읍<br>69.46 km² · 실제 도로 기반의 게임용 재구성</p><a href="/credits.html" target="_blank" rel="noopener">지도·지형 자료와 저작권 안내 ↗</a></div></div><div class="buttons">'+btn('계속 주행','resume',true)+(this.j.target?btn('경로 종료','cancel'):'')+'</div>'
   }
@@ -305,6 +310,7 @@ export class UI {
     el('speed').hidden=p.walking
     write('handbrake',p.walking?'점프':'제동')
     write('moveLabel',p.walking?'이동':'주행');write('sprintLabel',p.walking?'달리기':'부스트')
+    write('slideLabel',p.walking?'점프':'드리프트')
     this.touchWalking=p.walking
     el('hud').classList.toggle('walking',p.walking)
     el('joystick').setAttribute('aria-label',p.walking?'이동 조이스틱':'주행 조이스틱')
@@ -323,7 +329,7 @@ export class UI {
       write('village','화순읍 · '+ri)
       const church=Math.hypot(p.x+159,p.z-633)<37
       const office=Math.hypot(p.x-585,p.z+493)<37
-      write('road',church?'나눔의교회':office?'화순군청':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
+      write('road',church?'나눔의교회':office?'화순군청':onSkidpad(p.x,p.z)?'드리프트 연습장':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
       const now=[940,1125,1275,1015][g.weather]+Math.floor(time/12)%30
       write('clock',pad(Math.floor(now/60))+':'+pad(now%60))
       write('missionTitle',j.active?j.active.title:'미션 선택')
@@ -339,9 +345,17 @@ export class UI {
       el('hud').classList.toggle('moving',Math.abs(p.speed)>3.5)
     }
     const speed=Math.round(Math.abs(p.speed)*3.6)
+    const slide=!p.walking&&p.driftAge<1.7&&p.driftDistance>=1
+    el('driftReadout').hidden=!slide
+    if(slide){
+      write('driftLabel',p.driftAge<.3?'드리프트':'활주 거리')
+      write('driftMetres',Math.floor(p.driftDistance)+' m')
+    }
     const electric=electricCar(p.type)||p.type==='bus'
-    write('digits',String(speed));write('gear',p.speed<-.05?'R':electric||speed<2?'D':String(Math.min(6,Math.floor(speed/33)+1)))
-    const rpm=electric?clamp(speed*.43+p.throttle*15,0,98):speed===0?11:19+((speed%33)/33)*68
+    const m4=p.type==='m4'&&g.sound.vehicle==='m4'
+    const gear=m4?g.sound.gear+1:Math.min(6,Math.floor(speed/33)+1)
+    write('digits',String(speed));write('gear',p.speed<-.05?'R':electric||speed<2?'D':String(gear))
+    const rpm=m4?g.sound.rpm/8000*100:electric?clamp(speed*.43+p.throttle*15,0,98):speed===0?11:19+((speed%33)/33)*68
     el('rpm').setAttribute('stroke-dasharray',rpm+' 100')
     el('power').style.width=(p.boost*100)+'%'
     el('charge').style.visibility=p.type==='bus'?'hidden':'visible'

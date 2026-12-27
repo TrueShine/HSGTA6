@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Ground} from '../public/src/ground.js'
 
+globalThis.Path2D=class {moveTo(){} lineTo(){} closePath(){}}
+
 const identity=[1,0,0,1,0,0]
 function recordingCanvas(){
   const rects=[],stack=[]
@@ -9,7 +11,7 @@ function recordingCanvas(){
     matrix:identity,fillStyle:'',save(){stack.push([this.matrix,this.fillStyle])},
     restore(){[this.matrix,this.fillStyle]=stack.pop()},
     setTransform(){this.matrix=identity},clearRect(){},clip(){},beginPath(){},moveTo(){},lineTo(){},
-    closePath(){},rect(){},arc(){},quadraticCurveTo(){},stroke(){},fill(){},
+    closePath(){},rect(){},arc(){},quadraticCurveTo(){},stroke(){},fill(){},setLineDash(){},fillText(){},
     transform(a,b,c,d,e,f){
       const [A,B,C,D,E,F]=this.matrix
       this.matrix=[A*a+C*b,B*a+D*b,A*c+C*d,B*c+D*d,A*e+C*f+E,B*e+D*f+F]

@@ -9,6 +9,7 @@ const engines = {
   truck:   {idle:685, limit:3650, cylinders:4, drive:4.54, idleGain:.10,  highGain:.13, cutoff:620, bite:1.28, wave:[1,.62,.48,.32,.24,.18,.14,.10,.07,.05]},
   morning: {idle:900, limit:6450, cylinders:3, drive:4.28, idleGain:.065,highGain:.09, cutoff:520, bite:.90, wave:[1,.43,.17,.24,.07,.076,.033]},
   x5:      {idle:715, limit:6700, cylinders:6, drive:3.39, idleGain:.080,highGain:.12, cutoff:490, bite:.98, wave:[1,.35,.29,.11,.08,.04,.029]},
+  m4:      {idle:760, limit:7200, cylinders:6, drive:3.154,idleGain:.084,highGain:.148,cutoff:620,bite:1.26,wave:[1,.59,.32,.24,.14,.105,.072,.048,.031]},
   rexton:  {idle:720, limit:4250, cylinders:4, drive:3.91, idleGain:.096,highGain:.12, cutoff:580, bite:1.15,wave:[1,.59,.41,.29,.20,.14,.09,.08,.04]},
   sportage:{idle:780, limit:4600, cylinders:4, drive:3.62, idleGain:.079,highGain:.10, cutoff:510, bite:1.02,wave:[1,.51,.32,.23,.18,.12,.07,.035]},
   countryman:{idle:850,limit:6600,cylinders:4,drive:3.98,idleGain:.097,highGain:.14,cutoff:675,bite:1.27,wave:[1,.61,.41,.22,.17,.12,.086,.072]},
@@ -30,6 +31,8 @@ const engineVoices={avante:'sedan',sonata:'sport',grandeur:'sedan',santafe:'suv'
   gt3rs:'boxer',fordgt:'v6',urus:'v8',amggt:'flatV8',sf90:'flatV8',f40:'flatV8',mclaren:'flatV8',jesko:'flatV8',
   r8:'v10',revuelto:'v12',aventador:'v12',dbs:'gt12',continental:'gt12',phantom:'luxury',chiron:'w16'};
 const ratios = [3.35,2.10,1.54,1.18,.94,.76];
+// BMW G82 Competition M xDrive, eight-speed M Steptronic.
+const m4Ratios=[5,3.2,2.143,1.720,1.313,1,.823,.640];
 const limit = (v, min, max) => Math.min(max, Math.max(min, v));
 const finite = (v, fallback=0) => Number.isFinite(v) ? v : fallback;
 const level = v => v===true ? 1 : limit(finite(v), 0, 1);
@@ -175,25 +178,20 @@ export class Sound {
       imag.set(engine.wave,1);
       this.waves.set(name,ctx.createPeriodicWave(real,imag));
     }
-    this.motor.source.setPeriodicWave(this.waves.get('sport'));
-    this.vehicle='sport';
-    this.gear=0; this.rpm=engines.sport.idle; this.shift=0;
+    this.wave=null;
     this.lastEffect.clear();
   }
 
   update(state={}, dt=1/60) {
     const paused=Boolean(state.paused);
-    if (!this.enabled || !this.context || this.context.state!=='running') {
-      this.paused=paused;
-      return;
-    }
-    const ctx=this.context, now=ctx.currentTime;
+    const audible=this.enabled && this.context?.state==='running';
+    const now=this.context?.currentTime;
     if (paused!==this.paused) {
       this.paused=paused;
       this.accumulated=0;
-      timeConstant(this.master.gain,paused?0:.64,now,paused?.021:.055);
+      if(audible)timeConstant(this.master.gain,paused?0:.64,now,paused?.021:.055);
     }
-    if (paused) return;
+    if (paused || (!audible && state.type!=='m4' && this.vehicle!=='m4')) return;
     this.accumulated+=limit(finite(dt,1/60),0,.15);
     // AudioParams interpolate between updates regardless of the rendering frame rate.
     if (this.accumulated<1/32) return;
@@ -209,24 +207,31 @@ export class Sound {
     const slide=walking?0:level(state.skid)*Math.min(1,speed/4.2);
     if (type!==this.vehicle) {
       this.vehicle=type; this.gear=0; this.shift=0; this.rpm=engines[voice].idle;
+    }
+    if(audible && this.wave!==voice){
       this.motor.source.setPeriodicWave(this.waves.get(voice));
+      this.wave=voice;
     }
     if (combustion) {
       const engine=engines[voice];
+      const m4=type==='m4', gears=m4?m4Ratios:ratios;
       const radius=fleet[type]?.spec.radius||wheelRadii[type]||.34;
       const wheelRpm=speed*60/(2*Math.PI*radius);
       const diesel=voice==='truck'||voice==='rexton'||voice==='sportage';
       const loaded=wheelRpm*engine.drive;
       this.shift=Math.max(0,this.shift-elapsed);
-      const rpm=loaded*ratios[this.gear];
-      const up=engine.limit*(.53+.34*throttle);
-      if (this.shift===0) {
-        if (rpm>up && this.gear<ratios.length-1) { this.gear++; this.shift=.30; }
-        else if (rpm<engine.idle*1.70 && this.gear>0) { this.gear--; this.shift=.23; }
+      const rpm=loaded*gears[this.gear],reverse=m4 && state.speed<-.05;
+      const up=engine.limit*(m4?.30+.66*throttle:.53+.34*throttle);
+      const down=m4?1120+2200*throttle*throttle:engine.idle*1.70;
+      if(m4 && (reverse||speed<.35)){this.gear=0;this.shift=0;}
+      else if (this.shift===0) {
+        if (rpm>up && this.gear<gears.length-1) { this.gear++; this.shift=m4?.17:.30; }
+        else if (rpm<down && this.gear>0) { this.gear--; this.shift=.23; }
       }
       const idle=engine.idle+throttle*Math.max(0,1-speed/5)*engine.idle*1.1;
-      const target=limit(Math.max(idle,loaded*ratios[this.gear]),engine.idle,engine.limit);
+      const target=limit(Math.max(idle,loaded*(reverse?3.478:gears[this.gear])),engine.idle,engine.limit);
       this.rpm+=(target-this.rpm)*(1-Math.exp(-elapsed*9));
+      if(!audible)return;
       const load=throttle*(this.shift>.14?.45:1);
       const rev=this.rpm/engine.limit;
       const wobble=1+.0035*Math.sin(this.phase*11)+.0018*Math.sin(this.phase*23.63);
@@ -239,10 +244,11 @@ export class Sound {
       timeConstant(this.exhaust.frequency,engine.cutoff+engine.bite*(1950*rev+400*load),now,.08);
       timeConstant(this.grain.filter.frequency,(diesel?770:530)+this.rpm*.19,now,.10);
       timeConstant(this.grain.gain,(diesel?.042:.012)+load*.045,now,.075);
-    } else {
+    } else if(audible){
       for (const layer of [this.motor,this.mechanics,this.grain])
         timeConstant(layer.gain,0,now,.05);
     }
+    if(!audible)return;
     const rotation=Math.min(ev?96:32,speed);
     const pull=.10+.90*throttle;
     const motor=motors[type];

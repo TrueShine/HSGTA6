@@ -8,7 +8,7 @@ const sameLevel=(a,b)=>Math.abs((a.lift||0)-(b.lift||0))<2.6
 
 // The pursuit follows the same directed, right-hand road geometry as ordinary traffic.
 function route(world,from,to) {
-  const raw=world.route(from,to),coords=[]
+  const raw=world.route(from,to,true),coords=[]
   for(const p of raw){
     const i=coords.length
     if(!i||Math.hypot(p.x-coords[i-2],p.z-coords[i-1])>.18)coords.push(p.x,p.z)

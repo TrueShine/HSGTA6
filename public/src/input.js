@@ -139,6 +139,6 @@ export class Input {
     const right=get('KeyD','ArrowRight','right'),left=get('KeyA','ArrowLeft','left')
     return {footBrake,forward:footBrake?0:forward||back?Number(forward)-Number(back):this.forward,
       turn:right||left?Number(right)-Number(left):this.turn,
-      brake:get('Space','Space','brake'),sprint:get('ShiftLeft','ShiftRight','sprint'),rear:this.down.has('KeyV')}
+      brake:this.down.has('Space')||held.includes('brake')||held.includes('drift'),sprint:get('ShiftLeft','ShiftRight','sprint'),rear:this.down.has('KeyV')}
   }
 }

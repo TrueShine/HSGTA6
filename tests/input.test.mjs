@@ -45,7 +45,7 @@ function controls(t){
   let underPointer=null
   const pointAt=button=>{underPointer=button}
   const nodes={joystick:stick,stickKnob:knob,hud,boostButton:pads.sprint,handbrake:pads.brake}
-  for(const id of ['boarding','enterLabel','getIn','moveLabel','sprintLabel','stickHelp','speed'])nodes[id]=new Surface()
+  for(const id of ['boarding','enterLabel','getIn','moveLabel','sprintLabel','slideLabel','stickHelp','speed'])nodes[id]=new Surface()
   const globals={
     window:{addEventListener:(name,fn)=>listeners.set(name,fn)},
     HTMLButtonElement:Surface,
@@ -307,4 +307,20 @@ test('the free thumb can activate a HUD action once while the stick stays held',
   input.clearTouch()
   send('pointerup')
   assert.deepEqual(actions,['pause'])
+})
+
+test('a second thumb holds and cancels drift independently of the joystick and foot brake',t=>{
+  const {input,stick,pads,actions}=controls(t)
+  stick.pointer('down',1,85,45)
+  pads.drift.pointer('down',2)
+  assert.ok(input.read().turn>.6&&input.read().forward>.6)
+  assert.equal(input.read().brake,true)
+  assert.equal(input.read().footBrake,false)
+  assert.deepEqual(actions,[])
+  pads.drift.pointer('cancel',2)
+  assert.equal(input.read().brake,false)
+  assert.ok(input.read().turn>.6&&input.read().forward>.6)
+  pads.stop.pointer('down',3)
+  assert.equal(input.read().footBrake,true)
+  assert.equal(input.read().forward,0)
 })

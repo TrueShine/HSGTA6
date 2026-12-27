@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {world} from './fixture.mjs'
 import {fleet,electricCar,flatbed,regularFleet,isExotic} from '../public/src/fleet.js'
-import {Actors,paints,randomPaint,rollWheels,specs,vehicleNames} from '../public/src/actors.js'
+import {Actors,paints,paintOptions,randomPaint,rollWheels,specs,vehicleNames} from '../public/src/actors.js'
 import {Driver,SPAWN} from '../public/src/driver.js'
 import {Traffic} from '../public/src/traffic.js'
 import {registrationFor} from '../public/src/registration.js'
@@ -25,7 +25,7 @@ test('regular additions are drivable, boardable and available in normal traffic'
     assert.ok(car.mass>900&&car.mass<3000,id)
     assert.ok(car.hood>1&&car.hood<2.2,id)
     const color=randomPaint(id,.4)
-    assert.ok(paints.includes(color))
+    assert.ok(paintOptions(id)[0].includes(color))
     p.teleport(SPAWN);p.change(id,color)
     p.registration=registrationFor(id)
     const plate=p.registration
@@ -53,7 +53,7 @@ test('front and rear plate faces match, and both axles meet the same plane',()=>
     rollWheels(v,.78)
     actors.vehicle(v,true)
     const dual=flatbed(type)
-    assert.equal(draws.length,dual?8:isExotic(type)?10:6)
+    assert.equal(draws.length,dual?8:isExotic(type)||type==='m4'?10:6)
     assert.equal(plates.length,2)
     assert.equal(gpu.contacts.length,1)
     for(const [k,plate] of plates.entries()){
@@ -62,11 +62,12 @@ test('front and rear plate faces match, and both axles meet the same plane',()=>
       assert.equal(Math.abs(plate.point[0]),0)
       assert.deepEqual(plate.point.slice(1),[car.plates[k*2],car.plates[k*2+1]+(k?.005:-.005)])
     }
-    const wheels=draws.slice(2).filter(o=>o.mesh===draws[2].mesh).map(o=>o.model)
+    const rims=[actors.cache.get('wheel-'+type),actors.cache.get('wheel-'+type+'-rear')]
+    const wheels=draws.slice(2).filter(o=>rims.includes(o.mesh)).map(o=>o.model)
     assert.equal(wheels.length,dual?6:4)
     for(const model of wheels){
       const rear=model[14]>0
-      const r=rear&&dual?spec.rearRadius:spec.radius
+      const r=rear?(spec.rearRadius||spec.radius):spec.radius
       assert.ok(Math.abs(model[13]-r-.045)<1.e-6)
       assert.ok(Math.abs(Math.hypot(model[5],model[6])*.34-r)<1.e-6)
     }

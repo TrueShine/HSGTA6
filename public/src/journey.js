@@ -1,5 +1,6 @@
 import {SPAWN} from './driver.js'
 import {distance,closestSegment,mix,wrap} from './math.js'
+import {practiceStart,driftStart,courseMission} from './practice.js'
 
 const PLACES=[
   ['gwang','광덕로',126.99239,35.05685,3],
@@ -36,11 +37,15 @@ function safeStorage(){
 }
 
 function destinations(w){
-  return PLACES.map(([id,name,lon,lat,k])=>{
+  const places=PLACES.map(([id,name,lon,lat,k])=>{
     const real=w.coords(lon,lat),p=w.navPoint(real.x,real.z,1200,k)
     const lift=w.viaducts.surface(p.x,p.z,-1,p.s.angle,p.s.index)
     return {id,name,real,x:p.x,z:p.z,heading:p.s.angle,road:p.s.name,roadIndex:p.s.index,lift}
   })
+  places.splice(2,0,
+    {...practiceStart,real:practiceStart,id:'practice',name:'한양립스 운전연습장',road:'강변 연습 서킷'},
+    {...driftStart,real:driftStart,id:'drift',name:'원형 드리프트장',road:'한양립스 운전연습장'})
+  return places
 }
 function roadPoint(w,x,z,name,road){
   const p=w.nearest(x,z,80,s=>s.name===road&&s.kind>=2)||w.navPoint(x,z)
@@ -60,6 +65,7 @@ export class Journey {
     this.records=save.records||{}
     this.visited=new Set(Array.isArray(save.visited)?save.visited:[])
     this.missions=[
+      courseMission(),
       {id:'sprint',title:'광덕로 스프린트',kind:'타임어택',desc:'광덕로를 따라 북쪽으로 달리다가 중앙로에서 좌회전하세요. 우체국을 지나 시장까지 기록을 겨룹니다.',
         start:SPAWN,targets:[roadPoint(w,1131,137,'부영아파트 앞','광덕로'),roadPoint(w,1132,-42,'중앙로 교차로','광덕로'),byId('post'),roadPoint(w,735,-51,'화순교','중앙로'),roadPoint(w,319,-49,'고인돌시장 입구','중앙로')],goal:80},
       {id:'bus',title:'220번 운전석',kind:'버스 운행',desc:'농어촌버스 220번을 운전하세요. 중앙병원부터 교육청까지 각 정류장에서 2초간 정차하면 승객이 오릅니다.',
@@ -175,8 +181,13 @@ export class Journey {
     if(this.nextRoute<=0&&distance(this.lastRoute,player)>6)this.refresh()
     else this.measure()
     const active=this.active
-    const near=distance(player,this.target)<(active?.stop?13:active?17:21)&&sameLevel(player,this.target)
+    const circuit=active?.id==='practice'
+    const near=distance(player,this.target)<(circuit?9:active?.stop?13:active?17:21)&&sameLevel(player,this.target)
     if(!near){this.wait=0;return}
+    if(circuit){
+      if(player.walking||!this.w.isPracticePavement(player.x,player.z,player.lift))return
+      if(this.step===active.targets.length-1&&player.x<this.target.x)return
+    }
     if(!active){
       const name=this.target.name
       this.clear();this.emit('arrive',name+' 도착')

@@ -1,3 +1,5 @@
+import {buildM4Wheel} from './m4-wheel.js'
+
 // Vehicle bodies use metres. The front points toward -Z, and Y points up.
 export const carSpec = Object.freeze({
   sport:   { axleFront: 1.48, axleRear: 1.37, track: 1.6215, radius: .33435, length: 4.905, width: 1.860, height: 1.445 },
@@ -578,7 +580,8 @@ const wheelStyles = {
   ioniq5:[5,.229,'aero'], ev6:[5,.237,'blade'], ray:[4,.218,'block'], casper:[4,.227,'aero'],
   truck:[6,.204,'steel'], porter:[6,.204,'steel'], bongo:[6,.207,'steel']
 }
-export function buildWheel(mesh,detail=true,type='sport') {
+export function buildWheel(mesh,detail=true,type='sport',rear=false) {
+  if(detail&&type==='m4')return buildM4Wheel(mesh,rear)
   const [spokes,rim,style]=detail?(wheelStyles[type]||[5,.222,'split']):[5,.225,'simple']
   const forged=['fork','forged','star','turbine','disc'].includes(style)
   const polished=type==='f40'||type==='r8'||type==='chiron'||type==='phantom'

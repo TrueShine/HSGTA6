@@ -56,3 +56,39 @@ test('each combustion exotic uses a dedicated engine family and stops sounding o
   }
   assert.equal(profiles.size,9)
 })
+
+test('M4 shifts through all eight gears and tracks the same RPM with audio locked',()=>{
+  const audible=dashboard(),silent=new Sound(),gears=new Set()
+  for(let frame=0;frame<=600;frame++){
+    const state={type:'m4',speed:frame/10,throttle:.20}
+    for(const sound of [audible,silent])sound.update(state,1/30)
+    gears.add(audible.gear+1)
+    assert.equal(silent.gear,audible.gear)
+    assert.equal(silent.rpm,audible.rpm)
+  }
+  assert.deepEqual([...gears],[1,2,3,4,5,6,7,8])
+  assert.equal(audible.motor.source.voice,'m4')
+  // A four-stroke inline six fires three times per crankshaft revolution.
+  const firingFrequency=audible.rpm*3/60
+  assert.ok(Math.abs(audible.motor.source.frequency.value/firingFrequency-1)<.006)
+  assert.equal(audible.inverter.gain.value+audible.electricRotor.gain.value,0)
+})
+
+test('M4 eighth gear, kickdown, reverse and idle follow road speed',()=>{
+  const sound=new Sound()
+  function settle(speed,throttle){
+    for(let frame=0;frame<180;frame++)sound.update({type:'m4',speed,throttle},1/30)
+  }
+  const rpm=(speed,ratio)=>speed*60/(2*Math.PI*(specs.m4?.radius||.34))*3.154*ratio
+  settle(45,.2)
+  assert.equal(sound.gear,7)
+  assert.ok(Math.abs(sound.rpm-rpm(45,.640))<1)
+  const cruise=sound.rpm
+  settle(45,1)
+  assert.ok(sound.gear<7&&sound.rpm>cruise)
+  settle(-5,.4)
+  assert.equal(sound.gear,0)
+  assert.ok(Math.abs(sound.rpm-rpm(5,3.478))<1)
+  settle(0,0)
+  assert.ok(Math.abs(sound.rpm-760)<1)
+})

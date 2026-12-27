@@ -25,7 +25,9 @@ export const paintNames=['블랙','펄 화이트','실버','그래파이트','�
 
 const rarePaints=['#12161d','#f2f0eb','#abb7bf','#484c56','#e41828','#ff7914','#ffd426','#9ed733','#24bfd0','#1766d4','#0e493d','#553475']
 const rareNames=['블랙','펄 화이트','실버','그라파이트','레이싱 레드','파파야 오렌지','스피드 옐로','라임 그린','터쿼이즈','코발트 블루','레이싱 그린','미드나이트 퍼플']
-export const paintOptions=type=>isExotic(type)?[rarePaints,rareNames]:[paints,paintNames]
+const m4Paints=['#00836b','#dce92d','#eae9e4','#17191d','#a7abad','#2253a1','#aa352c','#22304f']
+const m4Names=['아일 오브 맨 그린','상파울루 옐로','알파인 화이트','블랙 사파이어','브루클린 그레이','포르티마오 블루','토론토 레드','탄자나이트 블루']
+export const paintOptions=type=>type==='m4'?[m4Paints,m4Names]:isExotic(type)?[rarePaints,rareNames]:[paints,paintNames]
 const signature={
   revuelto:[5,5,7,6,1,11],sf90:[4,4,4,6,2,0],aventador:[7,5,11,6,1,8],f40:[4,4,4,4,6,0],urus:[6,6,5,1,0,3,7],
   phantom:[0,0,1,1,2,3,11],continental:[10,10,4,3,1,9],dbs:[2,10,3,0,4],amggt:[3,2,5,7,1],
@@ -36,6 +38,7 @@ const signature={
 // Neutral finishes appear more often. A finite palette also lets NPCs share body meshes.
 const common=[1,1,1,1,0,0,0,2,2,3,3,4]
 const finishes={
+  m4:[0,0,0,1,2,2,3,3,4,4,5,5,6,7],
   ioniq6:[1,1,2,2,0,3,5,6,9],ev9:[...common,5,5,6],model3:[1,1,1,1,3,3,0,7,4],modely:[1,1,1,0,3,3,2,4,7],
   sport:[...common,3,5,7],x5:[...common,0,4,6],sportage:[...common,5,7,8],
   rexton:[...common,2,3,5,6],truck:[11,11,11,1,1,1,2,5],
@@ -48,7 +51,7 @@ const finishes={
 }
 export function randomPaint(type,sample=Math.random()){
   const pool=signature[type]||finishes[type]||common
-  return (isExotic(type)?rarePaints:paints)[pool[Math.floor(sample*pool.length)]]
+  return paintOptions(type)[0][pool[Math.floor(sample*pool.length)]]
 }
 
 export function rollWheels(vehicle,metres){
@@ -58,14 +61,15 @@ export function rollWheels(vehicle,metres){
 }
 
 // Calipers steer with the knuckle and remain still as the drilled rotor spins.
-const caliperColors={revuelto:'#f59214',sf90:'#f8ca1a',urus:'#ffcc17',phantom:'#34383e',mclaren:'#ff7815',
+const caliperColors={m4:'#1857aa',revuelto:'#f59214',sf90:'#f8ca1a',urus:'#ffcc17',phantom:'#34383e',mclaren:'#ff7815',
   gt3rs:'#e8ba25',chiron:'#338ad9',nevera:'#68d4da',jesko:'#b0e732',taycan:'#ffc328'}
-function brakeHardware(m,color){
+function brakeHardware(m,color,short=false){
+  const segments=short?2:3
   for(const s of [-1,1]){
     const pt=(v,r)=>[s*.099,Math.sin(v)*r,Math.cos(v)*r]
-    for(let j=-3;j<3;j++){
+    for(let j=-segments;j<segments;j++){
       const a=j*.164,b=a+.164
-      const outer=j=>Math.abs(j)===3?.184:.202
+      const outer=j=>(Math.abs(j)===segments?.184:.202)-(short?.006:0)
       m.quad(pt(a,.128),pt(b,.128),pt(b,outer(j+1)),pt(a,outer(j)),color,1)
     }
     m.box(s*.1,0,.165,.003,.068,.008,'#f3eee4')
@@ -178,22 +182,27 @@ export class Actors {
     const detail=hero||dist<16
     const rim=isBus?'buswheel':detail?'wheel-'+type:'trafficwheel'
     const wheel=this.geometry(rim,m=>isBus?buildBusWheel(m):buildWheel(m,detail,type),rim)
-    const brakes=detail&&isExotic(type)?this.geometry('caliper-'+type,m=>brakeHardware(m,caliperColors[type]||'#d52a27')):null
+    const staggered=detail&&type==='m4'
+    const rearRim=rim+'-rear'
+    const rearWheel=staggered?this.geometry(rearRim,m=>buildWheel(m,true,type,true),rearRim):wheel
+    const brakes=detail&&(staggered||isExotic(type))?this.geometry('caliper-'+type,m=>brakeHardware(m,caliperColors[type]||'#d52a27')):null
+    const rearBrakes=staggered?this.geometry('caliper-m4-rear',m=>brakeHardware(m,caliperColors.m4,true)):brakes
     for(const side of [-1,1])for(const front of [true,false]){
       const steer=front?(v.steer||0)*.37:0
-      const twin=!front&&spec.rearRadius
-      const radius=twin?spec.rearRadius:spec.radius
-      const track=twin?spec.rearTrack:spec.track,rotation=twin?v.rearWheel:v.wheel
+      const twin=!front&&flatbed(type)
+      const radius=front?spec.radius:(spec.rearRadius||spec.radius)
+      const track=front?spec.track:(spec.rearTrack||spec.track)
+      const rotation=!front&&spec.rearRadius?v.rearWheel:v.wheel
       const transform=pose(side*track*.5,radius,front?-spec.axleFront:spec.axleRear,steer,-(rotation||0),0,radius/.34)
       if(flatbed(type)){
         // The smaller dual tyres share the rear axle, inset under the load bed.
         const scale=twin?.715:.785
         for(let i=0;i<3;i++)transform[i]*=scale
       }
-      this.r.push(wheel,multiply(model,transform),dist<65)
+      this.r.push(front?wheel:rearWheel,multiply(model,transform),dist<65)
       if(brakes){
         const hub=pose(transform[12],radius,transform[14],steer,0,0,radius/.34)
-        this.r.push(brakes,multiply(model,hub),false)
+        this.r.push(front?brakes:rearBrakes,multiply(model,hub),false)
       }
       if(twin){
         transform[12]-=side*.158
