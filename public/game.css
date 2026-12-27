@@ -225,6 +225,28 @@ canvas{display:block;touch-action:none;outline:none}
 
 #boarding{position:absolute;bottom:19%;left:50%;transform:translateX(-50%);padding:10px 16px;background:var(--glass);border:1px solid var(--border);color:var(--lime);border-radius:12px;font-size:14px;white-space:nowrap}
 @media(pointer:coarse){#boarding{bottom:36%;font-size:12px}}
+#rareCar{position:absolute;top:calc(var(--pad) + env(safe-area-inset-top) + 114px);left:calc(var(--pad) + env(safe-area-inset-left));display:flex;align-items:center;gap:12px;text-align:left;padding:11px 14px;border:1px solid #f6ba5466;border-radius:12px;background:linear-gradient(105deg,#332919ef,#121a21ed 78%);box-shadow:0 3px 10px #14160e26;color:#ffcf71}
+#rareCar:disabled{pointer-events:none}
+#rareCar strong{display:block;font-size:14px}
+#rareCar small{display:block;color:#eef0ec;font-size:12px;margin-top:4px}
+#rareCar b{color:#ffcf71;font-variant-numeric:tabular-nums}
+#rareCar i,#rarePin i{display:block;width:11px;height:11px;transform:rotate(45deg);background:#ffcf71;border:3px solid #302514;outline:2px solid #ffcf71;box-shadow:0 0 9px #ecbc4077}
+#rarePin{position:absolute;transform:translate(-50%,-100%);pointer-events:none;padding:6px;border-radius:50%;background:#291f11a6}
+#rarePin i{width:10px;height:10px}
+@media(pointer:coarse),(max-width:800px){
+  #rareCar{top:calc(105px + env(safe-area-inset-top));padding:9px 11px;gap:9px}
+  #rareCar strong{font-size:12px}
+  #rareCar small{font-size:11px}
+  #rareCar:not([hidden]) ~ #toast{top:calc(162px + env(safe-area-inset-top))}
+}
+@media(max-width:630px) and (orientation:portrait){
+  #rareCar:not([hidden]) ~ #nav{top:calc(161px + env(safe-area-inset-top))}
+  #rareCar:not([hidden]) ~ #nav:not([hidden]) ~ #toast{top:calc(218px + env(safe-area-inset-top))}
+}
+@media(max-height:550px) and (orientation:landscape){
+  #rareCar{top:calc(58px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);padding:6px 11px}
+  #rareCar:not([hidden]) ~ #toast{top:calc(105px + env(safe-area-inset-top))}
+}
 #alert{position:absolute;right:calc(var(--pad) + env(safe-area-inset-right));top:calc(56px + var(--pad) + env(safe-area-inset-top));padding:9px 13px;display:flex;align-items:center;gap:9px;overflow:hidden;background:var(--glass);border:1px solid var(--border);border-radius:10px;font-size:13px}
 #alertLevel{color:#ffcf5c;letter-spacing:2px}
 #alertBar{position:absolute;bottom:0;height:3px;background:#ffcf5c;left:0}
@@ -326,9 +348,20 @@ canvas{display:block;touch-action:none;outline:none}
 .inventory,.vehiclePreview{display:flex;flex-direction:column;min-width:0;min-height:0}
 #pane .inventory .kicker{font-size:14px;margin:0 0 5px}
 #pane .inventory h2 span{font-size:15px;color:#9eafbb;margin-left:3px}
-.makes{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;border-radius:11px;padding:4px;background:#050b104f;flex-shrink:0}
+.inventory h2 small{float:right;font-size:13px;letter-spacing:0;color:#ffcf71;margin-top:12px}
+.makes{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;border-radius:11px;padding:4px;background:#050b104f;flex-shrink:0}
 .makes button{height:36px;border-radius:8px;color:#9eafbb;font-size:14px;font-weight:800}
 .makes button[aria-pressed=true]{color:var(--lime);background:#25353c}
+.makes [data-make="희귀"]{color:#ffcf71}
+.makes small{display:none;font-size:10px;line-height:1.05;font-variant-numeric:tabular-nums}
+@media(max-width:660px) and (orientation:portrait),(max-height:650px){
+  .makes small{display:block}
+}
+.makes [data-make="희귀"][aria-pressed=true]{color:#ffdb94;background:#503e24}
+#pane .garage .choice.exotic:not(.active) small{color:#e4b970}
+#pane .garage .choice.exotic small{letter-spacing:-.26px;font-size:11px;font-style:normal}
+#pane .garage .choice.exotic{letter-spacing:-.36px}
+#pane .garage .btn:disabled{opacity:1;color:#ffda91;border-color:#e4b97066;background:#322a20;cursor:default}
 #pane .garage .choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px -4px 0;padding:4px;overflow:auto;overscroll-behavior:contain;align-content:start;scrollbar-width:thin;scrollbar-color:#798892 transparent}
 #pane .garage .choice{width:100%;min-height:55px;gap:5px;padding:10px 8px;justify-content:center;word-break:keep-all;border-radius:10px;font-size:14px;line-height:1.2}
 #pane .garage .choice small{font-size:13px;font-weight:800;letter-spacing:.15px;line-height:1;color:#9babbb}

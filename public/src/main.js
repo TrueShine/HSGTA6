@@ -7,6 +7,7 @@ import {Actors,specs} from './actors.js'
 import {registrationFor} from './registration.js'
 import {Patrol} from './patrol.js'
 import {Traffic} from './traffic.js'
+import {Discoveries} from './discoveries.js'
 import {Driver,Camera} from './driver.js'
 import {Journey,landmarkViews} from './journey.js'
 import {Sound} from './sound.js'
@@ -21,7 +22,8 @@ class Game {
     this.weather=0;this.time=0;this.paused=false;this.photo=false;this.warp=true
     this.sound=new Sound()
     const emit=(event,text)=>this.event(event,text)
-    this.traffic=new Traffic(world)
+    this.finds=new Discoveries()
+    this.traffic=new Traffic(world,this.finds)
     this.player=new Driver(world,this.traffic,emit)
     this.player.registration=registrationFor('sport')
     this.patrol=new Patrol(world,this.traffic,emit)
@@ -126,6 +128,7 @@ class Game {
     if(a==='center'){u.maps.center(u.tab==='start'?u.spawn:p);return}
     if(a==='zoomin'||a==='zoomout'){u.maps.zoom(a==='zoomin'?1.5:1/1.5);return}
     if(a==='choose'){
+      if(u.tab!=='garage'||!this.finds.available(u.vehicle))return
       j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color);p.registration=u.number;u.close();return
     }
     if(a==='reset'){u.close();p.reset();return}
@@ -144,7 +147,12 @@ class Game {
       p.interact()
     }
     if(a==='jump')p.leap()
-    if(a==='horn'){
+    if(a==='hail'&&p.walking&&this.finds.active&&p.nearCar()===this.finds.active){p.interact();return}
+    if(a==='hail'||a==='horn'){
+      const requested=this.finds.hail(p)
+      if(a==='hail'&&!requested)return
+      if(requested)u.toast('정차 요청 · 멈추면 문 옆에서 탑승하세요')
+      if(a==='hail'&&!this.sound.enabled)return
       if(!this.sound.enabled)this.sound.setEnabled(true).then(()=>{u.weather();this.sound.play('horn')})
       else this.sound.play('horn')
     }

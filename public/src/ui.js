@@ -1,11 +1,12 @@
 import {Maps} from './map.js'
 import {clockText,formatDistance} from './journey.js'
 import {distance,screenPoint,clamp} from './math.js'
-import {vehicleNames,paints,paintNames,randomPaint} from './actors.js'
+import {vehicleNames,paintOptions,randomPaint} from './actors.js'
 import {registrationFor} from './registration.js'
 import {SPAWN} from './driver.js'
 import {skies} from './renderer.js'
-import {fleet,electricCar} from './fleet.js'
+import {fleet,electricCar,isExotic} from './fleet.js'
+import {collectionSize,fullName} from './discoveries.js'
 
 const garageModels={
   sport:{make:'기아',year:'2021 · DL3'},...fleet,
@@ -176,22 +177,26 @@ export class UI {
     this.garageAngle=Math.PI+.82
     this.garagePaints=new Map([[this.vehicle,this.color]])
     const entries=Object.entries(garageModels)
-    const groups=['전체','현대','기아','기타']
-    const carButtons=entries.map(([id,car])=>
-      '<button class="choice" data-vehicle="'+id+'" aria-pressed="false"><small>'+car.year+'</small>'+vehicleNames[id]+'</button>').join('')
-    const makes=groups.map((name,i)=>
-      '<button data-make="'+name+'" aria-pressed="'+(i===0)+'">'+name+'</button>').join('')
-    const swatches=paints.map((c,i)=>'<button aria-label="'+paintNames[i]+'" title="'+paintNames[i]+
-      '" data-paint="'+c+'" style="background-color:'+c+'"></button>').join('')
+    const groups=['전체','현대','기아','기타','전기','희귀']
+    const count=this.g.finds.found.size
+    const carButtons=entries.map(([id,car])=>{
+      const rare=isExotic(id),locked=!this.g.finds.available(id)
+      const label=rare?car.make+(locked?' · 미등록':' · 보유'):car.year
+      return '<button class="choice'+(rare?' exotic':'')+'" data-vehicle="'+id+'" aria-pressed="false"><small>'+label+'</small>'+vehicleNames[id]+'</button>'
+    }).join('')
+    const makes=groups.map((name,i)=>{
+      const progress=name==='희귀'?'<small>'+count+'/'+collectionSize+'</small>':''
+      return '<button data-make="'+name+'" aria-pressed="'+(i===0)+'">'+name+progress+'</button>'
+    }).join('')
     el('pane').innerHTML='<div class="garage">'+
-      '<section class="inventory"><div class="kicker">GARAGE</div><h2>차고 <span>'+entries.length+'대</span></h2>'+
-      '<div class="makes" role="group" aria-label="제조사">'+makes+'</div>'+
+      '<section class="inventory"><div class="kicker">GARAGE</div><h2>차고 <span>'+entries.length+'대</span><small>희귀 '+count+' / '+collectionSize+'</small></h2>'+
+      '<div class="makes" role="group" aria-label="차량 분류">'+makes+'</div>'+
       '<div class="choices" id="vehicleList" role="group" aria-label="차량 선택">'+carButtons+'</div></section>'+
       '<section class="vehiclePreview"><div class="turntable"><canvas id="garageScene" tabindex="0" aria-label="차량 미리보기. 좌우로 밀거나 방향키로 회전"></canvas>'+
       '<button data-rotate="-1" aria-label="왼쪽으로 회전">‹</button><button data-rotate="1" aria-label="오른쪽으로 회전">›</button></div>'+
       '<div class="modelName" aria-live="polite"><div><small id="modelYear"></small><h3 id="modelTitle"></h3></div><b id="modelPlate"></b></div>'+
-      '<div class="swatches" id="vehiclePaint" role="group" aria-label="차체 색상">'+swatches+'</div>'+
-      '<p class="garageNote">차량을 바꾸면 미션이 끝나고 가까운 도로로 이동합니다.</p>'+
+      '<div class="swatches" id="vehiclePaint" role="group" aria-label="차체 색상"></div>'+
+      '<p class="garageNote" id="garageNote"></p>'+
       '<div class="buttons">'+btn('이 차량으로 출발','choose',true)+btn('현재 차량 수리','repair')+'</div></section></div>'
     const scene=el('garageScene')
     let pointer,last
@@ -213,7 +218,8 @@ export class UI {
     el('vehicleList').querySelector('.active')?.scrollIntoView({block:'nearest'})
   }
   filterMake(make){
-    const matches=id=>make==='전체'||garageModels[id].make===make
+    const matches=id=>make==='전체'||(make==='희귀'?isExotic(id):make==='전기'?electricCar(id):
+      make==='기타'?!isExotic(id)&&!['현대','기아'].includes(garageModels[id].make):garageModels[id].make===make)
     document.querySelectorAll('[data-make]').forEach(b=>b.setAttribute('aria-pressed',String(b.getAttribute('data-make')===make)))
     el('vehicleList').querySelectorAll('button').forEach(b=>b.hidden=!matches(b.dataset.vehicle))
     if(!matches(this.vehicle))this.selectCar(Object.keys(garageModels).find(matches))
@@ -226,15 +232,27 @@ export class UI {
   }
   selectCar(id,paint=undefined){
     const info=garageModels[id]
+    const rare=isExotic(id),locked=!this.g.finds.available(id)
     this.vehicle=id
-    this.color=paint??this.garagePaints.get(id)??randomPaint(id)
+    this.color=paint??this.garagePaints.get(id)??this.g.finds.found.get(id)??randomPaint(id,rare?0:Math.random())
     this.garagePaints.set(id,this.color)
     if(!this.numbers.has(id))this.numbers.set(id,registrationFor(id,'220'))
     this.number=this.numbers.get(id)
     write('modelYear',(info.make==='기타'?'':info.make+' · ')+info.year)
     write('modelTitle',vehicleNames[id]);write('modelPlate',this.number)
     el('modelPlate').classList.toggle('electric',electricCar(id))
-    el('vehiclePaint').hidden=id==='bus'
+    const box=el('vehiclePaint')
+    box.hidden=id==='bus'
+    if(box.dataset.range!==(rare?'rare':'normal')){
+      const [colors,names]=paintOptions(id)
+      box.dataset.range=rare?'rare':'normal'
+      box.innerHTML=colors.map((c,i)=>'<button aria-label="'+names[i]+'" title="'+names[i]+
+        '" data-paint="'+c+'" style="background-color:'+c+'"></button>').join('')
+    }
+    const drive=/** @type {HTMLButtonElement} */(el('pane').querySelector('[data-action="choose"]'))
+    drive.disabled=locked
+    drive.textContent=locked?'◇ 거리에서 타면 등록':'이 차량으로 출발'
+    write('garageNote',locked?'금색 마름모를 찾으세요. 85m 안에서 H를 누르거나 차량 알림을 누르면 멈춥니다.':'차량을 바꾸면 미션이 끝나고 가까운 도로로 이동합니다.')
     for(const b of el('pane').querySelectorAll('button[data-vehicle],button[data-paint]')){
       const active=b.getAttribute('data-vehicle')===id||b.getAttribute('data-paint')===this.color
       b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))
@@ -248,8 +266,34 @@ export class UI {
     ]:bindings
     el('pane').innerHTML='<div class="kicker">PAUSED</div><h2>잠시 정차 중</h2><div class="settings"><div><h3>조작 방법</h3>'+controls.map(([k,v])=>'<div class="binding"><kbd>'+k+'</kbd><b>'+v+'</b></div>').join('')+'</div><div><h3>시간과 날씨</h3><div class="choices">'+skies.map((s,i)=>'<button data-sky="'+i+'" class="btn '+(this.g.weather===i?'selected':'')+'">'+s.name+'</button>').join('')+'</div><h3>게임 설정</h3><div class="choices">'+btn(this.g.sound.enabled?'소리 끄기':'소리 켜기','sound')+btn('화질 '+(this.g.ren.quality?'높음':'절전'),'quality')+btn('순찰차 추격 '+(this.g.patrol.enabled?'켜짐':'꺼짐'),'patrol')+btn('사진 모드','photo')+btn('도로 복귀','reset')+btn('전체 화면','fullscreen')+'</div><p>전남광주통합특별시 화순군 화순읍<br>69.46 km² · 실제 도로 기반의 게임용 재구성</p><a href="/credits.html" target="_blank" rel="noopener">지도·지형 자료와 저작권 안내 ↗</a></div></div><div class="buttons">'+btn('계속 주행','resume',true)+(this.j.target?btn('경로 종료','cancel'):'')+'</div>'
   }
+  rareCar(matrix){
+    const finds=this.g.finds,p=this.p,car=finds.active
+    const badge=/** @type {HTMLButtonElement} */(el('rareCar')),pin=el('rarePin')
+    if(!badge||!pin)return
+    const d=car?distance(p,car):Infinity
+    const visible=car&&!car.done&&!car.impact&&d<(car.path?115:140)&&Math.abs((car.lift||0)-(p.lift||0))<2.4
+    badge.hidden=!visible
+    if(!visible){pin.hidden=true;return}
+    const enter=p.walking&&p.nearCar()===car
+    const stop=car.pullOver>0||!car.path||p.walking&&d<13
+    const request=finds.canHail(p)
+    const touch=matchMedia('(pointer:coarse)').matches
+    badge.disabled=!enter&&!request
+    write('rareName',fullName(car.type))
+    write('rareDistance',Math.round(d)+' m')
+    write('rareAction',enter?(touch?'탑승':'F 탑승'):stop?
+      (car.speed>1.35?'감속 중':p.walking?'문 옆으로 이동':car.pullOver>0?'정차 '+Math.ceil(car.pullOver)+'초':'주차 중'):
+      request?(touch?'눌러서 정차 요청':'H 정차 요청'):'희귀 차량')
+    const spot=screenPoint(matrix,car.x,car.y+fleet[car.type].spec.height+.48,car.z)
+    pin.hidden=spot.w<=0||Math.abs(spot.x)>.96||Math.abs(spot.y)>.89||d<2
+    if(!pin.hidden){
+      pin.style.left=(spot.x+1)*50+'%'
+      pin.style.top=(1-spot.y)*50+'%'
+    }
+  }
   update(matrix,time){
     const p=this.p,j=this.j,g=this.g
+    this.rareCar(matrix)
     if(this.frame===undefined)this.frame=0
     if(this.frame++%3===0){
       const r=g.world.streetAt(p,25,true)

@@ -3,9 +3,22 @@ import {koreanSuvs} from './korean-suvs.js'
 import {urbanCars} from './urban-cars.js'
 import {casper} from './casper.js'
 import {koreanTrucks} from './korean-trucks.js'
+import {britishGrand} from './british-grand.js'
+import {trackSpecials} from './track-specials.js'
+import {italianExotics} from './italian-exotics.js'
+import {teslaCars} from './tesla.js'
+import {koreanElectric} from './korean-electric.js'
+import {hypercars} from './hypercars.js'
 
 // Geometry, dimensions, plate locations and driving parameters travel together.
-export const fleet={...hyundaiSedans,...koreanSuvs,...urbanCars,casper,...koreanTrucks}
+export const regularFleet={...hyundaiSedans,...koreanSuvs,...urbanCars,casper,...koreanTrucks,...teslaCars,...koreanElectric}
+export const exotics={...italianExotics,...trackSpecials,...britishGrand,...hypercars}
+export const isExotic=type=>Object.hasOwn(exotics,type)
+export const fleet={...regularFleet,...exotics}
 export const vehicleField=field=>Object.fromEntries(Object.entries(fleet).map(([id,car])=>[id,car[field]]))
-export const electricCar=type=>type==='ioniq5'||type==='ev6'
+// Inverter pitch, rotor pitch and relative volume. Presence in this table also
+// controls the electric plates, drive indicator and garage filter.
+export const motors={ioniq5:[19,6.9,.55],ev6:[22,6.9,.55],ioniq6:[18,6.5,.46],ev9:[16,5.6,.52],
+  model3:[20,7.6,.48],modely:[18.5,7.1,.49],taycan:[14,8.4,.84],nevera:[17,9.1,.89]}
+export const electricCar=type=>Object.hasOwn(motors,type)
 export const flatbed=type=>type==='porter'||type==='bongo'

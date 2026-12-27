@@ -2,8 +2,9 @@
 export const bays=[
   {x:1119.4,z:330.25,heading:Math.PI,type:'suv',length:6.4},
   {x:1119.4,z:323.6,heading:Math.PI,type:'morning',length:6.4},
-  ...['countryman','sportage','rexton','morning','x5'].map((type,i)=>({
-    x:[-99,-82,-75,-19,18][i],z:770.16+([-99,-82,-75,-19,18][i]+43)*.009,
+  ...[{x:-108,type:null},{x:-99,type:'countryman'},{x:-82,type:'sportage'},{x:-75,type:'rexton'},
+      {x:-19,type:'morning'},{x:18,type:'x5'},{x:27,type:null}].map(({x,type})=>({
+    x,z:770.16+(x+43)*.009,
     heading:-Math.PI/2+.009,type,length:6.3
   })),
   ...['sport',null,'x5',null].map((type,i)=>({

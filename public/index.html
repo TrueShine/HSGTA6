@@ -26,6 +26,10 @@
     <button data-action="pause" title="일시정지 (Esc)" aria-label="일시정지"><span data-icon="pause"></span></button>
   </div>
   <button id="missions" data-action="missions" aria-label="미션 선택"><span data-icon="flag"></span><span id="missionTitle">미션 선택</span><kbd>J</kbd></button>
+  <button id="rareCar" data-action="hail" hidden>
+    <i aria-hidden="true"></i><span><strong id="rareName"></strong><small><b id="rareDistance"></b> · <span id="rareAction"></span></small></span>
+  </button>
+  <div id="rarePin" hidden aria-hidden="true"><i></i></div>
   <div id="alert" hidden><span id="alertLevel"></span><span id="alertStatus"></span><i id="alertBar"></i></div>
   <div id="nav" hidden>
     <div class="turn" id="turn">↑</div><div><div id="navInfo"></div><strong id="navName"></strong></div><b id="navDistance"></b>

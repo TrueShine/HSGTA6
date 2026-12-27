@@ -1,5 +1,5 @@
 // Procedural vehicle, weather and interaction sounds. The graph is created by a user gesture.
-import {electricCar,flatbed,fleet} from './fleet.js'
+import {electricCar,flatbed,fleet,motors} from './fleet.js'
 
 const engines = {
   sport:   {idle:850, limit:6900, cylinders:4, drive:4.10, idleGain:.091, highGain:.13, cutoff:590, bite:1.15, wave:[1,.55,.38,.17,.13,.09,.075,.046]},
@@ -12,10 +12,23 @@ const engines = {
   rexton:  {idle:720, limit:4250, cylinders:4, drive:3.91, idleGain:.096,highGain:.12, cutoff:580, bite:1.15,wave:[1,.59,.41,.29,.20,.14,.09,.08,.04]},
   sportage:{idle:780, limit:4600, cylinders:4, drive:3.62, idleGain:.079,highGain:.10, cutoff:510, bite:1.02,wave:[1,.51,.32,.23,.18,.12,.07,.035]},
   countryman:{idle:850,limit:6600,cylinders:4,drive:3.98,idleGain:.097,highGain:.14,cutoff:675,bite:1.27,wave:[1,.61,.41,.22,.17,.12,.086,.072]},
+  // Bank pulse is the fundamental on the larger engines. The second partial
+  // carries the firing frequency of both banks, with a separate mechanical layer.
+  boxer:   {idle:915,limit:9000,cylinders:6, drive:4.16,idleGain:.091,highGain:.13,cutoff:720,bite:1.41,wave:[1,.53,.30,.36,.12,.13,.069,.087]},
+  v6:      {idle:885,limit:7100,cylinders:6, drive:3.66,idleGain:.087,highGain:.12,cutoff:555,bite:1.12,wave:[1,.44,.32,.17,.22,.11,.06]},
+  v8:      {idle:760,limit:6800,cylinders:8, drive:3.34,idleGain:.091,highGain:.13,cutoff:482,bite:1.08,wave:[1,.83,.67,.39,.32,.19,.13,.10]},
+  flatV8:  {idle:970,limit:8450,cylinders:8, drive:4.02,idleGain:.096,highGain:.13,cutoff:733,bite:1.42,wave:[.52,1,.29,.48,.19,.22,.11,.16,.08,.07]},
+  v10:     {idle:920,limit:8700,cylinders:10,drive:3.92,idleGain:.091,highGain:.13,cutoff:648,bite:1.33,wave:[.61,1,.38,.34,.21,.14,.199,.11,.07]},
+  v12:     {idle:980,limit:9500,cylinders:12,drive:3.98,idleGain:.086,highGain:.13,cutoff:805,bite:1.45,wave:[.55,1,.30,.40,.18,.17,.09,.11,.07,.06]},
+  gt12:    {idle:720,limit:6610,cylinders:12,drive:3.28,idleGain:.07,highGain:.12,cutoff:525,bite:.92,wave:[1,.79,.39,.24,.22,.13,.081,.04]},
+  luxury:  {idle:615,limit:5500,cylinders:12,drive:2.86,idleGain:.034,highGain:.065,cutoff:308,bite:.61,wave:[1,.51,.18,.124,.05,.030]},
+  w16:     {idle:720,limit:6800,cylinders:16,drive:3.11,idleGain:.091,highGain:.14,cutoff:466,bite:1.00,wave:[1,.71,.57,.28,.26,.15,.066,.08,.031]},
 };
 const wheelRadii={morning:.285,compact:.30,sport:.33435,sedan:.325,suv:.365,x5:.3738,rexton:.3755,sportage:.35155,countryman:.3411,truck:.33};
 const engineVoices={avante:'sedan',sonata:'sport',grandeur:'sedan',santafe:'suv',sorento:'suv',
-  carnival:'suv',ray:'compact',casper:'morning',porter:'suv',bongo:'suv'};
+  carnival:'suv',ray:'compact',casper:'morning',porter:'suv',bongo:'suv',
+  gt3rs:'boxer',fordgt:'v6',urus:'v8',amggt:'flatV8',sf90:'flatV8',f40:'flatV8',mclaren:'flatV8',jesko:'flatV8',
+  r8:'v10',revuelto:'v12',aventador:'v12',dbs:'gt12',continental:'gt12',phantom:'luxury',chiron:'w16'};
 const ratios = [3.35,2.10,1.54,1.18,.94,.76];
 const limit = (v, min, max) => Math.min(max, Math.max(min, v));
 const finite = (v, fallback=0) => Number.isFinite(v) ? v : fallback;
@@ -218,9 +231,10 @@ export class Sound {
       const rev=this.rpm/engine.limit;
       const wobble=1+.0035*Math.sin(this.phase*11)+.0018*Math.sin(this.phase*23.63);
       const fire=this.rpm*engine.cylinders/120*wobble;
-      timeConstant(this.motor.source.frequency,fire,now,.037);
+      const twinBank=engine.cylinders>=8;
+      timeConstant(this.motor.source.frequency,twinBank?fire*.5:fire,now,.037);
       timeConstant(this.motor.gain,engine.idleGain+engine.highGain*(.24*rev+.76*load),now,.055);
-      timeConstant(this.mechanics.source.frequency,fire*(diesel?1.5:2.013),now,.048);
+      timeConstant(this.mechanics.source.frequency,fire*(diesel?1.5:twinBank?1.006:2.013),now,.048);
       timeConstant(this.mechanics.gain,(diesel?.028:.008)+.024*rev*load,now,.065);
       timeConstant(this.exhaust.frequency,engine.cutoff+engine.bite*(1950*rev+400*load),now,.08);
       timeConstant(this.grain.filter.frequency,(diesel?770:530)+this.rpm*.19,now,.10);
@@ -229,11 +243,12 @@ export class Sound {
       for (const layer of [this.motor,this.mechanics,this.grain])
         timeConstant(layer.gain,0,now,.05);
     }
-    const rotation=Math.min(ev?55:32,speed);
+    const rotation=Math.min(ev?96:32,speed);
     const pull=.10+.90*throttle;
-    const levelEV=ev?.55*Math.min(1,speed/2):1;
-    timeConstant(this.inverter.source.frequency,ev?212+rotation*(type==='ev6'?22:19):164+rotation*19.5,now,.080);
-    timeConstant(this.electricRotor.source.frequency,ev?69+rotation*6.9:47+rotation*5.2,now,.085);
+    const motor=motors[type];
+    const levelEV=ev?motor[2]*Math.min(1,speed/2):1;
+    timeConstant(this.inverter.source.frequency,ev?212+rotation*motor[0]:164+rotation*19.5,now,.080);
+    timeConstant(this.electricRotor.source.frequency,ev?69+rotation*motor[1]:47+rotation*5.2,now,.085);
     timeConstant(this.inverter.gain,electric?levelEV*(.002+.033*pull)*Math.min(1,.17+speed/4):0,now,.065);
     timeConstant(this.electricRotor.gain,electric?levelEV*(.021+.048*pull*Math.min(1,speed/5)):0,now,.07);
     const siren=level(state.siren);

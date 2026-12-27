@@ -9,7 +9,7 @@ import {buildRexton,rextonSpec} from './rexton.js'
 import {buildMorning,morningSpec} from './morning.js'
 import {buildSportage,sportageSpec} from './sportage.js'
 import {registrationFor,buildPlates} from './registration.js'
-import {vehicleField,flatbed} from './fleet.js'
+import {vehicleField,flatbed,isExotic} from './fleet.js'
 import {finishNormals} from './finish.js'
 
 export const specs={...carSpec,x5:x5Spec,countryman:countrymanSpec,rexton:rextonSpec,
@@ -23,9 +23,20 @@ export const vehicleNames={
 export const paints=['#12161d','#f2f0eb','#b8bfc4','#505861','#1a324b','#637e91','#254b40','#902e39','#d1c5b2','#89bfcd','#edc840','#2e6eac']
 export const paintNames=['블랙','펄 화이트','실버','그래파이트','딥 네이비','스틸 블루','레이싱 그린','와인 레드','샌드 베이지','아쿠아 블루','레몬 옐로','코발트 블루']
 
+const rarePaints=['#12161d','#f2f0eb','#abb7bf','#484c56','#e41828','#ff7914','#ffd426','#9ed733','#24bfd0','#1766d4','#0e493d','#553475']
+const rareNames=['블랙','펄 화이트','실버','그라파이트','레이싱 레드','파파야 오렌지','스피드 옐로','라임 그린','터쿼이즈','코발트 블루','레이싱 그린','미드나이트 퍼플']
+export const paintOptions=type=>isExotic(type)?[rarePaints,rareNames]:[paints,paintNames]
+const signature={
+  revuelto:[5,5,7,6,1,11],sf90:[4,4,4,6,2,0],aventador:[7,5,11,6,1,8],f40:[4,4,4,4,6,0],urus:[6,6,5,1,0,3,7],
+  phantom:[0,0,1,1,2,3,11],continental:[10,10,4,3,1,9],dbs:[2,10,3,0,4],amggt:[3,2,5,7,1],
+  gt3rs:[1,1,2,9,4,6],mclaren:[5,5,9,8,1],fordgt:[9,9,8,4,2],r8:[2,9,3,4,6],
+  chiron:[9,9,8,2,0],jesko:[1,1,2,3,7],nevera:[8,9,9,3,11],taycan:[11,3,1,9,2]
+}
+
 // Neutral finishes appear more often. A finite palette also lets NPCs share body meshes.
 const common=[1,1,1,1,0,0,0,2,2,3,3,4]
 const finishes={
+  ioniq6:[1,1,2,2,0,3,5,6,9],ev9:[...common,5,5,6],model3:[1,1,1,1,3,3,0,7,4],modely:[1,1,1,0,3,3,2,4,7],
   sport:[...common,3,5,7],x5:[...common,0,4,6],sportage:[...common,5,7,8],
   rexton:[...common,2,3,5,6],truck:[11,11,11,1,1,1,2,5],
   countryman:[6,6,6,7,7,1,1,3,4,0,11],morning:[1,1,1,1,2,2,3,7,8,8,9,9,10],
@@ -36,14 +47,29 @@ const finishes={
   casper:[1,1,1,0,2,3,5,6,6,7,8,8,9,10],porter:[11,11,11,1,1,2],bongo:[1,1,1,11,11,2]
 }
 export function randomPaint(type,sample=Math.random()){
-  const pool=finishes[type]||common
-  return paints[pool[Math.floor(sample*pool.length)]]
+  const pool=signature[type]||finishes[type]||common
+  return (isExotic(type)?rarePaints:paints)[pool[Math.floor(sample*pool.length)]]
 }
 
 export function rollWheels(vehicle,metres){
   const spec=specs[vehicle.type]
   vehicle.wheel=((vehicle.wheel||0)+metres/spec.radius)%(2*Math.PI)
   if(spec.rearRadius)vehicle.rearWheel=((vehicle.rearWheel||0)+metres/spec.rearRadius)%(2*Math.PI)
+}
+
+// Calipers steer with the knuckle and remain still as the drilled rotor spins.
+const caliperColors={revuelto:'#f59214',sf90:'#f8ca1a',urus:'#ffcc17',phantom:'#34383e',mclaren:'#ff7815',
+  gt3rs:'#e8ba25',chiron:'#338ad9',nevera:'#68d4da',jesko:'#b0e732',taycan:'#ffc328'}
+function brakeHardware(m,color){
+  for(const s of [-1,1]){
+    const pt=(v,r)=>[s*.099,Math.sin(v)*r,Math.cos(v)*r]
+    for(let j=-3;j<3;j++){
+      const a=j*.164,b=a+.164
+      const outer=j=>Math.abs(j)===3?.184:.202
+      m.quad(pt(a,.128),pt(b,.128),pt(b,outer(j+1)),pt(a,outer(j)),color,1)
+    }
+    m.box(s*.1,0,.165,.003,.068,.008,'#f3eee4')
+  }
 }
 
 function groundPose(w,x,z,heading,lift=0){
@@ -59,7 +85,7 @@ function groundPose(w,x,z,heading,lift=0){
 export class Actors {
   constructor(r,world,atlas){
     this.r=r;this.w=world;this.atlas=atlas
-    this.cache=new Map();this.plates=new Map();this.normals=new Map()
+    this.cache=new Map();this.plates=new Map();this.normals=new Map();this.paintCache=new Set()
   }
   geometry(key,build,finish='') {
     if(!this.cache.has(key)){
@@ -87,6 +113,15 @@ export class Actors {
     const {x,z,heading,type,color}=v,spec=specs[type]
     const isBus=type==='bus',police=v.patrol===true
     const key=police?'patrol':isBus?'bus'+v.route+v.destination:type+color
+    if(!police&&!isBus){
+      // Keep more painted bodies than can appear in one frame. The showroom
+      // can preview hundreds of combinations without retaining each buffer.
+      this.paintCache.delete(key);this.paintCache.add(key)
+      if(this.paintCache.size>64){
+        const first=this.paintCache.values().next().value
+        this.r.dispose(this.cache.get(first));this.cache.delete(first);this.paintCache.delete(first)
+      }
+    }
     const mesh=this.geometry(key,m=>{
       if(isBus)buildBus(m,v.route||'220',v.destination||'주도리',this.atlas.writer(m,true))
       else if(bodies[type])bodies[type](m,color)
@@ -130,6 +165,7 @@ export class Actors {
     const detail=hero||dist<16
     const rim=isBus?'buswheel':detail?'wheel-'+type:'trafficwheel'
     const wheel=this.geometry(rim,m=>isBus?buildBusWheel(m):buildWheel(m,detail,type),rim)
+    const brakes=detail&&isExotic(type)?this.geometry('caliper-'+type,m=>brakeHardware(m,caliperColors[type]||'#d52a27')):null
     for(const side of [-1,1])for(const front of [true,false]){
       const steer=front?(v.steer||0)*.37:0
       const twin=!front&&spec.rearRadius
@@ -142,6 +178,10 @@ export class Actors {
         for(let i=0;i<3;i++)transform[i]*=scale
       }
       this.r.push(wheel,multiply(model,transform),dist<65)
+      if(brakes){
+        const hub=pose(transform[12],radius,transform[14],steer,0,0,radius/.34)
+        this.r.push(brakes,multiply(model,hub),false)
+      }
       if(twin){
         transform[12]-=side*.158
         this.r.push(wheel,multiply(model,transform),dist<65)

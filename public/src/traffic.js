@@ -1,11 +1,11 @@
 import {bays} from './parking.js'
-import {rng,pick,clamp,distance,wrap,closestSegment,len,mix,lerpAngle} from './math.js'
+import {rng,pick,clamp,distance,wrap,closestSegment,len,mix,lerpAngle,inRing} from './math.js'
 import {specs,randomPaint,rollWheels} from './actors.js'
 import {collisions} from './driver.js'
-import {fleet} from './fleet.js'
+import {regularFleet} from './fleet.js'
 
 const models=['sedan','morning','sport','truck','suv','sportage','rexton','compact',
-  'sport','sportage','truck','morning','countryman','x5',...Object.keys(fleet),
+  'sport','sportage','truck','morning','countryman','x5',...Object.keys(regularFleet),
   'avante','sonata','grandeur','avante','santafe','sorento','carnival']
 const crossingSteps=[0,3,6,10,15,21,28,36]
 const busCrossingSteps=[0,1,2,3,4,5,6,7,8,9,10,13,15,21,28,36]
@@ -205,8 +205,9 @@ function locate(w,v,ref=v.lift??-1,road=-1) {
 }
 
 export class Traffic {
-  constructor(w){
+  constructor(w,finds=null){
     this.w=w;this.rnd=rng(821756)
+    this.finds=finds
     this.paths=w.data.lines.map(l=>busPath(w,l))
     this.buses=[];this.patrolCars=[]
     this.cars=[]
@@ -228,6 +229,7 @@ export class Traffic {
     this.serial=0;this.reservations=new Map()
   }
   reset(pos) {
+    this.finds?.clear()
     this.cars=[];this.people=[];this.near=[];this.parked=[]
     this.refresh(pos)
     for(const v of this.buses)if(!v.impact)locate(this.w,v,-1)
@@ -281,6 +283,93 @@ export class Traffic {
       return
     }
   }
+  // Look for an approaching lane, not simply the closest vehicle. Existing
+  // traffic must never change models in the player's field of view.
+  spawnRare(pos,type,random){
+    const spec=specs[type],w=this.w
+    const color=randomPaint(type,random())
+    const parked=()=>{
+      if(Math.abs(pos.lift||0)>=2.4)return null
+      const slots=bays.filter(b=>!b.type&&b.length>=spec.length+.17&&distance(b,pos)>18&&distance(b,pos)<138)
+      if(slots.length){
+        const bay=pick(slots,random)
+        const v={...bay,type,color,speed:0,lift:0}
+        if(![...this.parked,...this.cars,...this.buses].some(o=>sameLevel(v,o)&&collisions(v,o,.22))){
+          this.parked.push(locate(w,v,0))
+          return v
+        }
+      }
+      const lots=w.plots.near(pos.x,pos.z,140).filter(l=>l.type==='lot'&&distance(l,pos)<135)
+      for(const lot of lots){
+        for(const dx of [-5.7,5.7,0])for(const dz of [0,6.4,-6.4]){
+          const x=lot.x+dx,z=lot.z+dz
+          const v={type,x,z,heading:random()<.5?0:Math.PI,color,lift:0,speed:0}
+          if(distance(v,pos)<49||distance(v,pos)>136||this.parked.some(o=>distance(o,v)<3.6))continue
+          const half=spec.length/2+.3
+          const road=w.nearest(x,z,16,s=>s.kind>0)
+          if(road&&road.d<road.s.width/2+half)continue
+          if([-1,1].some(s=>[-1,1].some(k=>!inRing(lot.ring,x+s*1.24,z+k*half))))continue
+          if([-1,0,1].some(k=>w.blocked(x,z+k*(half-1),1.18,0)||w.viaducts.collision(x,z+k*(half-1),1.18,0)))continue
+          if([...this.parked,...this.cars,...this.buses].some(o=>sameLevel(v,o)&&collisions(v,o,.46)))continue
+          this.parked.push(locate(w,v,0))
+          return v
+        }
+      }
+      return null
+    }
+    const preferLot=random()<.24
+    if(preferLot){
+      const v=parked()
+      if(v)return v
+    }
+    let best=null,score=Infinity
+    const paths=this.cars.map(v=>v.path)
+    // Include roads with few vehicles, and routes that have not been used yet.
+    for(const edge of this.pool){
+      if(edge.s.width/edge.s.lanes<spec.width+.18||edge.s.circle)continue
+      const dx=pos.x-edge.from.x,dz=pos.z-edge.from.z
+      if(dx*Math.sin(edge.dir)-dz*Math.cos(edge.dir)>60)paths.push(streetPath(edge,random))
+    }
+    const consider=path=>{
+      const closest=path.project(pos.x,pos.z,0,900)
+      if(closest.d>90||closest.pos<93||path.length-closest.pos<18)return
+      const start=Math.max(0,closest.pos-105-random()*42)
+      const v=vehicle(path,start,type,color,6.5+random()*2,8.2+random()*2.2)
+      const d=distance(v,pos)
+      if(d<92||d>185)return
+      const road=w.nearest(v.x,v.z,12,s=>s.kind>=2&&!s.tunnel&&Math.abs(Math.cos(s.angle-v.heading))>.86)
+      if(!road||road.s.width/road.s.lanes<spec.width+.18||road.d+spec.width*.45>road.s.width*.5+.35)return
+      locate(w,v,-1,road.s.index)
+      const arrival=path.sample(closest.pos)
+      if(closest.d<34&&!sameLevel(locate(w,arrival,v.lift),pos))return
+      if([...this.cars,...this.buses,...this.parked,...this.patrolCars].some(o=>sameLevel(v,o)&&distance(v,o)<13))return
+      if([-1,0,1].some(k=>{
+        const a=k*(spec.length-spec.width)*.5
+        const x=v.x+Math.sin(v.heading)*a,z=v.z-Math.cos(v.heading)*a
+        return w.blocked(x,z,spec.width*.47,v.lift)||w.viaducts.collision(x,z,spec.width*.47,v.lift)
+      }))return
+      const ahead=((v.x-pos.x)*Math.sin(pos.heading)-(v.z-pos.z)*Math.cos(pos.heading))/d
+      const value=closest.d+random()*16-ahead*23
+      if(value<score){best=v;score=value}
+    }
+    for(const path of paths)consider(path)
+    if(!best){
+      // At the edge of town the main traffic pool can be empty. Only use
+      // connected two-way streets with enough room to pass an oncoming car.
+      for(const s of w.roads.near(pos.x,pos.z,225)){
+        if(s.kind!==2||s.lanes<2||s.width<2*spec.width+1||s.one||s.tunnel||s.circle)continue
+        for(const node of [s.a,s.b]){
+          const d=distance(node,pos)
+          if(d<94||d>245)continue
+          const edge=node.edges.find(e=>e.s===s)
+          if(edge&&(pos.x-node.x)*Math.sin(edge.dir)-(pos.z-node.z)*Math.cos(edge.dir)>50)
+            consider(streetPath(edge,random))
+        }
+      }
+    }
+    if(best){this.cars.push(best);return best}
+    return preferLot?null:parked()
+  }
   addPerson(pos,initial=false){
     if(!this.walkEdges.length)return
     const rnd=this.rnd
@@ -298,6 +387,8 @@ export class Traffic {
   parking(pos){
     const existing=this.parked
     this.parked=this.userParked.slice()
+    const rare=this.finds?.active
+    if(rare&&!rare.path&&distance(pos,rare)<205)this.parked.push(rare)
     for(const car of this.forecourt){
       if(distance(car,pos)<225&&!this.userParked.some(v=>distance(v,car)<5))this.parked.push(car)
     }
@@ -307,7 +398,7 @@ export class Traffic {
         if(this.parked.length>=14)break
         const x=p.x+i*2.8,z=p.z,s=this.w.nearest(x,z,16)
         if(this.w.blocked(x,z,2.5)||s&&s.d<s.s.width*.5+1||distance(pos,{x,z})<7||
-          this.userParked.some(v=>distance(v,{x,z})<6))continue
+          this.userParked.some(v=>distance(v,{x,z})<6)||rare&&!rare.path&&distance(rare,{x,z})<6)continue
         const type=pick(models,this.rnd)
         const color=randomPaint(type,(this.rnd()+this.paintOffset)%1)
         this.parked.push(existing.find(v=>v.x===x&&v.z===z)??{x,z,type,color,heading:i===0?0:Math.PI,speed:0})
@@ -468,6 +559,11 @@ export class Traffic {
       this.terminal(v,pos);return
     }
     let goal=v.cruise,limitAdvance=Infinity
+    if(v.pullOver>0){
+      v.pullOver-=dt
+      goal=0
+    }
+    if(v===this.finds?.active&&pos.walking&&sameLevel(v,pos)&&distance(v,pos)<13)goal=0
     if(v.pass&&v.at>=v.pass.end)v.pass=null
     const fx=Math.sin(v.heading),fz=-Math.cos(v.heading),own=specs[v.type]
     const neighbors=v.others||this.near
@@ -599,7 +695,7 @@ export class Traffic {
     this.crossingPriorities(active,time,pos)
     for(const v of this.buses)this.move(v,dt,time,pos,distance(v,pos)<285)
     for(const v of this.cars)this.move(v,dt,time,pos,true)
-    this.cars=this.cars.filter(v=>v.impact||(!v.done&&distance(v,pos)<350&&!(v.stuck>18&&distance(v,pos)>65)))
+    this.cars=this.cars.filter(v=>v.impact||(!v.done&&distance(v,pos)<350&&!(v.stuck>18&&!(v.pullOver>0)&&distance(v,pos)>65)))
     for(const p of this.people){
       if(p.impact)continue
       const step=p.dir*p.speed*dt,s=p.s
@@ -626,6 +722,7 @@ export class Traffic {
     for(const p of this.people)if(!p.impact)p.y=this.w.height(p.x,p.z)+(p.lift||0)
     this.people=this.people.filter(p=>p.impact||distance(pos,p)<188)
     if(this.timer>.18){
+      this.finds?.update(this,pos,this.timer)
       this.timer=0
       if(this.cars.length<26)this.addCar(pos)
       if(this.people.length<24)this.addPerson(pos)

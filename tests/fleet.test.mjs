@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {world} from './fixture.mjs'
-import {fleet,electricCar,flatbed} from '../public/src/fleet.js'
+import {fleet,electricCar,flatbed,regularFleet,isExotic} from '../public/src/fleet.js'
 import {Actors,paints,randomPaint,rollWheels,specs,vehicleNames} from '../public/src/actors.js'
 import {Driver,SPAWN} from '../public/src/driver.js'
 import {Traffic} from '../public/src/traffic.js'
@@ -11,14 +11,14 @@ import {finishNormals} from '../public/src/finish.js'
 import {buildWheel} from '../public/src/vehicles.js'
 import {cubeFaces} from '../public/src/reflections.js'
 
-test('all domestic additions are drivable, boardable and available in normal traffic',()=>{
+test('regular additions are drivable, boardable and available in normal traffic',()=>{
   const traffic=new Traffic(world),seen=new Set()
   for(let i=0;i<40;i++){
     traffic.reset({...SPAWN,type:'sport'})
     traffic.cars.forEach(v=>seen.add(v.type))
   }
   const p=new Driver(world,null)
-  for(const [id,car] of Object.entries(fleet)){
+  for(const [id,car] of Object.entries(regularFleet)){
     assert.equal(vehicleNames[id],car.name)
     assert.equal(specs[id],car.spec)
     assert.ok(seen.has(id),id)
@@ -53,7 +53,7 @@ test('front and rear plate faces match, and both axles meet the same plane',()=>
     rollWheels(v,.78)
     actors.vehicle(v,true)
     const dual=flatbed(type)
-    assert.equal(draws.length,dual?8:6)
+    assert.equal(draws.length,dual?8:isExotic(type)?10:6)
     assert.equal(plates.length,2)
     assert.equal(gpu.contacts.length,1)
     for(const [k,plate] of plates.entries()){
@@ -62,7 +62,8 @@ test('front and rear plate faces match, and both axles meet the same plane',()=>
       assert.equal(Math.abs(plate.point[0]),0)
       assert.deepEqual(plate.point.slice(1),[car.plates[k*2],car.plates[k*2+1]+(k?.005:-.005)])
     }
-    const wheels=draws.slice(2).map(o=>o.model)
+    const wheels=draws.slice(2).filter(o=>o.mesh===draws[2].mesh).map(o=>o.model)
+    assert.equal(wheels.length,dual?6:4)
     for(const model of wheels){
       const rear=model[14]>0
       const r=rear&&dual?spec.rearRadius:spec.radius

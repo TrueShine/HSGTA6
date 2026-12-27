@@ -566,6 +566,11 @@ function sideDetails(mesh,body) {
 // Machined split spokes, aero inserts and smaller city-car alloys use the
 // same hub and circular tyre envelope. The axle is X, base radius 0.34 m.
 const wheelStyles = {
+  urus:[5,.259,'fork'],revuelto:[6,.260,'fork'],aventador:[7,.254,'turbine'],sf90:[5,.253,'star'],f40:[5,.234,'star'],
+  gt3rs:[10,.259,'forged'],mclaren:[5,.258,'fork'],r8:[5,.254,'fork'],fordgt:[10,.25,'forged'],
+  chiron:[8,.258,'fork'],jesko:[5,.262,'forged'],nevera:[10,.256,'turbine'],taycan:[7,.261,'turbine'],
+  phantom:[15,.236,'disc'],continental:[9,.254,'spindle'],dbs:[10,.252,'forged'],amggt:[10,.257,'fork'],
+  ioniq6:[5,.238,'aero'],ev9:[4,.239,'aero'],model3:[9,.247,'turbine'],modely:[7,.238,'turbine'],
   sport:[5,.239,'split'], x5:[5,.246,'split'], countryman:[6,.240,'blade'],
   sportage:[5,.235,'blade'], rexton:[6,.219,'split'], morning:[7,.212,'blade'],
   avante:[5,.223,'blade'], sonata:[5,.238,'split'], grandeur:[10,.24,'spindle'],
@@ -575,6 +580,8 @@ const wheelStyles = {
 }
 export function buildWheel(mesh,detail=true,type='sport') {
   const [spokes,rim,style]=detail?(wheelStyles[type]||[5,.222,'split']):[5,.225,'simple']
+  const forged=['fork','forged','star','turbine','disc'].includes(style)
+  const polished=type==='f40'||type==='r8'||type==='chiron'||type==='phantom'
   const steps=detail?36:12,tau=Math.PI*2,step=tau/steps
   const at=(a,r,x)=>[x,r*Math.cos(a),r*Math.sin(a)]
   function ring(x,r,xx,rr,c,m=0){
@@ -597,12 +604,18 @@ export function buildWheel(mesh,detail=true,type='sport') {
     disk(.078*s,rim,'#13171b')
     ring(.081*s,rim-.018,.115*s,rim-.012,'#414a54')
     ring(.115*s,rim-.012,.121*s,rim-.006,'#80878c',6)
-    ring(.121*s,rim-.006,.117*s,rim,'#dce3e6',6)
+    ring(.121*s,rim-.006,.117*s,rim,forged&&!polished?'#5d626a':'#dce3e6',6)
     if(detail){
       disk(.085*s,rim*.74,'#54585a',6)
       ring(.086*s,rim*.70,.086*s,rim*.74,'#888987',6)
       ring(.086*s,rim*.43,.086*s,rim*.48,'#313639')
       disk(.094*s,.074,'#22272b')
+      if(forged&&style!=='disc'){
+        for(let j=0;j<32;j++){
+          const a=tau*j/32,v=rim*(j%2?.655:.59)
+          mesh.quad(at(a-.028,v-.004,.087*s),at(a+.028,v-.004,.087*s),at(a+.028,v+.004,.087*s),at(a-.028,v+.004,.087*s),'#171c20')
+        }
+      }
     }
     const pitch=tau/spokes
     for(let i=0;i<spokes;i++){
@@ -613,6 +626,31 @@ export function buildWheel(mesh,detail=true,type='sport') {
       const silver='#dce0e2',edge='#848d96',graphite='#32373f'
       if(!detail){
         facet([-.17,.17,.112],[.14,.17,.112],[.14,.97,.115],[.01,.97,.115],edge)
+      }else if(forged){
+        const alloy=polished?silver:type==='gt3rs'?'#bc9767':type==='fordgt'?'#909ca5':'#505862'
+        const line=type==='gt3rs'?'#edc886':polished?'#e6e7e2':'#a7b0ba'
+        if(style==='fork'){
+          // A raised Y-spoke web with a split outer pair and machined lip.
+          const toe=type==='urus'?.32:type==='revuelto'?.37:.25
+          facet([-.145,.14,.111],[.145,.14,.111],[.061,.54,.125],[-.061,.54,.125],alloy)
+          for(const t of [-1,1]){
+            facet([0,.52,.123],[t*.066,.45,.122],[t*(toe+.061),.96,.117],[t*(toe-.039),.96,.117],alloy)
+            facet([t*.065,.45,.123],[t*.074,.45,.123],[t*(toe+.077),.96,.118],[t*(toe+.052),.96,.118],line)
+            facet([t*.074,.45,.123],[t*.086,.44,.106],[t*(toe+.10),.96,.102],[t*(toe+.077),.96,.118],graphite)
+          }
+        }else if(style==='disc'){
+          facet([-.5,.18,.12],[.5,.18,.12],[.5,.69,.117],[-.5,.69,.117],alloy)
+          facet([-.36,.57,.123],[.36,.57,.123],[.42,.97,.117],[-.42,.97,.117],silver)
+          facet([-.40,.58,.125],[-.27,.58,.125],[-.25,.965,.118],[-.42,.965,.118],edge)
+        }else{
+          const turbine=style==='turbine',star=style==='star'
+          const tip=turbine?.33:0,width=turbine?.23:star?.074:.093
+          const root=star?.145:.235
+          facet([-root,.16,.108],[root,.16,.108],[tip+width,.97,.12],[tip-width,.97,.12],alloy)
+          facet([-root-.06,.18,.096],[-root,.16,.108],[tip-width,.97,.12],[tip-width-.046,.96,.105],graphite)
+          facet([root*.69,.2,.112],[root,.2,.11],[tip+width,.965,.121],[tip+width*.56,.965,.121],line)
+          if(turbine)facet([root,.24,.106],[.48,.34,.096],[.685,.935,.102],[tip+width,.95,.115],graphite)
+        }
       }else if(style==='steel'){
         facet([-.50,.18,.121],[.50,.18,.121],[.50,.52,.103],[-.50,.52,.103],edge)
         facet([-.28,.51,.103],[.28,.51,.103],[.19,.89,.108],[-.19,.89,.108],'#98a1a5')
@@ -634,10 +672,10 @@ export function buildWheel(mesh,detail=true,type='sport') {
         }
       }
     }
-    disk(.122*s,.052,'#5e676d',6)
+    disk(.122*s,.052,forged?'#22292e':'#5e676d',6)
     if(detail){
       ring(.122*s,.053,.119*s,.063,'#a6adb3',6)
-      disk(.124*s,.028,'#32373f',6)
+      disk(.124*s,.028,type==='f40'||type==='sf90'?'#f5b819':'#32373f',6)
       ring(.124*s,.028,.125*s,.032,'#c6c9cd',6)
       const lugs=type==='morning'||type==='ray'?4:type==='rexton'?6:5
       for(let j=0;j<lugs;j++){

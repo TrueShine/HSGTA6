@@ -63,6 +63,21 @@ function playerArrow(g,px,py,angle,size){
   g.shadowColor='#09151c';g.shadowBlur=4;g.lineJoin='round';g.lineWidth=2.5;
   g.strokeStyle='#17272b';g.stroke();g.fillStyle=paper;g.fill();g.restore();
 }
+function rareMarker(g,v,player,small){
+  const car=player?.traffic?.finds?.active
+  if(!car||car.done||car.impact)return
+  let [x,y]=project(car.x,car.z,v)
+  if(small){
+    const dx=x-v.cx,dy=y-v.cy,d=Math.hypot(dx,dy)
+    if(d<13){x=v.cx+dx*13/(d||1);y=v.cy+dy*13/(d||1)}
+    x=clamp(x,9,v.w-9);y=clamp(y,9,v.h-9)
+  }
+  g.save();g.translate(x,y);g.rotate(Math.PI/4)
+  const r=small?4.7:6.5
+  g.fillStyle='#ffcc62';g.lineWidth=2;g.strokeStyle='#2b241a'
+  g.fillRect(-r,-r,r*2,r*2);g.strokeRect(-r,-r,2*r,2*r);g.fillStyle='#312311'
+  g.fillRect(-r*.33,-r*.33,r*.66,r*.66);g.restore()
+}
 function poi(g,p,x,y,selected,small){
   const r=small?6.7:9.1;g.save();g.translate(x,y);
   g.fillStyle=selected?lime:'#23343a';g.strokeStyle=selected?'#27392c':'#a3c5bd';g.lineWidth=1.25;
@@ -201,6 +216,7 @@ export class Maps {
       for(const car of player.traffic?.parked||[])dot(car,'#b3d5ea',2.9)
       for(const car of player.traffic?.near||[])if(!car.patrol&&car.speed<=1.35&&!car.impact)dot(car,'#b3d5ea',2.8)
     }
+    rareMarker(g,v,player,true)
     playerArrow(g,v.cx,v.cy,player.heading-yaw,1);
     const cx=w-15,cy=15;g.save();g.translate(cx,cy);
     g.beginPath();g.arc(0,0,10,0,Math.PI*2);g.fillStyle='rgba(21,31,35,.88)';g.fill();
@@ -292,7 +308,7 @@ export class Maps {
       g.rotate(this.selected.heading||0);g.fillStyle='#172623'
       g.beginPath();g.moveTo(0,-9);g.lineTo(7,7);g.lineTo(0,4);g.lineTo(-7,7);g.closePath();g.fill()
       g.restore()
-    }else if(this.player){const [x,y]=project(this.player.x,this.player.z,v);playerArrow(g,x,y,this.player.heading||0,1.2);}
+    }else if(this.player){const [x,y]=project(this.player.x,this.player.z,v);playerArrow(g,x,y,this.player.heading||0,1.2);rareMarker(g,v,this.player,false)}
     const meters=[25,50,100,250,500,1000,2000].find(n=>n*v.s>=40)||2000;
     const length=meters*v.s;g.strokeStyle=paper;g.lineWidth=1.5;g.beginPath();g.moveTo(w-17-length,h-18);
     g.lineTo(w-17-length,h-14);g.lineTo(w-17,h-14);g.lineTo(w-17,h-18);g.stroke();

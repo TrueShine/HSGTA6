@@ -126,7 +126,8 @@ export class Driver {
       }
       this.spin=0;this.shock=0
       if(other)this.pursuit?.report('take')
-      this.emit('door',vehicleNames[this.type]+' 탑승')
+      const added=other&&this.traffic?.finds?.collect(target)
+      this.emit('door',vehicleNames[this.type]+(added?' · 희귀 차량으로 차고에 등록했습니다':' 탑승'))
       return
     }
     if(Math.abs(this.speed)>3){this.emit('hint','속도를 10 km/h 이하로 줄여 주세요');return}
