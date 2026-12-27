@@ -58,6 +58,7 @@ class Game {
     const p=this.player
     if(['reset','travel','start','change','door'].includes(event)){
       this.cam.snap(p);this.warp=true
+      if(event==='door')this.ui.updateControls()
     }
     if(event==='travel'&&this.journey.lookAt){
       const view=this.journey.lookAt

@@ -122,9 +122,12 @@ export class Input {
     this.knob.style.transform=''
     if(p&&this.stick.hasPointerCapture(p.id))this.stick.releasePointerCapture(p.id)
   }
-  clearTouch(){
-    this.centerStick();this.look=null;this.pads.clear();this.hudTouches.clear()
+  clearButtons(){
+    this.pads.clear();this.hudTouches.clear()
     document.querySelectorAll('[data-pad].pressed').forEach(b=>b.classList.remove('pressed'))
+  }
+  clearTouch(){
+    this.centerStick();this.look=null;this.clearButtons()
   }
   clear(){this.down.clear();this.clearTouch()}
   read(){

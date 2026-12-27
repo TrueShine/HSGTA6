@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {Input} from '../public/src/input.js'
 import {Driver} from '../public/src/driver.js'
+import {UI} from '../public/src/ui.js'
 import {world} from './fixture.mjs'
 
 class Surface{
@@ -14,6 +15,7 @@ class Surface{
   style={}
   dataset={}
   classList=new Set()
+  setAttribute(name,value){this[name]=value}
   getBoundingClientRect(){return {left:10,top:20,width:100,height:100}}
   setPointerCapture(id){this.captures.add(id)}
   hasPointerCapture(id){return this.captures.has(id)}
@@ -24,6 +26,7 @@ class Surface{
   constructor(){
     this.classList.remove=this.classList.delete
     this.classList.contains=this.classList.has
+    this.classList.toggle=(name,on)=>on?this.classList.add(name):this.classList.delete(name)
   }
 }
 
@@ -41,7 +44,8 @@ function controls(t){
   const hud=new Surface()
   let underPointer=null
   const pointAt=button=>{underPointer=button}
-  const nodes={joystick:stick,stickKnob:knob,hud}
+  const nodes={joystick:stick,stickKnob:knob,hud,boostButton:pads.sprint,handbrake:pads.brake}
+  for(const id of ['boarding','enterLabel','getIn','moveLabel','sprintLabel','stickHelp','speed'])nodes[id]=new Surface()
   const globals={
     window:{addEventListener:(name,fn)=>listeners.set(name,fn)},
     HTMLButtonElement:Surface,
@@ -163,6 +167,41 @@ test('walking follows the thumb direction relative to the camera and responds to
   stick.pointer('up',1)
   for(let i=0;i<60;i++)player.walk(input.read(),1/60,yaw)
   assert.ok(player.speed<.001)
+})
+
+test('boarding and leaving a car keep the same thumb live without carrying over pedal actions',t=>{
+  const {input,stick,pads,hud}=controls(t)
+  const ui=Object.create(UI.prototype)
+  const player=new Driver(world,null,event=>{if(event==='door')ui.updateControls()})
+  Object.assign(ui,{g:{input},p:player})
+  ui.updateControls()
+  stick.pointer('down',11,60,70)
+  pads.stop.pointer('down',12)
+  player.interact()
+  assert.ok(player.walking&&hud.classList.has('walking'))
+  assert.ok(stick.hasPointerCapture(11))
+  assert.equal(input.read().footBrake,false)
+  stick.pointer('move',11,85,70)
+  assert.equal(input.read().turn,1)
+  pads.sprint.pointer('down',13)
+  pads.brake.pointer('down',14)
+  player.interact()
+  assert.ok(!player.walking&&!hud.classList.has('walking'))
+  assert.ok(stick.hasPointerCapture(11)&&stick.classList.has('engaged'))
+  assert.deepEqual(input.read(),{forward:0,turn:1,sprint:false,brake:false,footBrake:false,rear:false})
+  stick.pointer('move',11,74,41)
+  ui.updateControls()
+  for(let n=0;n<25;n++)player.update(input.read(),1/60,player.heading)
+  assert.ok(player.speed>1&&player.steer>.3,'same finger controls the new vehicle')
+  pads.stop.pointer('down',15)
+  ui.updateControls()
+  assert.ok(input.read().footBrake,'the next HUD refresh keeps new pedal presses')
+  pads.stop.pointer('up',15)
+  stick.pointer('up',11)
+  assert.equal(input.read().forward,0)
+  assert.equal(stick.hasPointerCapture(11),false)
+  stick.pointer('down',16,60,100)
+  assert.equal(input.read().forward,-1)
 })
 
 test('one thumb can accelerate, steer, brake and reverse the starting car',t=>{

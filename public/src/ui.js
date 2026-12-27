@@ -291,6 +291,28 @@ export class UI {
       pin.style.top=(1-spot.y)*50+'%'
     }
   }
+  updateControls(){
+    const p=this.p
+    const available=p.walking?p.nearCar():null
+    const label=p.walking?(available?'탑승':'내 차'):'하차'
+    el('boarding').hidden=!available||available===p.car
+    if(available&&available!==p.car)write('boarding',vehicleNames[available.type]+' · 탑승 가능')
+    write('enterLabel',label);write('getIn',label)
+    if(this.touchWalking===p.walking)return
+    // The stick stays under the same thumb. Jump and sprint change roles
+    // when boarding, so release only the old buttons before the next frame.
+    if(this.touchWalking!==undefined)this.g.input.clearButtons()
+    el('speed').hidden=p.walking
+    write('handbrake',p.walking?'점프':'제동')
+    write('moveLabel',p.walking?'이동':'주행');write('sprintLabel',p.walking?'달리기':'부스트')
+    this.touchWalking=p.walking
+    el('hud').classList.toggle('walking',p.walking)
+    el('joystick').setAttribute('aria-label',p.walking?'이동 조이스틱':'주행 조이스틱')
+    write('stickHelp',p.walking?'이동할 방향으로 미세요. 멀리 밀수록 빨리 걷습니다. 방향키로도 이동할 수 있습니다.':
+      '좌우로 밀어 조향하고, 위로 밀어 가속하거나 아래로 밀어 제동·후진하세요. 방향키로도 조작할 수 있습니다.')
+    el('boostButton').setAttribute('aria-label',p.walking?'달리기':'부스트')
+    el('handbrake').setAttribute('aria-label',p.walking?'점프':'핸드브레이크')
+  }
   update(matrix,time){
     const p=this.p,j=this.j,g=this.g
     this.rareCar(matrix)
@@ -305,22 +327,7 @@ export class UI {
       const now=[940,1125,1275,1015][g.weather]+Math.floor(time/12)%30
       write('clock',pad(Math.floor(now/60))+':'+pad(now%60))
       write('missionTitle',j.active?j.active.title:'미션 선택')
-      const available=p.walking?p.nearCar():null
-      const label=p.walking?(available?'탑승':'내 차'):'하차'
-      el('boarding').hidden=!available||available===p.car
-      if(available&&available!==p.car)write('boarding',vehicleNames[available.type]+' · 탑승 가능')
-      write('enterLabel',label);write('getIn',label);write('handbrake',p.walking?'점프':'제동')
-      write('moveLabel',p.walking?'이동':'주행');write('sprintLabel',p.walking?'달리기':'부스트')
-      if(this.touchWalking!==p.walking){
-        if(this.touchWalking!==undefined)g.input?.clearTouch()
-        this.touchWalking=p.walking
-        el('hud').classList.toggle('walking',p.walking)
-        el('joystick').setAttribute('aria-label',p.walking?'이동 조이스틱':'주행 조이스틱')
-        write('stickHelp',p.walking?'이동할 방향으로 미세요. 멀리 밀수록 빨리 걷습니다. 방향키로도 이동할 수 있습니다.':
-          '좌우로 밀어 조향하고, 위로 밀어 가속하거나 아래로 밀어 제동·후진하세요. 방향키로도 조작할 수 있습니다.')
-        el('boostButton').setAttribute('aria-label',p.walking?'달리기':'부스트')
-        el('handbrake').setAttribute('aria-label',p.walking?'점프':'핸드브레이크')
-      }
+      this.updateControls()
       const patrol=g.patrol
       el('alert').hidden=!patrol.level
       if(patrol.level){
@@ -330,7 +337,6 @@ export class UI {
       }
       this.maps.mini(p,g.cam)
       el('hud').classList.toggle('moving',Math.abs(p.speed)>3.5)
-      el('speed').hidden=p.walking
     }
     const speed=Math.round(Math.abs(p.speed)*3.6)
     const electric=electricCar(p.type)||p.type==='bus'
