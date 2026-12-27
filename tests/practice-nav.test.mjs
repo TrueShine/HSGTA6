@@ -67,9 +67,11 @@ test('no public farm lane crosses the race course or the northern training loop'
     }
   }
   assert.ok(!world.nearest(skidpad.x,skidpad.z,skidpad.radius+2))
-  for(const [x,z,index] of [[110.7,1019.7,355],[-286.2,859.2,357],[-401.2,1066.7,977]]){
+  for(const [x,z,index] of [[110.7,1019.7,355],[-286.2,859.2,356],[-401.2,1066.7,977]]){
     assert.equal(world.nearest(x,z,1,s=>s.index===index)?.s.a.component,world.mainComponent)
   }
+  assert.equal(world.viaducts.surface(-286.2,859.2,-1,Math.PI/2,356),0)
+  assert.ok(!world.nearest(-280,844,4))
 })
 
 test('street names, pavement and guidance distinguish both streets underneath the practice bridge',()=>{

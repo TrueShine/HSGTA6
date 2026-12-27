@@ -7,7 +7,8 @@ const names={bridge:'연습장 연결교',circuit:'강변 연습 서킷',access:
 // Keep the source indices intact for saved locations and bus routes.
 export function outsidePracticeLots(index,path){
   if(index===355&&path[12]===110.7&&path[13]===1019.7)return path.slice(12)
-  if(index===357&&path[6]===-286.2&&path[7]===859.2)return path.slice(6)
+  // The short remaining spur would pull the perimeter lane up into a ramp.
+  if(index===357&&path[6]===-286.2&&path[7]===859.2)return null
   if(index===977&&path.at(-4)===-401.2&&path.at(-3)===1066.7)return path.slice(0,-2)
   if(index===358&&path[0]===-59.5&&path[1]===885)return null
   if(index===534&&path[0]===-.6&&path[1]===788.1)return null

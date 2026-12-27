@@ -1,6 +1,7 @@
 // A span is selected only when a mapped grade-separated road actually crosses
 // another carriageway or a surface railway. River-only bridges keep their old surface.
 import {approaches,crossing} from './approaches.js'
+import {fitDeckJoints} from './deck-joints.js'
 import {practiceBridgeSpans} from './practice-bridge.js'
 const RISE=8.2,STEP=7,CELL=64
 const hwabo=index=>index===427||index===428
@@ -52,39 +53,6 @@ function taperWidths(world,built){
         if(d>=run)continue
         part['w'+end]+=(dot*main.width-s.width)*.5*(1-d/run)
         if(d<.01)part['n'+end]=[normal[0]/dot,normal[1]/dot]
-      }
-    }
-  }
-}
-
-// A narrow side street must meet the whole surface of a wide road, including
-// its outside lanes. Match the through road's grade and crossfall, then taper
-// the correction back into the side street beyond the carriageway.
-function fitCrossStreets(v,built){
-  for(const n of v.world.graph){
-    if(n.all.length<3)continue
-    const main=n.all.reduce((a,b)=>a.width>b.width?a:b)
-    if(!built.has(main)||!n.all.some(s=>s!==main&&s.index===main.index))continue
-    const edge=main.width/2+1
-    const height=(x,z)=>{
-      const deck=v.nearestDeck(x,z,2*edge,null,main.index)
-      return deck?v.world.height(x,z)+deck.lift:null
-    }
-    for(const branch of n.all){
-      if(branch.width>main.width*.65||Math.abs(main.dx*branch.dx+main.dz*branch.dz)>.65)continue
-      for(const part of v.world.roads.near(n.x,n.z,24)){
-        if(part.index!==branch.index)continue
-        for(const s of built.get(part)??[])for(const end of ['a','b']){
-          const x=s[end+'x'],z=s[end+'z'],normal=s['n'+end]
-          const gap=Math.max(0,Math.hypot(x-n.x,z-n.z)-edge)
-          if(gap>=14)continue
-          const y=height(x,z),left=height(x-normal[0],z-normal[1]),right=height(x+normal[0],z+normal[1])
-          if(y===null||left===null||right===null)continue
-          const weight=(1-gap/14)*edge/(edge+gap)
-          s['y'+end]+=weight*(y-s['y'+end])
-          s['t'+end]+=weight*((right-left)/2-s['t'+end])
-          s['h'+end]=Math.max(0,s['y'+end]-v.world.height(x,z))
-        }
       }
     }
   }
@@ -172,7 +140,9 @@ export class Viaducts {
     const built=new Map()
     for(const [s,profile] of profiles){
       const bridge=this.ids.has(s.index),heightAt=profile.height
-      const knots=new Set([0,s.d,...profile.knots])
+      // A redundant cut at the crest can be shorter than the inside of the
+      // bend. Keep the mitre on the full plateau instead of folding it back.
+      const knots=new Set([0,s.d,...profile.knots.filter(t=>Math.min(t,s.d-t)>1.25||heightAt(t)<RISE-.1)])
       for(let i=1,n=Math.ceil(s.d/STEP);i<n;i++)knots.add(s.d*i/n)
       const distances=[...knots].sort((a,b)=>a-b)
       for(let i=1;i<distances.length;i++){
@@ -192,9 +162,13 @@ export class Viaducts {
     for(const [s,spans] of built)for(const [n,c,atStart] of [[s.a,spans[0],true],[s.b,spans.at(-1),false]]){
       const near=n.all.filter(t=>t!==s&&built.has(t)).sort((a,b)=>Math.abs(s.dx*b.dx+s.dz*b.dz)-Math.abs(s.dx*a.dx+s.dz*a.dz))[0]
       if(!near)continue
-      const dot=s.dx*near.dx+s.dz*near.dz,sign=Math.sign(dot)
-      if(Math.abs(dot)<.65)continue
-      c[atStart?'na':'nb']=[(-s.dz-near.dz*sign)/(1+Math.abs(dot)),(s.dx+near.dx*sign)/(1+Math.abs(dot))]
+      const dot=s.dx*near.dx+s.dz*near.dz
+      // Preserve the direction through a right-angle bend on a single lane.
+      // A side road at a T junction must keep its own cross-section instead.
+      const bend=n.all.length===2&&s.index===near.index
+      if(bend?dot<-.25:Math.abs(dot)<.65)continue
+      const sign=bend?1:Math.sign(dot),scale=1+dot*sign
+      c[atStart?'na':'nb']=[(-s.dz-near.dz*sign)/scale,(s.dx+near.dx*sign)/scale]
     }
     taperWidths(world,built)
     const surfaces=this.spans.concat(practiceBridgeSpans(world))
@@ -208,7 +182,7 @@ export class Viaducts {
       }
       s.ta=tilt(s.ax,s.az,s.na,s.ha);s.tb=tilt(s.bx,s.bz,s.nb,s.hb)
     }
-    fitCrossStreets(this,built)
+    fitDeckJoints(this,spanPoint)
     for(const s of surfaces){
       const a=spanPoint(s,0,-s.half),b=spanPoint(s,0,s.half),c=spanPoint(s,1,s.half),d=spanPoint(s,1,-s.half)
       s.topA=deckTriangle(a,b,c);s.topB=deckTriangle(a,c,d)
@@ -225,9 +199,10 @@ export class Viaducts {
           if(t<5||t>len-5)continue
           const s=parts.find(s=>t>=s.start&&t<=s.start+s.d)
           if(!s)continue
-          const rise=profiles.get(s)?.height(t-s.start)??0
-          if(rise<1.55)continue
           const x=s.ax+(t-s.start)*s.dx,z=s.az+(t-s.start)*s.dz
+          // The cap follows the finished deck, including shared merge grades.
+          const rise=this.surface(x,z,-1,s.angle,id)
+          if(rise<1.55)continue
           const spacing=hwabo(s.index)?s.width*.235:0
           const clear=({x,z})=>{
             if(world.roads.at(x,z).some(b=>{
@@ -336,7 +311,7 @@ export class Viaducts {
         }
       }
       strip(-w,w,base,'#696b6c')
-      if(!s.s.one)strip(-.085,.085,base+.012,'#e4bd56')
+      if(!s.s.one&&s.s.lanes>1)strip(-.085,.085,base+.012,'#e4bd56')
       for(const side of [-1,1])for(const [a,b,open] of s.edges?.[side]??fullEdge){
         const u=side*w,offset=side*.16
         if(open){
@@ -483,7 +458,7 @@ function hwaboGirders(m,s,point,detail){
 }
 
 function hwaboPier(m,p,detail){
-  const {x,y,z,s}=p,cap=y+RISE-1.45,w=s.width*.51
+  const {x,y,z,s}=p,cap=y+p.rise-1.45,w=s.width*.51
   for(const c of p.columns){
     const r=.74,top=cap-.42
     const at=(i,h)=>[c.x+r*Math.cos(i*Math.PI/4),h,c.z+r*Math.sin(i*Math.PI/4)]

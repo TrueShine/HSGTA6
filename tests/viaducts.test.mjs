@@ -6,6 +6,34 @@ import {Mesh} from '../public/src/mesh.js'
 import {Driver} from '../public/src/driver.js'
 import {closestSegment} from '../public/src/math.js'
 const v=new Viaducts(w)
+test('the sides of the sharp service lane bend share the same corners beside the Hwabo-ro ramp',()=>{
+  const [a,b]=v.spans.filter(s=>s.s.index===802)
+  for(const side of [-1,1]){
+    const x=a.bx+side*a.wb*a.nb[0],z=a.bz+side*a.wb*a.nb[1]
+    assert.ok(Math.hypot(x-b.ax-side*b.wa*b.na[0],z-b.az-side*b.wa*b.na[1])<.001)
+    assert.ok(Math.abs(a.yb+side*a.wb*a.tb-b.ya-side*b.wa*b.ta)<.001)
+  }
+})
+
+test('deck edges blend into the ground across both shoulders on hillside approaches',()=>{
+  for(const id of [112,957,968,1818]){
+    const parts=v.spans.filter(s=>s.s.index===id)
+    let checked=0
+    for(const s of parts)for(const end of ['a','b']){
+      if(s['h'+end]>.001)continue
+      const opposite=end==='a'?'b':'a'
+      if(parts.some(b=>Math.hypot(s[end+'x']-b[opposite+'x'],s[end+'z']-b[opposite+'z'])<.01))continue
+      const n=s['n'+end]
+      checked++
+      for(const fraction of [-.91,-.6,0,.6,.91]){
+        const off=fraction*s['w'+end],x=s[end+'x']+off*n[0],z=s[end+'z']+off*n[1]
+        assert.ok(v.surface(x,z,0,s.s.angle)<.025,id+' lip at '+[x,z])
+      }
+    }
+    assert.ok(checked>0)
+  }
+})
+
 test('a stationary car stays on the rendered asphalt at overlapping ramps and banked lane edges',()=>{
   const driver=new Driver(w,null)
   for(const [roadIndex,x,z] of [[114,-485.09,329.93],[1111,-303.53,792.83],[138,-5631.75,771.31]]){
@@ -95,7 +123,7 @@ test('only the level sections of a partially elevated way are drawn on the groun
   assert.ok(ramp.length&&ramp[0].az<970&&ramp.at(-1).bz>1040&&ramp.at(-1).bz<1080)
   assert.ok(pieces(1932).some(s=>s.ax>-333&&s.bx<-333),'lower service road survives')
 })
-test('all four Seoyang-ro lanes stay smooth across the five raised side-street junctions',()=>{
+test('all four Seoyang-ro lanes stay smooth across the raised side-street junctions',()=>{
   const road=[754,368,367].flatMap(id=>w.segments.filter(s=>s.index===id))
   for(const lane of [-3,-1,1,3]){
     let lift=0,peak=0

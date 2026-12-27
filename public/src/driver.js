@@ -218,7 +218,7 @@ export class Driver {
     const near=this.w.streetAt(this,15)
     const onStreet=near&&near.d<=near.s.width/2+.68
     const offroad=!onStreet&&!this.w.isPracticePavement?.(this.x,this.z,this.lift)
-    const cap=offroad?Math.min(12,limit*.37):limit
+    const cap=offroad?limit*.70:limit
     const target=input.footBrake?0:input.forward
     const sliding=input.brake&&!input.footBrake&&target>=0&&Math.abs(input.turn)>.15&&
       this.speed>(this.driftDirection?3.8:6)
@@ -238,10 +238,11 @@ export class Driver {
     else if(target){
       const drag=1-Math.min(.92,v/limit)*.76
       const rate=this.braking?13.3:(target<0?4.5:accel*drag)*(this.boosting?1.85:1)
-      this.speed=approach(this.speed,target>0?Math.max(cap,v>cap?v-.3:0): -Math.min(10,cap),rate*Math.abs(target)*dt)
-    }else this.speed=approach(this.speed,0,(1.15+v*.024+v*v*.0015)*dt)
-    if(v>cap)this.speed=approach(this.speed,Math.sign(this.speed)*cap,dt*12)
-    if(offroad)this.speed*=1-dt*.35
+      this.speed=approach(this.speed,target>0?cap:-Math.min(10,cap),rate*Math.abs(target)*dt)
+    }else this.speed=approach(this.speed,0,(1.15+v*(offroad?.09:.024)+v*v*.0015)*dt)
+    // Bleed off excess speed on entry. Rolling resistance applies while
+    // coasting so even a low-powered car can reach its own dirt limit.
+    if(Math.abs(this.speed)>cap)this.speed=approach(this.speed,Math.sign(this.speed)*cap,dt*12)
     const old=this.heading
     const steerAngle=this.steer*(.58/(1+v*.058))
     const wheelbase=specs[this.type].axleRear+specs[this.type].axleFront
@@ -362,9 +363,14 @@ export class Camera {
       }
     }
     let available=d
-    for(let i=.65;i<d;i+=.56){
-      const h=this.followY+mix(focus,height,i/d)
-      if(this.w.hitBuilding(x-fx*i,z-fz*i,.27,h)){available=Math.max(.7,i-.55);break}
+    for(let i=.65;i<d+.56;i+=.56){
+      const t=Math.min(i,d),a=x-fx*t,b=z-fz*t,h=this.followY+mix(focus,height,t/d)
+      // A ramp beside the player has a solid retaining wall. Pull the camera
+      // forward before it enters that wall, leaving open underpasses alone.
+      const deck=this.w.viaducts?.nearestDeck(a,b,.55,null,-1)
+      if((deck&&!deck.s.bridge&&this.w.height(a,b)+deck.lift+.42>h)||this.w.hitBuilding(a,b,.27,h)){
+        available=Math.max(.7,t-.56);break
+      }
     }
     this.camDist=available<this.camDist?available:damp(this.camDist,available,7.5,dt)
     const dx=x-fx*this.camDist,dz=z-fz*this.camDist

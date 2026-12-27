@@ -135,6 +135,19 @@ test('high chase view stays below the girders while a bus passes under Hwabo-ro'
   assert.ok(seen>20)
 })
 
+test('the chase camera clears the solid ramp behind the Hwabo-ro service lane',()=>{
+  const player=new Driver(w,null),road=w.nearest(-711,1071.5,5,s=>s.index===802)
+  player.teleport({x:road.x,z:road.z,heading:road.s.angle,roadIndex:802})
+  const cam=new Camera(w,player)
+  for(const aspect of [1.65,.46])for(const mode of [0,1]){
+    cam.mode=mode
+    for(let i=0;i<45;i++)cam.follow(player,1/60,aspect)
+    const [x,y,z]=cam.eye,wall=w.viaducts.nearestDeck(x,z,.45,null,-1)
+    assert.ok(!wall||wall.s.bridge||y>w.height(x,z)+wall.lift+.2)
+    assert.ok(cam.camDist>4,'keep the car in view')
+  }
+})
+
 test('the church has eight off-road spaces, clear door approaches and solid carport posts',()=>{
   const lot=bays.filter(b=>b.z>600&&b.z<650&&b.x<0)
   assert.equal(lot.length,8)

@@ -6,6 +6,28 @@ import {Driver} from '../public/src/driver.js'
 import {clamp,wrap} from '../public/src/math.js'
 
 const dt=1/30
+test('K5 crosses the full overlap at T junctions and shallow slip roads without a step in either direction',()=>{
+  const car=new Driver(world,null)
+  for(const [id,x,z] of [
+    [1932,-304.19,791.59],[1111,-302.52,794.78],[356,-283.8,857.83],
+    [1129,-267.92,804.43],[115,-532.87,-1179.94],[1840,-547.69,-1241.33]
+  ]){
+    const point=world.nearest(x,z,5,s=>s.index===id),s=point.s
+    for(const sign of [1,-1]){
+      const heading=s.angle+(sign<0?Math.PI:0)
+      const a=point.x-sign*s.dx*1.1,b=point.z-sign*s.dz*1.1
+      car.teleport({x:a,z:b,heading,roadIndex:id})
+      car.speed=6
+      for(let frame=0;frame<28;frame++){
+        const y=car.y
+        car.update({turn:0,forward:0},1/60,heading)
+        assert.ok(Math.abs(car.y-y)<.04,id+' vertical step '+(car.y-y)+' at '+[car.x,car.z])
+      }
+      assert.ok(Math.hypot(car.x-a,car.z-b)>2.5)
+    }
+  }
+})
+
 test('both turns at narrow T junctions on the Beolgo-cheon approaches clear the guardrails',()=>{
   const p=new Driver(world,null)
   for(const [id,sign] of [[640,1],[1129,1],[1932,-1],[1933,-1]]){
