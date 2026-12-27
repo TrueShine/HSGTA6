@@ -62,7 +62,7 @@ export class UI {
       const d=target.dataset
       if(d.action)game.action(d.action)
       if(d.tab)this.open(d.tab)
-      if(d.place){this.select(this.j.places.find(p=>p.id===d.place));this.maps.center(this.pick)}
+      if(d.place&&this.select(this.j.places.find(p=>p.id===d.place)))this.maps.center(this.pick)
       if(d.start){this.close();this.j.start(d.start)}
       if(d.vehicle&&d.vehicle!==this.vehicle){
         this.vehicle=d.vehicle
@@ -100,7 +100,7 @@ export class UI {
     el('recenter').setAttribute('aria-label',launch?'출발 위치로 이동':'내 위치')
     el('hud').inert=true
     document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.getAttribute('data-tab')===tab))
-    el('pane').hidden=tab==='map'||launch;el('mapPane').hidden=el('pane').hidden===false
+    el('pane').hidden=tab==='map'||launch;el('mapPane').hidden=!el('pane').hidden
     el('pane').scrollTop=0
     if(launch){
       this.select(this.j.places[0])
@@ -127,7 +127,7 @@ export class UI {
   select(p){
     if(this.tab==='start'){
       const spawn=p.id==='gwang'?SPAWN:this.p.roadSpot(p,p.heading,true)
-      if(!spawn){write('pickHint','차량을 놓을 수 있는 다른 도로를 골라 주세요');return}
+      if(!spawn){write('pickHint','차량을 놓을 수 있는 다른 도로를 골라 주세요');return false}
       this.pick=p;this.spawn=spawn
       this.maps.selected={...p,...spawn}
       const ri=this.g.world.village(spawn.x,spawn.z)
@@ -143,13 +143,14 @@ export class UI {
         b.classList.toggle('active',chosen);b.setAttribute('aria-pressed',String(chosen))
       }
       this.g.preview=true
-      return
+      return true
     }
     this.pick=p;this.maps.selected=p
     el('selected').innerHTML='<div><div class="kicker">HWASUN-EUP</div><h2>'+escapeText(p.name)+'</h2><p>'+formatDistance(distance(this.p,p))+' · '+this.j.visited.size+'/'+this.j.places.length+'곳 방문</p></div><div class="buttons">'+btn('길 안내','navigate',true)+btn('바로 이동','travel')+'</div>'
     const scroll=el('placeList').scrollTop
     el('placeList').innerHTML=(this.j.target?btn('경로 해제','cancel'):'')+this.j.places.map(q=>'<button data-place="'+q.id+'" class="'+(q===p?'active':'')+'"><span>'+(this.j.visited.has(q.id)?'✓ ':'')+escapeText(q.name)+'</span><small>'+formatDistance(distance(this.p,q))+'</small></button>').join('')
     el('placeList').scrollTop=scroll
+    return true
   }
   missions(){
     const j=this.j
@@ -182,11 +183,12 @@ export class UI {
     const p=this.p,j=this.j,g=this.g
     if(this.frame===undefined)this.frame=0
     if(this.frame++%3===0){
-      const r=g.world.nearest(p.x,p.z,25,s=>s.kind>0&&s.name)
+      const r=g.world.streetAt(p,25,true)
       const ri=g.world.village(p.x,p.z)
       write('village','화순읍 · '+ri)
       const church=Math.hypot(p.x+159,p.z-633)<37
-      write('road',church?'나눔의교회':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
+      const office=Math.hypot(p.x-585,p.z+493)<37
+      write('road',church?'나눔의교회':office?'화순군청':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
       const now=[940,1125,1275,1015][g.weather]+Math.floor(time/12)%30
       write('clock',pad(Math.floor(now/60))+':'+pad(now%60))
       write('missionTitle',j.active?j.active.title:'미션 선택')
@@ -224,7 +226,7 @@ export class UI {
       write('turn',j.turnDistance<80?(j.turn>0?'↱':'↰'):'↑')
     }
     if(dest){
-      const screen=screenPoint(matrix,dest.x,g.world.height(dest.x,dest.z)+1.6,dest.z)
+      const screen=screenPoint(matrix,dest.x,g.world.height(dest.x,dest.z)+(dest.lift||0)+1.6,dest.z)
       el('flag').hidden=screen.w<=0||Math.abs(screen.x)>.99||Math.abs(screen.y)>.99
       el('flag').style.left=clamp((screen.x+1)*50,8,92)+'%'
       el('flag').style.top=clamp((1-screen.y)*50,26,78)+'%'

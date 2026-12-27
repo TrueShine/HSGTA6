@@ -4,7 +4,7 @@
 
 전남광주통합특별시 화순군 화순읍을 자유롭게 달리고 걸어 다니는 1인용 3D 웹 게임입니다. 첫 화면에서 지도를 누르거나 17개 주요 지점 중 한 곳을 고릅니다. 미리보기로 주변을 확인하고 **여기서 출발**을 누르면 검은색 2021년형 K5로 시작합니다. 차가 들어갈 수 없는 곳을 고르면 인근 도로에 위치를 표시합니다.
 
-[광덕로](https://hsgta6.j1n.uk/?place=gwang) · [한양립스](https://hsgta6.j1n.uk/?place=hanyang) · [나눔의교회](https://hsgta6.j1n.uk/?place=nanum) · [화보로 고가 위](https://hsgta6.j1n.uk/?place=flyover) · [오성로 고가 아래](https://hsgta6.j1n.uk/?place=underpass)
+[광덕로](https://hsgta6.j1n.uk/?place=gwang) · [한양립스](https://hsgta6.j1n.uk/?place=hanyang) · [나눔의교회](https://hsgta6.j1n.uk/?place=nanum) · [화보로 고가 위](https://hsgta6.j1n.uk/?place=flyover) · [오성로 고가 아래](https://hsgta6.j1n.uk/?place=underpass) · [화순군청](https://hsgta6.j1n.uk/?place=office)
 
 ![화순읍 출발 지도](docs/images/map.jpg)
 
@@ -34,11 +34,17 @@
 
 다른 차를 타거나 큰 사고를 내면 순찰차가 추격할 수 있습니다. 시야를 벗어나 수색이 끝날 때까지 달리거나 설정에서 추격을 끌 수 있습니다.
 
-| 광덕로 | 차고 |
+## 게임 화면
+
+| [광덕로에서 출발](https://hsgta6.j1n.uk/?place=gwang) | 차고에서 차량 선택 |
 | --- | --- |
 | ![광덕로 출발](docs/images/gwang.jpg) | ![차고의 컨트리맨](docs/images/garage.jpg) |
+| [한양립스 정문](https://hsgta6.j1n.uk/?place=hanyang) | [나눔의교회](https://hsgta6.j1n.uk/?place=nanum) |
 | ![한양립스 정문](docs/images/hanyang.jpg) | ![나눔의교회](docs/images/nanum.jpg) |
+| [화보로 고가 위](https://hsgta6.j1n.uk/?place=flyover) | [오성로 고가 아래](https://hsgta6.j1n.uk/?place=underpass) |
 | ![화보로 고가](docs/images/flyover.jpg) | ![오성로 아래](docs/images/underpass.jpg) |
+
+[화순군청 앞에서 출발하는 화면](docs/images/office.jpg)
 
 ## 지도와 표현 범위
 
@@ -46,7 +52,7 @@
 
 - [SGIS 행정동 경계](https://github.com/vuski/admdongkor) 2026-10-01판, [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright) 2026-12-26 UTC 자료, [Overture Maps](https://docs.overturemaps.org/attribution/#buildings) 2026-12-16.0 건물을 가공했습니다.
 - [아파트 8개 단지 41개 동](docs/apartments.md)과 [주요 시설](docs/civic.md)은 개별 모델을 적용했습니다. [소상공인시장진흥공단 상가정보](https://www.data.go.kr/data/15083033/fileData.do) 2026년 9월 자료에서 상호 983개를 건물 555개와 연결했습니다. 이 중 윤곽이 부족한 49개 건물은 주소와 주변 도로를 바탕으로 추정했습니다.
-- 화보로와 교리IC 등 [고가도로](docs/viaducts.md) 38개 구간은 상판과 아래 길의 주행 및 충돌을 분리했습니다. 교각 위치와 높이는 게임용 근삿값입니다.
+- 화보로와 교리IC 등 [고가도로](docs/viaducts.md) 38개 구간은 상판과 아래 길의 주행, 충돌, 길 안내와 순찰차 추격을 분리했습니다. 오성로에서 보이는 화보로의 쌍기둥과 받침보, 철망 난간과 방향 표지판은 2025년 2월 로드뷰를 대조했습니다. 교각 위치와 높이는 게임용 근삿값입니다.
 - [화순군 공식 심벌마크](https://hwasun.go.kr/contents.do?S=S01&M=070402010000)는 지명 및 군청 표시를 위해 사용했습니다. 심벌의 권리는 화순군에 있습니다. 화순군이 제작하거나 후원하는 게임이 아닙니다.
 - [화순군 버스정보시스템](https://bis.hwasun.go.kr/busmap/lineSearch)의 200·217·220·228·급행1003번과 읍내 정류장 105곳을 참고했습니다. 노선 사이 이동, 정차 시간, 차량 도색과 배차는 게임용입니다.
 - [지도 데이터](public/data/hwasun.json)는 [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/)으로 공개합니다. [표고 이용 조건](public/data/elevation-meta.json)과 [전체 자료 출처 및 이용 조건](https://hsgta6.j1n.uk/credits)을 확인해 주세요.

@@ -1,5 +1,6 @@
 import {towerProfile} from './apartments.js'
 import {Viaducts} from './viaducts.js'
+import {forecourtSolids} from './parking.js'
 import {clamp, mix, len, distance, closestSegment, polyBounds, inRing, ringsDistance} from './math.js'
 
 const key=(x,z)=>x*32768+z
@@ -180,7 +181,7 @@ export class World {
       const bounds=polyBounds(ring)
       this.barriers.insert({...bounds,ring,height,y:this.height(bounds.x,bounds.z)},4)
     }
-    for(const [x,z,w,d,h] of [[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
+    for(const [x,z,w,d,h] of [...forecourtSolids,[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
       [-36.15,764.2,.95,1.94,5.55],[-51.92,766.92,4.32,3.43,3.08],[-45.76,764.31,.71,3.72,1.32]]){
       solid([x-w/2,z-d/2,x+w/2,z-d/2,x+w/2,z+d/2,x-w/2,z+d/2],h)
     }
@@ -217,6 +218,10 @@ export class World {
       const p={...pointBounds(n.x,n.z),name:'',type:'signal',s}
       this.props.insert(p,4);this.signals.push(p)
     }
+    // The hand-modelled Oseong-ro signal is drawn by buildDaeri. Its stop line
+    // is 8.75 m west of this controller, on the surface road under Hwabo-ro.
+    const oseong=this.nearest(-714,757,6,s=>s.name==='오성로'&&s.index===560)
+    if(oseong)this.signals.push({...pointBounds(oseong.x,oseong.z),type:'signal',s:oseong.s})
     this.computeComponents()
   }
   computeComponents(){
@@ -240,6 +245,21 @@ export class World {
   inside(x,z){return inRing(this.boundary,x,z)}
   nearest(x,z,r=30,fn=null){
     return nearest(r<=32?this.roads.at(x,z):this.roads.near(x,z,r),x,z,fn,r)
+  }
+  // At a grade separation the closest line in plan can be several metres overhead.
+  streetAt(p,r=25,named=false,minKind=1,connected=false){
+    const {x,z,lift}=p
+    const deck=lift!=null&&this.viaducts.nearestDeck(x,z,.2,null,-1)
+    return this.nearest(x,z,r,s=>s.kind>=minKind&&(!named||s.name)&&
+      (!connected||s.a.component===this.mainComponent)&&
+      (!deck||Math.abs(this.viaducts.surface(x,z,-1,s.angle,s.index)-lift)<2.6))
+  }
+  roadFor(p,r=1000,minKind=1){
+    if(p.roadIndex!=null){
+      const exact=this.nearest(p.x,p.z,Math.min(18,r),s=>s.index===p.roadIndex&&s.kind>=minKind&&s.a.component===this.mainComponent)
+      if(exact)return exact
+    }
+    return this.streetAt(p,Math.min(30,r),false,minKind,true)||this.navPoint(p.x,p.z,r,minKind)
   }
   navPoint(x,z,r=1000,minKind=1) {
     const fn=s=>s.kind>=minKind&&s.a?.component===this.mainComponent
@@ -285,7 +305,7 @@ export class World {
   }
   // Shortest path over the directed OSM graph. Service alleys carry a mild penalty.
   route(from,to){
-    const a=this.navPoint(from.x,from.z),b=this.navPoint(to.x,to.z)
+    const a=this.roadFor(from),b=this.roadFor(to)
     if(!a||!b)return []
     if(a.s===b.s&&(!a.s.one||a.t<=b.t))return [a,b]
     const costs=new Float64Array(this.graph.length).fill(Infinity)

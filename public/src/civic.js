@@ -153,7 +153,7 @@ function county(g,sign,world,b,fs,detail){
     for(const s of [-1,1])slab(g,f,s*(w/2-.45),1.55,projection*.70,.45,3.1,.42,'#cfcac0')
     // A grass island is mapped between the main building and the council wing.
     const lawn=world.areas.find(a=>a.type==='grass'&&Math.hypot(a.x-f.x,a.z-f.z)<21)
-    if(lawn)for(const [index,offset] of [-4.0,4.0].entries()){
+    if(lawn)for(const [index,offset] of [-1.75,4.75].entries()){
       const x=lawn.x+f.rx*offset,z=lawn.z+f.rz*offset
       const clear=world.nearest(x,z,18,s=>s.kind>0)
       if(!clear||clear.d>clear.s.width/2+2.8)ginkgo(g,x,world.height(x,z),z,index+1)

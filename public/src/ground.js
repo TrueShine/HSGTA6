@@ -1,4 +1,5 @@
 import {paintParking} from './parking.js'
+import {paintDaeri} from './daeri.js'
 import {Mesh} from './mesh.js'
 import {clamp, distance, rng} from './math.js'
 
@@ -264,6 +265,7 @@ function hanyangRoad(g,detail){
   }
 }
 function observedRoads(g,x,z,r,detail){
+  paintDaeri(g,x,z,r,detail)
   if(Math.abs(x-1130.6)<r+12&&Math.abs(z-295.8)<r+63)gwangdeokRoad(g,detail)
   if(Math.abs(x+43.4)<r+35&&Math.abs(z-771.5)<r+10)hanyangRoad(g,detail)
 }

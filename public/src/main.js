@@ -8,7 +8,7 @@ import {registrationFor} from './registration.js'
 import {Patrol} from './patrol.js'
 import {Traffic} from './traffic.js'
 import {Driver,Camera} from './driver.js'
-import {Journey} from './journey.js'
+import {Journey,landmarkViews} from './journey.js'
 import {Sound} from './sound.js'
 import {Input} from './input.js'
 import {UI,el,bootError} from './ui.js'
@@ -59,6 +59,7 @@ class Game {
     }
     if(event==='travel'&&this.journey.lookAt){
       const view=this.journey.lookAt
+      this.cam.mode=0
       this.cam.yaw=Math.atan2(view.x-p.x,p.z-view.z)
       this.cam.up=-.165
       this.cam.dragTime=Infinity
@@ -161,10 +162,9 @@ class Game {
     const aspect=canvas.clientWidth/canvas.clientHeight
     canvas.width=800;canvas.height=Math.round(800/aspect)
     const special=start?u.pick.id:''
-    const focus={hanyang:[-47,757],nanum:[-159,633],office:[575,-591]}
-    const target=focus[special]
+    const target=landmarkViews[special]
     const road=special==='flyover'||special==='underpass'
-    let yaw=target?Math.atan2(target[0]-p.x,p.z-target[1]):road?p.heading:p.heading+Math.PI+.75
+    let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+.75
     const length=specs[p.type].length
     const distanceToCar=target?8.4:road?8.7:Math.max(5.4,1.47*length)
     for(const offset of [0,-1.5,-.75,Math.PI]){

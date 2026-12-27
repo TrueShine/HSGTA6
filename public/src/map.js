@@ -326,14 +326,18 @@ export class Maps {
       this.pointers.delete(e.pointerId);
       if(element.hasPointerCapture?.(e.pointerId))element.releasePointerCapture(e.pointerId);
       if(!pick)return;
+      element.focus?.({preventScroll:true});
       const mark=this.hit.find(v=>Math.hypot(v.x-pos.x,v.y-pos.y)<(this.starting?17:14)||
         (v.label&&pos.x>v.label[0]&&pos.y>v.label[1]&&pos.x<v.label[2]&&pos.y<v.label[3]));
       if(mark){this.onPick?.(mark.p);this.queue();return;}
       const x=this.focus.x+(pos.x-element.clientWidth/2)/this.scale,z=this.focus.z+(pos.y-element.clientHeight/2)/this.scale;
       if(!this.w.inside(x,z)){this.invalid();return}
       const point=this.w.navPoint(x,z);if(!point||!this.w.inside(point.x,point.z)){this.invalid();return}
-      this.onPick?.({x:point.x,z:point.z,name:point.s.name||this.w.village(point.x,point.z)||'선택한 위치',
-        heading:point.s.angle,roadIndex:point.s.index,offset:point.d});this.queue();
+      const lift=this.w.viaducts.surface(point.x,point.z,-1,point.s.angle,point.s.index);
+      const selected=this.onPick?.({x:point.x,z:point.z,name:point.s.name||this.w.village(point.x,point.z)||'선택한 위치',
+        heading:point.s.angle,roadIndex:point.s.index,lift,offset:point.d});
+      if(selected&&point.d*this.scale>Math.min(element.clientWidth,element.clientHeight)*.25)this.center(point);
+      this.queue();
     };
     element.addEventListener('pointerup',e=>finish(e,false));
     element.addEventListener('pointercancel',e=>finish(e,true));

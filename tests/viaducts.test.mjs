@@ -46,7 +46,7 @@ test('north approach of Hwabo-ro rises smoothly with ground-layer tracking and r
 })
 test('concrete piers clear every lower road and railway, and block ground-level vehicles',()=>{
   assert.ok(v.piers.length>80)
-  for(const p of v.piers){
+  for(const pier of v.piers)for(const p of pier.columns){
     assert.ok(v.collision(p.x,p.z,.5,0))
     for(const s of w.roads.at(p.x,p.z)){
       if(!s.kind||v.has(s.index))continue
@@ -63,4 +63,33 @@ test('mesh ownership partitions exactly across a pair of adjacent 112 m chunks',
   }
   assert.equal(get(-784,-560,true),get(-784,-672,true)+get(-672,-560,true))
   assert.ok(get(-784,-560,true)>get(-784,-560,false)&&get(-784,-560,false)>100)
+})
+test('Hwabo-ro twin columns leave a passage under their tapered caps',()=>{
+  for(const road of [427,428]){
+    const group=v.piers.filter(p=>p.s.index===road)
+    assert.ok(group.length>=12)
+    for(const p of group){
+      assert.equal(p.columns.length,2)
+      const [a,b]=p.columns
+      assert.equal(v.collision((a.x+b.x)/2,(a.z+b.z)/2,.4,0),false)
+      assert.ok(Math.hypot(a.x-b.x,a.z-b.z)>3.5)
+    }
+  }
+  assert.ok(v.piers.filter(p=>![427,428].includes(p.s.index)).every(p=>p.columns.length===1))
+})
+test('Oseong-ro crossing has ribbed decks, open fencing, lamps and a bounded near-field mesh',()=>{
+  const bounds={x0:-730,x1:-662,z0:712,z1:818}
+  function render(detail){
+    const m=new Mesh(),colors=new Map(),quad=m.quad.bind(m)
+    m.quad=(a,b,c,d,color,...options)=>{
+      colors.set(color,1+(colors.get(color)||0))
+      quad(a,b,c,d,color,...options)
+    }
+    v.build(m,bounds,detail)
+    return {m,colors}
+  }
+  const near=render(true),far=render(false)
+  for(const color of ['#aab2aa','#c8c9bc','#777c75','#d4d8ca','#9d9f94'])assert.ok(near.colors.has(color),color)
+  assert.ok(!far.colors.has('#aab2aa'))
+  assert.ok(near.m.count/3<16000)
 })

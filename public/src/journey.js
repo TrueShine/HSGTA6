@@ -8,7 +8,7 @@ const PLACES=[
   ['flyover','화보로 고가도로',126.9727101,35.0540689,5],
   ['underpass','오성로 고가 아래',126.97145,35.05322,4],
   ['post','화순우체국',126.99075,35.06072,3],
-  ['office','화순군청',126.986465,35.06456,2],
+  ['office','화순군청',126.9862989,35.0642545,1],
   ['market','화순 고인돌시장',126.98357,35.05951,2],
   ['terminal','화순시외버스터미널',126.98330,35.05632,2],
   ['station','화순역',126.9621871,35.0515494,1],
@@ -21,6 +21,8 @@ const PLACES=[
   ['east','수만리 양떼목장',127.012589,35.094433,1]
 ]
 
+export const landmarkViews={hanyang:{x:-47,z:757},nanum:{x:-159,z:633},office:{x:585,z:-493}}
+const sameLevel=(a,b)=>Math.abs((a.lift||0)-(b.lift||0))<2.6
 export const formatDistance=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km'
 export function clockText(s){
   return String(Math.floor(s/60)).padStart(2,'0')+':'+String(Math.floor(s%60)).padStart(2,'0')+'.'+Math.floor(s%1*10)
@@ -32,7 +34,8 @@ function safeStorage(){
 function destinations(w){
   return PLACES.map(([id,name,lon,lat,k])=>{
     const real=w.coords(lon,lat),p=w.navPoint(real.x,real.z,1200,k)
-    return {id,name,real,x:p.x,z:p.z,heading:p.s.angle,road:p.s.name,roadIndex:p.s.index}
+    const lift=w.viaducts.surface(p.x,p.z,-1,p.s.angle,p.s.index)
+    return {id,name,real,x:p.x,z:p.z,heading:p.s.angle,road:p.s.name,roadIndex:p.s.index,lift}
   })
 }
 function roadPoint(w,x,z,name,road){
@@ -84,8 +87,8 @@ export class Journey {
     this.clear()
     const moved=spot||this.player.roadSpot(p,p.heading,true)
     if(moved)this.player.teleport(moved)
-    this.lookAt=p.id==='nanum'?{x:-159,z:633}:p.id==='hanyang'?{x:-47,z:757}:null
-    if(moved&&distance(p,this.player)<25)this.emit('travel',p.name+' 도착')
+    this.lookAt=landmarkViews[p.id]||null
+    if(moved&&sameLevel(p,this.player)&&distance(p,this.player)<25)this.emit('travel',p.name+' 도착')
     else {
       this.emit('travel')
       this.goTo(p)
@@ -157,7 +160,7 @@ export class Journey {
     this.visitTime-=dt
     if(this.visitTime<=0){
       this.visitTime=.5
-      for(const p of this.places)if(!this.visited.has(p.id)&&distance(p,player)<38){
+      for(const p of this.places)if(!this.visited.has(p.id)&&distance(p,player)<38&&sameLevel(p,player)){
         this.visited.add(p.id);this.save()
         if(!this.target&&p.id!=='gwang')this.emit('visit',p.name+' · '+this.visited.size+' / '+this.places.length+' 방문')
       }
@@ -168,7 +171,7 @@ export class Journey {
     if(this.nextRoute<=0&&distance(this.lastRoute,player)>6)this.refresh()
     else this.measure()
     const active=this.active
-    const near=distance(player,this.target)<(active?.stop?13:active?17:21)
+    const near=distance(player,this.target)<(active?.stop?13:active?17:21)&&sameLevel(player,this.target)
     if(!near){this.wait=0;return}
     if(!active){
       const name=this.target.name

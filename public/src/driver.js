@@ -56,8 +56,7 @@ export class Driver {
     // For recovery we prefer a wider road where a bus can turn around.
     const bus=this.type==='bus'
     for(const kind of bus?(travel?[1,2]:[2,1]):[1]){
-      const q=(target.roadIndex!=null&&this.w.nearest(target.x,target.z,18,s=>s.index===target.roadIndex))||
-        this.w.navPoint(target.x,target.z,1200,kind)
+      const q=this.w.roadFor(target,1200,kind)
       if(!q)continue
       const {s}=q
       const angle=s.angle+(!s.one&&Math.cos(s.angle-heading)<0?Math.PI:0)
@@ -199,7 +198,7 @@ export class Driver {
   drive(input,dt,wet){
     const [limit,accel,grip]=tuning[this.type]
     const v=Math.abs(this.speed)
-    const near=this.w.nearest(this.x,this.z,15,s=>s.kind>0)
+    const near=this.w.streetAt(this,15)
     const offroad=!near||near.d>near.s.width/2+.68
     const cap=offroad?Math.min(12,limit*.37):limit
     const target=input.forward
@@ -317,8 +316,16 @@ export class Camera {
     const lookDist=walk?3.34:bus?7.6:5.8
     const high=walk?(mode===1?3.8:2.22):bus?(mode===1?8.16:5.38):mode===1?5.75:2.96
     const focus=walk?1.22+(player.jump||0)*.66:bus?1.93:1.05
-    const height=high+d*Math.sin(this.up)
+    let height=high+d*Math.sin(this.up)
     d*=Math.cos(this.up)
+    // A high chase camera (especially the bus camera) must pass under the girders.
+    if(height>4.7&&player.lift<1){
+      for(let i=0;i<=Math.ceil(d);i+=1){
+        const a=x-fx*Math.min(i,d),b=z-fz*Math.min(i,d)
+        const deck=this.w.viaducts?.nearestDeck(a,b,.7,null,-1)
+        if(deck?.s.bridge)height=Math.min(height,this.w.height(a,b)+deck.lift-this.followY-2.45)
+      }
+    }
     let available=d
     for(let i=.65;i<d;i+=.56){
       const h=this.followY+mix(focus,height,i/d)

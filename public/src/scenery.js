@@ -1,6 +1,8 @@
 import {Mesh,tint} from './mesh.js'
 import {building} from './architecture.js'
 import {buildGwangdeok} from './gwangdeok.js'
+import {buildDaeri} from './daeri.js'
+import {buildForecourt} from './parking.js'
 import {distance,len,rng,pick,inRing,pose} from './math.js'
 
 const greens=['#61913e','#739941','#487b39','#6d9939','#7d9f46','#577e34','#468063','#65944b']
@@ -137,6 +139,7 @@ function street(m,sign,w,s,bounds,rnd) {
       if(!inside(x,z)||!w.inside(x,z))continue
       if(w.viaducts.surface(u,v,-1,s.angle,s.index)>.15)continue
       if(x>1117&&x<1144&&z>231&&z<367)continue
+      if(x>-790&&x<-713&&z>741&&z<769)continue
       if(x>-135&&x<61&&z>763&&z<787)continue
       if(w.props.at(x,z).some(o=>o.type==='junction'?distance(o,{x,z})<(o.rad||3)+4:(o.type==='stop'||o.type==='signal'||o.type==='cross')&&distance(o,{x,z})<6.2))continue
       const nearby=w.nearest(x,z,13,r=>r.index!==s.index&&r.kind>=1)
@@ -171,7 +174,8 @@ function vegetation(m,w,box,rnd,detail) {
   const points=detail?79:25
   for(let i=0;i<points;i++){
     const x=box.x0+rnd()*CHUNK,z=box.z0+rnd()*CHUNK,y=w.height(x,z)
-    if((x>1116&&x<1143&&z>233&&z<353)||(x>-180&&x<-144&&z>610&&z<654)||
+    if((x>1116&&x<1143&&z>233&&z<353)||(x>-182&&x<-137&&z>601&&z<657)||
+      (x>-806&&x<-666&&z>731&&z<783)||(x>574&&x<598&&z>-494&&z<-467)||
       (x>-60&&x<-26&&z>750&&z<783))continue
     const area=w.plots.at(x,z).find(p=>inRing(p.ring,x,z))
     const forest=area?.type==='forest'||area?.type==='brush'||(!area&&y>113)
@@ -254,6 +258,8 @@ export class Scenery {
     for(const b of w.homes.near(x,z,CHUNK*.5))if(inside(b))building(m,this.atlas,w,b,detail)
     if(detail){
       if(inside({x:1130,z:298}))buildGwangdeok(m,w,sign)
+      if(inside({x:-758,z:754}))buildDaeri(m,w,sign)
+      if(inside({x:-160,z:619}))buildForecourt(m,w)
       if(inside({x:-43,z:775}))ssangchungRoad(m,w,rnd)
       for(const p of w.props.near(x,z,CHUNK*.5)){
         if(!inside(p))continue

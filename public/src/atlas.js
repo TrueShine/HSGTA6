@@ -59,6 +59,11 @@ export class Atlas {
         g.fillText(text,x+97,y+21,109)
         return
       }
+      if(bg==='#155696'&&(text==='22'||text==='29')){
+        g.save();g.translate(x+width/2,y+height*.53);g.scale(2.7,1)
+        g.fillText(text,0,0,48);g.restore()
+        return
+      }
       g.fillText(text,x+width*.5,y+height*.53,width-12)
     })
   }

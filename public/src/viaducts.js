@@ -1,6 +1,7 @@
 // A span is selected only when a mapped grade-separated road actually crosses
 // another carriageway or a surface railway. River-only bridges keep their old surface.
 const RISE=8.2,RUN=124,STEP=7,CELL=64
+const hwabo=index=>index===427||index===428
 const clamp=(a,l,h)=>Math.max(l,Math.min(h,a))
 const key=(x,z)=>Math.floor(x/CELL)*32768+Math.floor(z/CELL)
 function crosses(a,b){
@@ -93,17 +94,30 @@ export class Viaducts {
           const s=parts.find(s=>t>=s.start&&t<=s.start+s.d)
           if(!s)continue
           const x=s.ax+(t-s.start)*s.dx,z=s.az+(t-s.start)*s.dz
-          if(world.roads.at(x,z).some(b=>{
-            if(b.kind<1||this.ids.has(b.index))return false
-            const t=clamp((x-b.ax)*b.dx+(z-b.az)*b.dz,0,b.d)
-            return Math.hypot(x-b.ax-t*b.dx,z-b.az-t*b.dz)<b.width/2+2.35
-          }))continue
-          if(world.tracks.near(x,z,7).some(b=>{
-            const a=clamp((x-b.ax)*b.dx+(z-b.az)*b.dz,0,b.d)
-            return Math.hypot(x-b.ax-a*b.dx,z-b.az-a*b.dz)<4.0
-          }))continue
-          const pier={x,z,s,y:world.height(x,z)}
-          this.piers.push(pier);cellPut(this.footings,pier,x-4,z-4,x+4,z+4);break
+          const spacing=hwabo(s.index)?s.width*.235:0
+          const clear=({x,z})=>{
+            if(world.roads.at(x,z).some(b=>{
+              if(b.kind<1||this.ids.has(b.index))return false
+              const t=clamp((x-b.ax)*b.dx+(z-b.az)*b.dz,0,b.d)
+              return Math.hypot(x-b.ax-t*b.dx,z-b.az-t*b.dz)<b.width/2+2.35
+            }))return false
+            return !world.tracks.near(x,z,7).some(b=>{
+              const a=clamp((x-b.ax)*b.dx+(z-b.az)*b.dz,0,b.d)
+              return Math.hypot(x-b.ax-a*b.dx,z-b.az-a*b.dz)<4
+            })
+          }
+          // The east carriageway parallels a lower service road. Shift the pair
+          // under the same coping where the shoulder needs more horizontal clearance.
+          let columns
+          for(const shift of spacing?[0,-.9,.9,-1.75,1.75]:[0]){
+            const candidates=(spacing?[-spacing+shift,spacing+shift]:[0]).map(u=>({x:x-s.dz*u,z:z+s.dx*u}))
+            if(candidates.every(clear)){columns=candidates;break}
+          }
+          if(!columns)continue
+          const pier={x,z,s,y:world.height(x,z),columns}
+          this.piers.push(pier)
+          for(const c of columns)cellPut(this.footings,c,c.x-4,c.z-4,c.x+4,c.z+4)
+          break
         }
       }
     }
@@ -190,6 +204,7 @@ export class Viaducts {
         strip(u-offset*.4,u-offset*1.4,base+.012,side<0&&s.s.one?'#ecc551':'#e4e2d5')
         const h=Math.min(1,Math.max(s.ha,s.hb)/1.2)
         if(h<.10)continue
+        if(hwabo(s.s.index)){hwaboEdge(mesh,s,point,strip,side,detail);continue}
         const inner=u+side*.05,outer=u+side*.36
         mesh.quad(point(0,outer,-.82*h),point(1,outer,-.82*h),point(1,outer,.26*h),point(0,outer,.26*h),'#999b92')
         strip(Math.min(inner,outer),Math.max(inner,outer),.26*h,'#c7c6b8')
@@ -200,8 +215,9 @@ export class Viaducts {
         }
       }
       if(s.bridge){
-        mesh.quad(point(0,-w,-.80),point(1,-w,-.80),point(1,w,-.80),point(0,w,-.80),'#757b77')
-        if(detail)for(const u of [-w*.58,w*.58]){
+        mesh.quad(point(0,-w,-.80),point(1,-w,-.80),point(1,w,-.80),point(0,w,-.80),hwabo(s.s.index)?'#686d69':'#757b77')
+        if(hwabo(s.s.index))hwaboGirders(mesh,s,point,detail)
+        else if(detail)for(const u of [-w*.58,w*.58]){
           mesh.quad(point(0,u,-1.10),point(1,u,-1.10),point(1,u,-.78),point(0,u,-.78),'#636d69')
           strip(u-.13,u+.13,-1.10,'#68726c')
         }
@@ -227,9 +243,92 @@ export class Viaducts {
     }
     for(const p of this.piers)if(owns(p.x,p.z)){
       const {x,y,z,s}=p
+      if(hwabo(s.index)){hwaboPier(mesh,p,detail);continue}
       mesh.obox(x,y+3.30,z,1.45,7.8,1.55,s.dx,s.dz,'#a8aaa0')
       mesh.obox(x,y+RISE-1.46,z,1.80,.85,s.width*.82,s.dx,s.dz,'#9a9f96')
       if(detail)mesh.obox(x,y+.17,z,1.83,.55,1.90,s.dx,s.dz,'#898f85')
     }
   }
+}
+
+// The Oseong-ro crossing has a concrete parapet and an outward-facing wire screen.
+function hwaboEdge(m,s,point,strip,side,detail){
+  const face=side*(s.half+.36),inner=side*(s.half+.03)
+  const wall=(u,bottom,top,color,a=0,b=1)=>m.quad(point(a,u,bottom),point(b,u,bottom),point(b,u,top),point(a,u,top),color)
+  wall(face,-.82,.78,'#c7c5b9')
+  wall(inner,.02,.78,'#aead9f')
+  strip(inner,face,.78,'#d7d4c7')
+  if(side>0){
+    const screen=face-.11,lip=screen-.18
+    // Narrow ribbons form open lozenges. The top return bends towards the road.
+    for(const [z,h] of [[screen,1.82],[lip,2.01]]){
+      wall(z,h-.022,h+.022,'#8f9996')
+    }
+    const panels=Math.ceil(s.d/3)
+    for(let i=0;i<panels;i++){
+      const t=i/panels
+      m.beam(point(t,screen,.78),point(t,screen,1.82),.036,'#959e98',6)
+      m.beam(point(t,screen,1.82),point(t,lip,2.01),.032,'#959e98',6)
+    }
+    if(detail){
+      wall(screen,1.29,1.31,'#9ea7a0')
+      const cells=Math.max(1,Math.round(s.d/.58)),du=.017/s.d
+      for(let i=0;i<cells;i++){
+        const a=i/cells,b=(i+1)/cells,h=(a+b)/2
+        for(const [l,r] of [[.80,1.80],[1.80,.80]]){
+          m.quad(point(a,screen,l),point(a+du,screen,l),point(h+du,screen,r),point(h,screen,r),'#aab2aa')
+          m.quad(point(h,screen,r),point(h+du,screen,r),point(b,screen,l),point(b-du,screen,l),'#aab2aa')
+        }
+      }
+    }
+    const lamp=(Math.ceil((s.along-12)/46)*46+12-s.along)/s.d
+    if(lamp>=0&&lamp<1){
+      m.beam(point(lamp,screen,.79),point(lamp,screen,6.55),.075,'#a7aca4',6)
+      m.beam(point(lamp,screen,6.55),point(lamp,screen-1.62,6.9),.052,'#a7aca4',6)
+      m.beam(point(lamp,screen-1.46,6.89),point(lamp,screen-2.18,6.86),.102,'#d4d8ca',6)
+    }
+  }
+  if(detail){
+    const seam=clamp(.04/s.d,.001,.08)
+    wall(face+side*.009,-.81,.76,'#9d9f94',0,seam)
+    const place=.30+.3*Math.sin(s.along*.7)
+    wall(face+side*.012,-.58,.30,'#b8b8ab',place,Math.min(1,place+.075/s.d))
+  }
+}
+
+function hwaboGirders(m,s,point,detail){
+  for(const position of [-.76,-.25,.25,.76]){
+    const u=s.half*position
+    const face=(a,ha,b,hb,color)=>m.quad(point(0,a,ha),point(1,a,ha),point(1,b,hb),point(0,b,hb),color)
+    face(u-.22,-1.45,u+.22,-1.45,'#777c75')
+    face(u-.22,-1.45,u-.22,-1.29,'#979b90')
+    face(u+.22,-1.45,u+.22,-1.29,'#979b90')
+    if(detail){
+      face(u-.22,-1.29,u-.08,-1.29,'#92978d')
+      face(u+.08,-1.29,u+.22,-1.29,'#92978d')
+    }
+    for(const side of [-1,1]){
+      face(u+side*.08,-1.29,u+side*.08,-.91,'#7d8279')
+      face(u+side*.08,-.91,u+side*.24,-.79,'#95998e')
+    }
+  }
+}
+
+function hwaboPier(m,p,detail){
+  const {x,y,z,s}=p,cap=y+RISE-1.45,w=s.width*.51
+  for(const c of p.columns){
+    const r=.74,top=cap-.42
+    const at=(i,h)=>[c.x+r*Math.cos(i*Math.PI/4),h,c.z+r*Math.sin(i*Math.PI/4)]
+    for(let i=0;i<8;i++)m.quad(at(i,y-.75),at(i,top),at(i+1,top),at(i+1,y-.75),'#bcbeb0')
+    if(detail)m.obox(c.x,y+.08,c.z,1.55,.39,1.55,s.dx,s.dz,'#979c91')
+  }
+  const local=(u,h,v)=>[x-u*s.dz+v*s.dx,cap+h,z+u*s.dx+v*s.dz]
+  const stations=[[-w,-.48],[-w*.51,-1.43],[w*.51,-1.43],[w,-.48]]
+  for(let i=1;i<stations.length;i++){
+    const [a,ha]=stations[i-1],[b,hb]=stations[i]
+    for(const v of [-.93,.93])m.quad(local(a,ha,v),local(b,hb,v),local(b,0,v),local(a,0,v),'#c8c9bc')
+    m.quad(local(a,ha,-.93),local(a,ha,.93),local(b,hb,.93),local(b,hb,-.93),'#9a9e92')
+  }
+  for(const u of [-w,w])m.quad(local(u,-.48,-.93),local(u,-.48,.93),local(u,0,.93),local(u,0,-.93),'#b9bbae')
+  m.quad(local(-w,0,-.93),local(w,0,-.93),local(w,0,.93),local(-w,0,.93),'#cbccbe')
 }

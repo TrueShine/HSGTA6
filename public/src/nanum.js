@@ -6,7 +6,7 @@ export function nanum(m,sign,world,b,faces,detail){
   const box=(x,y,z,w,h,d,c,mat=0)=>m.box(...pt(x,y,z),w,h,d,c,mat)
   const beam=(a,c,r,color)=>m.beam(pt(...a),pt(...c),r,color,6)
   const wall='#efede8',stone='#dddcd7',joint='#bebebc',grey='#b2b1ad',steel='#586169'
-  const orange='#e96a28',rust='#aa5439',blue='#153d65',black='#242f39'
+  const orange='#e96a28',rust='#98442f',blue='#12385e',black='#242f39'
   const east=(z,y,w,h,c,out=.03,mat=0)=>box(W+out,y,z,.045,h,w,c,mat)
   const north=(x,y,w,h,c,out=.03,mat=0)=>box(x,y,-out,w,h,.044,c,mat)
   function label(onEast,u,y,w,h,v,text,bg,fg){
@@ -50,8 +50,15 @@ export function nanum(m,sign,world,b,faces,detail){
   // Cobalt, floor-to-ceiling stairwell glazing and the pale projecting roof.
   box(W-.98,6.9,1.57,2.43,13.8,3.18,stone)
   east(1.56,7.05,2.19,11.75,black,.265)
-  for(let j=0;j<11;j++)for(const k of [-1,1])
-    east(1.56+k*.54,1.73+j*1.063,1.022,1.012,j%3===1?'#285987':blue,.305,detail?1:0)
+  for(let j=0;j<8;j++)for(const k of [-1,1])
+    east(1.56+k*.54,1.92+j*1.454,1.022,1.401,j%3===1?'#1c456b':blue,.305,detail?2:0)
+  if(detail){
+    for(const z of [.46,1.56,2.66])east(z,7.02,.042,11.71,'#344957',.341,6)
+    for(let j=0;j<=8;j++)east(1.56,1.196+j*1.454,2.22,.045,'#3e505e',.343,6)
+    for(let j=0;j<5;j++)east(10.06,6.65+j*.85,5.65,.014,'#783c31',.449)
+    for(const z of [7.93,9.41,10.90,12.39])
+      east(z,8.55,.012,4.72,'#7f3e32',.450)
+  }
   box(W-1.28,13.91,1.55,4.52,.145,4.22,'#b1babf',6)
   // Glass vestibule below raised gold letters.
   box(W+.11,1.62,4.75,.44,3.24,3.37,'#878f94')
@@ -61,8 +68,52 @@ export function nanum(m,sign,world,b,faces,detail){
   }
   east(4.77,2.92,2.72,.39,blue,.35,2)
   box(W+.56,3.62,5.41,1.46,.73,5.36,'#d4d3cd')
-  label(true,5.41,3.338,4.34,.57,1.308,'나눔의교회','#d4d3cd','#7d5d29')
-  box(W+.50,.048,4.75,1.23,.25,3.32,grey)
+  label(true,5.41,3.338,4.34,.57,1.308,'나눔의교회','#d4d3cd','#896421')
+  box(W+.52,.152,4.75,1.18,.57,3.36,grey)
+  for(let i=0;i<3;i++){
+    const h=.337-i*.150,x=W+1.274+i*.331
+    box(x,(h-.18)/2,4.75,.335,h+.18,3.32,'#b0ada6')
+    if(detail)box(x+.104,h+.005,4.75,.055,.010,3.29,'#dad6cc')
+  }
+  // A separate sloping run reaches the north end of the front landing.
+  const ramp=(x,z)=>pt(W+x,-.063+(z-0.80)*.222,z)
+  m.quad(ramp(.18,.80),ramp(.18,3.07),ramp(1.12,3.07),ramp(1.12,.80),'#aaa8a0')
+  m.quad(ramp(1.12,.80),ramp(1.12,3.07),pt(W+1.12,-.14,3.07),pt(W+1.12,-.14,.80),grey)
+  if(detail){
+    for(const z of [.92,1.94,3.04]){
+      const h=-.063+(z-.80)*.222
+      beam([W+1.12,h,z],[W+1.12,h+.855,z],.022,'#b6bfc0')
+    }
+    for(const h of [.39,.85])beam([W+1.12,-.036+h,.92],[W+1.12,.435+h,3.04],.025,'#cad0ce')
+    box(W+.59,3.20,5.41,1.34,.07,5.21,'#999b94')
+    for(const z of [4.04,6.73])box(W+.83,3.15,z,.18,.025,.18,'#f2eacb',3)
+    // Rocks retain the soil around the paired clipped shrubs beside the entrance.
+    for(const [z,r] of [[7.80,.56],[9.47,.68]]){
+      const x=W+1.10
+      box(x,.082,z,1.52,.29,1.58,'#665e51')
+      for(let i=0;i<12;i++){
+        const a=2*Math.PI*i/12,dx=Math.cos(a)*.78,dz=Math.sin(a)*.79,h=.25+.08*(i%3)
+        m.obox(...pt(x+dx,h*.5-.04,z+dz),.39,h,.29,-Math.sin(a),Math.cos(a),
+          ['#9e998a','#b0a995','#8e8b80'][i%3])
+      }
+      box(x,.53,z,.12,.88,.13,'#68503c')
+      for(let i=0;i<12;i++)for(let j=0;j<6;j++){
+        const point=(n,k)=>{
+          const a=n*Math.PI/6+(k%2)*.09,b=(k/6-.5)*Math.PI
+          return pt(x+r*Math.cos(a)*Math.cos(b),1.27+r*.89*Math.sin(b),z+r*Math.sin(a)*Math.cos(b))
+        }
+        const col=['#4b6542','#526f48','#5b774e','#577347'][(i+3*j)%4]
+        const a=point(i,j),b=point(i+1,j),c=point(i+1,j+1),d=point(i,j+1)
+        if(j===0)m.tri(a,d,c,col)
+        else if(j===5)m.tri(a,c,b,col)
+        else m.quad(a,d,c,b,col)
+      }
+    }
+    north(14.95,1.20,.48,.64,'#af302c',.086)
+    north(14.95,1.24,.37,.40,'#b94439',.122)
+    north(14.96,1.43,.23,.073,'#efe7dc',.155)
+    north(15.09,1.20,.031,.111,'#cfccc2',.159,6)
+  }
   // North entrance and taller rooftop core facing Chungui-ro.
   box(10.1,12.94,1.57,4.86,4.96,3.32,wall)
   box(10.1,15.49,1.57,5.02,.18,3.43,stone)
@@ -104,7 +155,25 @@ export function nanum(m,sign,world,b,faces,detail){
       if(detail)for(const hand of [-.61,.61])box(x+hand,y+.51+1.96*t,z+3.5*t*dir,.034,1,.034,'#ea8541')
     }
   }
+  // The inclined outer flight and its landing enclose a triangular store.
+  for(const x of [18.96,20.12]){
+    const tri=[pt(x,-.12,13.59),pt(x,-.12,17.05),pt(x,1.84,17.05)]
+    if(x>20)tri.reverse()
+    m.tri(tri[0],tri[1],tri[2],'#c85c2a')
+  }
+  box(19.53,.84,17.61,1.165,1.98,1.15,'#ce612c')
+  box(15.96,6.09,13.94,1.78,.091,2.11,'#d9d7ce')
   if(!detail)return
+  for(let j=0;j<12;j++){
+    const z=13.78+j*.277,h=(z-13.59)*.566
+    box(20.133,h*.50-.075,z,.018,h+.095,.017,'#a7512d')
+  }
+  box(20.126,.85,17.62,.047,1.71,.87,'#414e55')
+  box(20.155,.84,17.62,.017,1.59,.76,'#849398')
+  box(20.174,.91,17.90,.018,.117,.032,'#bfc8c8',6)
+  box(20.137,.92,16.51,.025,.51,.59,'#5a6367')
+  box(20.156,.92,16.51,.015,.434,.518,'#afc0c0',2)
+  for(const z of [16.37,16.58])box(20.169,.91,z,.013,.267,.133,'#deddd1')
   for(const side of [1.83,18.24]){
     const n=side>10?9:4
     for(let i=0;i<n;i++){
