@@ -5,7 +5,13 @@ const engines = {
   compact: {idle:885, limit:6250, cylinders:3, drive:4.24, idleGain:.071, highGain:.097,cutoff:485, bite:.94, wave:[1,.45,.15,.20,.06,.075,.029]},
   suv:     {idle:725, limit:5750, cylinders:4, drive:3.90, idleGain:.084, highGain:.114,cutoff:420, bite:.88, wave:[1,.43,.25,.095,.096,.05,.025]},
   truck:   {idle:685, limit:3650, cylinders:4, drive:4.54, idleGain:.10,  highGain:.13, cutoff:620, bite:1.28, wave:[1,.62,.48,.32,.24,.18,.14,.10,.07,.05]},
+  morning: {idle:900, limit:6450, cylinders:3, drive:4.28, idleGain:.065,highGain:.09, cutoff:520, bite:.90, wave:[1,.43,.17,.24,.07,.076,.033]},
+  x5:      {idle:715, limit:6700, cylinders:6, drive:3.39, idleGain:.080,highGain:.12, cutoff:490, bite:.98, wave:[1,.35,.29,.11,.08,.04,.029]},
+  rexton:  {idle:720, limit:4250, cylinders:4, drive:3.91, idleGain:.096,highGain:.12, cutoff:580, bite:1.15,wave:[1,.59,.41,.29,.20,.14,.09,.08,.04]},
+  sportage:{idle:780, limit:4600, cylinders:4, drive:3.62, idleGain:.079,highGain:.10, cutoff:510, bite:1.02,wave:[1,.51,.32,.23,.18,.12,.07,.035]},
+  countryman:{idle:850,limit:6600,cylinders:4,drive:3.98,idleGain:.097,highGain:.14,cutoff:675,bite:1.27,wave:[1,.61,.41,.22,.17,.12,.086,.072]},
 };
+const wheelRadii={morning:.285,compact:.30,sport:.33435,sedan:.325,suv:.365,x5:.3738,rexton:.3755,sportage:.35155,countryman:.3411,truck:.33};
 const ratios = [3.35,2.10,1.54,1.18,.94,.76];
 const limit = (v, min, max) => Math.min(max, Math.max(min, v));
 const finite = (v, fallback=0) => Number.isFinite(v) ? v : fallback;
@@ -65,7 +71,6 @@ export class Sound {
     this.rpm=engines.sport.idle;
     this.shift=0;
     this.accumulated=0;
-    this.stride=0;
     this.step=0;
     this.phase=0;
     this.wet=0;
@@ -121,6 +126,8 @@ export class Sound {
     const ctx=this.context;
     this.master=ctx.createGain();
     this.master.gain.value=0;
+    this.feet=ctx.createGain();
+    this.feet.connect(this.master);
     const dc=ctx.createBiquadFilter(), smooth=ctx.createBiquadFilter();
     dc.type='highpass'; dc.frequency.value=25; dc.Q.value=.65;
     smooth.type='lowpass'; smooth.frequency.value=Math.min(8500,ctx.sampleRate*.42); smooth.Q.value=.60;
@@ -138,6 +145,7 @@ export class Sound {
     this.inverter=toneLayer(ctx,this.master,'sine',160);
     this.electricRotor=toneLayer(ctx,this.master,'triangle',65);
     this.nearby=toneLayer(ctx,this.master,'sine',190);
+    this.siren=toneLayer(ctx,this.master,'triangle',620);
     this.squeal=toneLayer(ctx,this.master,'sine',782);
     this.grain=noiseLayer(ctx,this.exhaust,this.noise,'bandpass',810,1.15,.151);
     this.road=noiseLayer(ctx,this.master,this.noise,'bandpass',520,.70,.347);
@@ -166,7 +174,6 @@ export class Sound {
     if (paused!==this.paused) {
       this.paused=paused;
       this.accumulated=0;
-      this.stride=0;
       timeConstant(this.master.gain,paused?0:.64,now,paused?.021:.055);
     }
     if (paused) return;
@@ -188,7 +195,8 @@ export class Sound {
     }
     if (combustion) {
       const engine=engines[type];
-      const wheelRpm=speed*60/(2*Math.PI*(type==='compact'?.30:type==='suv'?.365:.34));
+      const wheelRpm=speed*60/(2*Math.PI*(wheelRadii[type]||.34));
+      const diesel=type==='truck'||type==='rexton'||type==='sportage';
       const loaded=wheelRpm*engine.drive;
       this.shift=Math.max(0,this.shift-elapsed);
       const rpm=loaded*ratios[this.gear];
@@ -206,11 +214,11 @@ export class Sound {
       const fire=this.rpm*engine.cylinders/120*wobble;
       timeConstant(this.motor.source.frequency,fire,now,.037);
       timeConstant(this.motor.gain,engine.idleGain+engine.highGain*(.24*rev+.76*load),now,.055);
-      timeConstant(this.mechanics.source.frequency,fire*(type==='truck'?1.5:2.013),now,.048);
-      timeConstant(this.mechanics.gain,(type==='truck'?.028:.008)+.024*rev*load,now,.065);
+      timeConstant(this.mechanics.source.frequency,fire*(diesel?1.5:2.013),now,.048);
+      timeConstant(this.mechanics.gain,(diesel?.028:.008)+.024*rev*load,now,.065);
       timeConstant(this.exhaust.frequency,engine.cutoff+engine.bite*(1950*rev+400*load),now,.08);
-      timeConstant(this.grain.filter.frequency,(type==='truck'?770:530)+this.rpm*.19,now,.10);
-      timeConstant(this.grain.gain,(type==='truck'?.042:.012)+load*.045,now,.075);
+      timeConstant(this.grain.filter.frequency,(diesel?770:530)+this.rpm*.19,now,.10);
+      timeConstant(this.grain.gain,(diesel?.042:.012)+load*.045,now,.075);
     } else {
       for (const layer of [this.motor,this.mechanics,this.grain])
         timeConstant(layer.gain,0,now,.05);
@@ -222,6 +230,9 @@ export class Sound {
     timeConstant(this.electricRotor.source.frequency,47+rotation*5.2,now,.085);
     timeConstant(this.inverter.gain,electric?(.002+.033*pull)*Math.min(1,.17+speed/4):0,now,.065);
     timeConstant(this.electricRotor.gain,electric?.021+.048*pull*Math.min(1,speed/5):0,now,.07);
+    const siren=level(state.siren);
+    timeConstant(this.siren.gain,.068*siren*siren,now,.12);
+    if(siren>.005)timeConstant(this.siren.source.frequency,750+320*Math.sin(this.phase*4.7),now,.045);
     const nearby=(electric?0:level(state.nearBus))*(walking?1:.48);
     timeConstant(this.nearby.source.frequency,166+nearby*81+3.2*Math.sin(this.phase*.9),now,.24);
     timeConstant(this.nearby.gain,.026*nearby*nearby,now,.19);
@@ -236,18 +247,10 @@ export class Sound {
     timeConstant(this.squeal.source.frequency,598+225*slide+31*Math.sin(this.phase*12),now,.053);
     timeConstant(this.squeal.gain,.032*slide*slide,now,.042);
     this.wet=wet;
-    if (walking && speed>.36) {
-      this.stride+=Math.min(speed,6.0)*elapsed;
-      const stepLength=limit(.55+.10*speed,.61,1.08);
-      if (this.stride>=stepLength) {
-        this.stride%=stepLength;
-        this.footstep(speed);
-      }
-    } else this.stride=0;
   }
 
   // One-shot envelopes reach zero before stopping, including when several effects overlap.
-  burst(kind, start, duration, volume, from, to, q=.74) {
+  burst(kind, start, duration, volume, from, to, q=.74, output=this.master) {
     const ctx=this.context;
     const noisy=kind==='lowpass' || kind==='bandpass' || kind==='highpass';
     const source=noisy?ctx.createBufferSource():ctx.createOscillator();
@@ -271,7 +274,7 @@ export class Sound {
     envelope.gain.linearRampToValueAtTime(volume,start+attack);
     envelope.gain.exponentialRampToValueAtTime(.00012,start+duration);
     envelope.gain.linearRampToValueAtTime(0,start+duration+.009);
-    envelope.connect(this.master);
+    envelope.connect(output);
     this.voices.add(source);
     source.onended=()=>{
       this.voices.delete(source); source.disconnect(); filter?.disconnect(); envelope.disconnect();
@@ -300,12 +303,13 @@ export class Sound {
   footstep(speed) {
     const now=this.context.currentTime, strength=limit(.70+speed*.14,.72,1.42);
     const alternate=(this.step++%2)?1.10:.94;
-    this.burst('lowpass',now,.094,.23*strength,530*alternate,105);
-    this.burst('bandpass',now+.017,.085,.13*strength,1020*alternate+this.wet*970,430,.93);
-    this.burst('sine',now,.073,.064*strength,81*alternate,45);
+    timeConstant(this.feet.gain,1,now,.003);
+    this.burst('lowpass',now,.094,.23*strength,530*alternate,105,.74,this.feet);
+    this.burst('bandpass',now+.017,.085,.13*strength,1020*alternate+this.wet*970,430,.93,this.feet);
+    this.burst('sine',now,.073,.064*strength,81*alternate,45,.74,this.feet);
   }
 
-  play(name) {
+  play(name,speed=0) {
     if (!this.enabled || this.paused || this.context?.state!=='running') return;
     const now=this.context.currentTime;
     const previous=this.lastEffect.get(name) ?? -Infinity;
@@ -313,6 +317,11 @@ export class Sound {
     if (now-previous<cooldown || this.voices.size>52) return;
     this.lastEffect.set(name,now);
     switch(name) {
+      case 'step': this.footstep(speed); break;
+      case 'land':
+        this.footstep(Math.max(speed,5));
+        this.burst('lowpass',now,.115,.16,305,85,.74,this.feet);
+        break;
       case 'horn': this.horn(now); break;
       case 'impact':
         this.burst('lowpass',now,.23,.39,1270,96);
@@ -335,8 +344,8 @@ export class Sound {
         break;
       case 'click': this.burst('bandpass',now,.039,.18,2250,665); break;
       case 'jump':
-        this.burst('bandpass',now,.16,.16,683+this.wet*230,1720,.78);
-        this.burst('lowpass',now,.075,.14,370,115);
+        timeConstant(this.feet.gain,0,now,.003);
+        this.burst('bandpass',now,.13,.055,680,1750,.64);
         break;
     }
   }

@@ -25,7 +25,7 @@ for(const path of modules){
 }
 for(const path of deployed) {
   const name=relative(pub,path)
-  assert.match(name,/^(?:\.assetsignore|_headers|(?:index|credits)\.html|icon\.svg|game\.css|src\/[\w-]+\.js|fonts\/[\w-]+\.(?:woff2|txt|ttf)|data\/[\w-]+\.(?:bin|json))$/)
+  assert.match(name,/^(?:\.assetsignore|_headers|(?:index|credits)\.html|icon\.svg|hwasun-symbol\.gif|game\.css|src\/[\w-]+\.js|fonts\/[\w-]+\.(?:woff2|txt|ttf)|data\/[\w-]+\.(?:bin|json))$/)
   assert.ok(statSync(path).size>0,name+' is empty')
   if(!/\.(?:css|html)$/.test(path))continue
   for(const [,ref] of read(path).matchAll(/(?:href="|src="|url\()\/(?!\/)([^"?#)]*)/g)){

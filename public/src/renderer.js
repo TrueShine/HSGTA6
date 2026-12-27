@@ -1,6 +1,29 @@
 import {ID, look, multiply, ortho, projection, rng, unit, mix} from './math.js'
 import * as src from './shaders.js'
 
+// Program-local uniform state. Shared, undamaged meshes require no uploads until
+// the previous body in this pass actually had contact data.
+export function damageUniforms(gl,u) {
+  let previous=null,previousCount=0
+  const previousValues=new Float64Array(16)
+  return (damage=undefined)=>{
+    const count=Math.min(4,Math.floor((damage?.length||0)/4))
+    if(count!==previousCount){
+      gl.uniform1i(u.uDentCount,count)
+      previousCount=count
+    }
+    if(count){
+      let changed=damage!==previous
+      for(let i=0;i<count*4;i++) {
+        if(previousValues[i]!==damage[i])changed=true
+        previousValues[i]=damage[i]
+      }
+      if(changed)gl.uniform4fv(u['uDents[0]'],damage,0,count*4)
+    }
+    previous=count?damage:null
+  }
+}
+
 function program(gl,vert,frag) {
   const p=gl.createProgram()
   for(const [type,source] of [[gl.VERTEX_SHADER,vert],[gl.FRAGMENT_SHADER,frag]]) {
@@ -16,7 +39,7 @@ function program(gl,vert,frag) {
     const name=gl.getActiveUniform(p,i).name
     u[name]=gl.getUniformLocation(p,name)
   }
-  return {p,u}
+  return {p,u,damage:damageUniforms(gl,u)}
 }
 
 export const skies = [
@@ -57,6 +80,7 @@ export class Renderer {
     this.aniso=gl.getExtension('EXT_texture_filter_anisotropic')
     this.grain=grainTexture(gl)
     this.atlasTexture=gl.createTexture()
+    this.inkTile=new Float32Array(4);this.roadTexture=undefined
     this.objects=[];this.contacts=[]
     this.shadowSize=gl.getParameter(gl.MAX_TEXTURE_SIZE)>=2048?2048:1024
     this.makeShadow()
@@ -98,6 +122,21 @@ export class Renderer {
     if(anisotropic&&this.aniso)gl.texParameterf(gl.TEXTURE_2D,this.aniso.TEXTURE_MAX_ANISOTROPY_EXT,4)
     return t
   }
+  syncAtlas() {
+    const gl=this.gl,atlas=this.atlas
+    if(this.version===atlas.version)return
+    gl.activeTexture(gl.TEXTURE0)
+    if(this.version<0){
+      this.texture(atlas.canvas,this.atlasTexture,true)
+    }else{
+      gl.bindTexture(gl.TEXTURE_2D,this.atlasTexture)
+      atlas.changesSince(this.version,(x,y,w,h,patch)=>{
+        gl.texSubImage2D(gl.TEXTURE_2D,0,x,y,w,h,gl.RGBA,gl.UNSIGNED_BYTE,patch)
+      })
+      gl.generateMipmap(gl.TEXTURE_2D)
+    }
+    this.version=atlas.version
+  }
   upload(mesh) {
     const gl=this.gl
     const vao=gl.createVertexArray(),vbo=gl.createBuffer()
@@ -119,8 +158,8 @@ export class Renderer {
     if(mesh.tex)gl.deleteTexture(mesh.tex)
     gl.deleteBuffer(mesh.vbo);gl.deleteVertexArray(mesh.vao)
   }
-  push(mesh,model=ID,shadow=true,brake=0) {
-    if(mesh?.count)this.objects.push({mesh,model,shadow,brake})
+  push(mesh,model=ID,shadow=true,brake=0,damage=undefined) {
+    if(mesh?.count)this.objects.push({mesh,model,shadow,brake,damage})
   }
   resize() {
     const c=this.canvas
@@ -131,8 +170,13 @@ export class Renderer {
     }
     return w/h
   }
-  render(camera,player,time,weather,dt) {
-    const gl=this.gl,aspect=this.resize()
+  render(camera,player,time,weather,dt,preview=null) {
+    const gl=this.gl
+    if(preview){
+      if(this.canvas.width!==preview.width)this.canvas.width=preview.width
+      if(this.canvas.height!==preview.height)this.canvas.height=preview.height
+    }
+    const aspect=preview?preview.width/preview.height:this.resize()
     this.draws=0;this.triangles=0
     const {eye,target,fov}=camera
     const view=look(eye,target)
@@ -146,11 +190,7 @@ export class Renderer {
     const sunEye=focus.map((v,i)=>v+sun[i]*225)
     const sm=multiply(ortho(70,3,475),look(sunEye,focus))
     const shadows=this.quality>0 && light.night<.87 && light.rain<.85
-    if(this.atlas.version!==this.version){
-      gl.activeTexture(gl.TEXTURE0)
-      this.texture(this.atlas.canvas,this.atlasTexture,true)
-      this.version=this.atlas.version
-    }
+    this.syncAtlas()
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND)
     gl.disable(gl.CULL_FACE)
     if(shadows){
@@ -162,6 +202,7 @@ export class Renderer {
       gl.useProgram(p);gl.uniformMatrix4fv(u.uMatrix,false,sm)
       for(const obj of this.objects){
         if(!obj.shadow)continue
+        this.depth.damage(obj.damage)
         gl.uniformMatrix4fv(u.uModel,false,obj.model)
         gl.bindVertexArray(obj.mesh.vao)
         gl.drawArrays(gl.TRIANGLES,0,obj.mesh.count)
@@ -199,10 +240,13 @@ export class Renderer {
       gl.activeTexture(gl.TEXTURE0+n);gl.bindTexture(gl.TEXTURE_2D,t);gl.uniform1i(u[name],n)
     }
     bind(0,'uAtlas',this.atlasTexture);bind(1,'uGrain',this.grain)
-    bind(2,'uDepth',this.shadowDepth);bind(3,'uGround',this.grain)
+    bind(2,'uDepth',this.shadowDepth);bind(4,'uRoadDetail',this.roadTexture||this.grain)
+    gl.uniform4fv(u.uInkTile,this.inkTile)
+    bind(3,'uGround',this.grain)
     let previous
     const draw=obj=>{
       const {mesh,model}=obj
+      this.world.damage(obj.damage)
       if(previous!==model){gl.uniformMatrix4fv(u.uModel,false,model);previous=model}
       gl.uniform1f(u.uBrake,obj.brake||0)
       if(mesh.tex){

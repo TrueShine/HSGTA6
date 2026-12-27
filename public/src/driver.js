@@ -1,11 +1,16 @@
+import {nearestVehicle,boardVehicle} from './boarding.js'
+import {strikeVehicle,strikeWall,tickImpacts} from './impact.js'
 import {specs,paints,vehicleNames} from './actors.js'
 import {clamp,damp,distance,lerpAngle,len,mix,wrap} from './math.js'
 
 export const SPAWN={x:1132.43,z:349.2,heading:.005}
 const tuning={
   sport:[53,7.6,1.03],sedan:[47,5.8,1],compact:[39,5.1,1.08],
+  x5:[58,7.9,.99],rexton:[42,4.75,.86],sportage:[47,5.7,.96],
+  countryman:[59,8.5,1.1],morning:[39,5.3,1.08],
   suv:[44,5.5,.94],truck:[35,4.1,.9],bus:[27.8,3.25,.77]
 }
+const hoodHeight={bus:3.43,truck:2.16,rexton:1.94,x5:1.84,suv:1.8,sportage:1.75,countryman:1.66}
 const approach=(v,to,step)=>v+clamp(to-v,-step,step)
 const coord=(v,d,offset=0)=>({
   x:v.x+Math.sin(v.heading)*d+Math.cos(v.heading)*offset,
@@ -13,6 +18,7 @@ const coord=(v,d,offset=0)=>({
 })
 
 export function collisions(a,b,margin=0) {
+  if(Math.abs((a.lift||0)-(b.lift||0))>2.6)return false
   const sa=specs[a.type],sb=specs[b.type]
   const dx=b.x-a.x,dz=b.z-a.z
   if(Math.abs(dx)>12||Math.abs(dz)>12)return false
@@ -30,38 +36,52 @@ export class Driver {
     this.w=world;this.traffic=traffic;this.emit=emit
     this.cooldown=0;this.walking=false;this.car=null;this.jump=0
     this.boost=1;this.odometer=0;this.steer=0;this.wheel=0
-    this.phase=0;this.type='sport';this.color=paints[0]
+    this.pursuit=null;this.damage=[];this.shock=0;this.spin=0;this.shower=null
+    this.phase=0;this.type='sport';this.color=paints[0];this.registration=undefined
     this.route='220';this.destination='주도리';this.speed=0
     this.teleport(SPAWN)
   }
   teleport(p){
-    this.walking=false;this.car=null
+    this.walking=false;this.car=null;this.spin=0;this.shock=0;this.shower=null
     this.x=p.x;this.z=p.z;this.heading=p.heading??0
     this.speed=0;this.lateral=0;this.steer=0;this.jump=0;this.boosting=false
     this.roll=0;this.pitch=0;this.skid=0;this.throttle=0;this.braking=false
-    this.y=this.w.height(this.x,this.z)
-    this.lastSafe={x:this.x,z:this.z,heading:this.heading}
+    this.lift=p.lift??this.w.viaducts?.surface(this.x,this.z,-1,this.heading,p.roadIndex)??0
+    this.y=this.w.height(this.x,this.z)+this.lift
+    this.lastSafe={x:this.x,z:this.z,heading:this.heading,lift:this.lift}
     this.traffic?.reset(this)
   }
-  /** @param {{x:number,z:number}} [target] */
-  relocate(target=this,heading=this.heading,travel=false){
+  roadSpot(target,heading=this.heading,travel=false){
     // A small access road can be the only approach to a rural destination.
     // For recovery we prefer a wider road where a bus can turn around.
     const bus=this.type==='bus'
     for(const kind of bus?(travel?[1,2]:[2,1]):[1]){
-      const q=this.w.navPoint(target.x,target.z,1200,kind)
+      const q=(target.roadIndex!=null&&this.w.nearest(target.x,target.z,18,s=>s.index===target.roadIndex))||
+        this.w.navPoint(target.x,target.z,1200,kind)
       if(!q)continue
       const {s}=q
       const angle=s.angle+(!s.one&&Math.cos(s.angle-heading)<0?Math.PI:0)
-      const lane=s.one?0:Math.min(2.05,s.width*.25,Math.max(0,s.width*.5-specs[this.type].width*.5-.15))
-      for(const d of [lane,0,-lane]){
-        const p=coord({x:q.x,z:q.z,heading:angle},0,d)
-        if(!this.hitAt(p.x,p.z,angle)){
-          this.teleport({...p,heading:angle})
-          return true
+      const lane=s.one?(s.lanes%2?0:s.width/(2*s.lanes)):Math.min(2.05,s.width*.25,Math.max(0,s.width*.5-specs[this.type].width*.5-.15))
+      const occupied=[...(this.traffic?.buses||[]),...(this.traffic?.userParked||[]),...(this.traffic?.forecourt||[])]
+      const direction=Math.cos(s.angle-angle)>0?1:-1
+      for(const offset of [0,6,-6,12,-12,18,-18,27,-27]){
+        if(q.t*s.d+offset*direction<-.01||q.t*s.d+offset*direction>s.d+.01)continue
+        for(const d of [lane,0]){
+          const p=coord({x:q.x,z:q.z,heading:angle},offset,d)
+          const lift=this.w.viaducts?.surface(p.x,p.z,-1,angle,s.index)||0
+          if(this.hitAt(p.x,p.z,angle,lift))continue
+          const car={...p,heading:angle,type:this.type,lift}
+          if(occupied.some(v=>collisions(car,v,.55)))continue
+          return {...p,heading:angle,lift}
         }
       }
     }
+    return null
+  }
+  /** @param {{x:number,z:number}} [target] */
+  relocate(target=this,heading=this.heading,travel=false){
+    const p=this.roadSpot(target,heading,travel)
+    if(p){this.teleport(p);return true}
     this.teleport(this.lastSafe||SPAWN)
     return false
   }
@@ -73,33 +93,39 @@ export class Driver {
   change(type,color=this.color){
     if(!specs[type])return
     const source=this.walking?this.car:this
-    this.color=color;this.type=type
+    if(this.type!==type)this.registration=undefined
+    this.color=color;this.type=type;this.damage=[]
     this.relocate(source,source.heading)
     this.emit('change',vehicleNames[type]+' 탑승')
   }
-  nearCar(){
-    if(!this.walking)return null
-    const list=[this.car,...(this.traffic?.parked||[])]
-    return list.filter(v=>v&&distance(this,v)<specs[v.type].length/2+2.25)
-      .sort((a,b)=>distance(this,a)-distance(this,b))[0]||null
+  repair(){
+    this.damage=[]
+    if(this.car)this.car.damage=[]
+    this.emit('repair','차체 수리 완료')
+  }
+  nearCar(){return nearestVehicle(this)}
+  canStand(x,z){
+    if(this.w.viaducts?.collision(x,z,.28,this.lift)||this.w.blocked(x,z,.28))return false
+    const inside=car=>{
+      if(Math.abs((car.lift||0)-this.lift)>2.6)return false
+      const dx=x-car.x,dz=z-car.z
+      if(Math.abs(dx)>7||Math.abs(dz)>7)return false
+      const c=Math.cos(car.heading),s=Math.sin(car.heading),spec=specs[car.type]
+      return Math.abs(dx*c+dz*s)<spec.width/2+.2&&Math.abs(dx*s-dz*c)<spec.length/2+.2
+    }
+    return !(this.car&&inside(this.car)||this.traffic?.near?.some(inside)||this.traffic?.parked?.some(inside))
   }
   interact(){
     if(this.walking){
       const target=this.nearCar()
-      if(!target){
-        this.emit('hint','차량 가까이에서 탑승할 수 있습니다')
+      const other=target&&target!==this.car&&!this.traffic?.userParked?.includes(target)
+      if(!target||!boardVehicle(this,target)){
+        this.emit('hint','정차한 차량의 문 가까이 다가가세요')
         return
       }
-      const swapped=target!==this.car
-      if(swapped){
-        const i=this.traffic.parked.indexOf(target)
-        if(i>=0)this.traffic.parked[i]=this.car
-      }
-      this.type=target.type;this.color=target.color
-      this.heading=target.heading;this.x=target.x;this.z=target.z
-      this.walking=false;this.jump=0;this.speed=0;this.lateral=0
-      this.y=this.w.height(this.x,this.z)
-      this.car=null;this.emit('door',vehicleNames[this.type]+' 탑승')
+      this.spin=0;this.shock=0
+      if(other)this.pursuit?.report('take')
+      this.emit('door',vehicleNames[this.type]+' 탑승')
       return
     }
     if(Math.abs(this.speed)>3){this.emit('hint','속도를 10 km/h 이하로 줄여 주세요');return}
@@ -107,12 +133,12 @@ export class Driver {
     for(const side of [sign,-sign]){
       for(const d of [0,1,-1]){
         const p=coord(this,d,(specs[this.type].width/2+.88)*side)
-        if(this.w.blocked(p.x,p.z,.4))continue
-        this.car={x:this.x,z:this.z,type:this.type,color:this.color,heading:this.heading,route:this.route,
-          destination:this.destination,wheel:this.wheel,speed:0}
+        if(!this.canStand(p.x,p.z))continue
+        this.car={x:this.x,z:this.z,lift:this.lift,type:this.type,color:this.color,heading:this.heading,route:this.route,registration:this.registration,
+          destination:this.destination,wheel:this.wheel,steer:this.steer,boost:this.boost,damage:this.damage.slice(),speed:0}
         this.x=p.x;this.z=p.z;this.speed=0;this.lateral=0;this.walking=true
         this.jump=0;this.vy=0;this.boosting=false;this.skid=0;this.throttle=0
-        this.y=this.w.height(this.x,this.z)
+        this.setHeight()
         this.emit('door','도보 탐색')
         return
       }
@@ -122,37 +148,49 @@ export class Driver {
   leap(){
     if(this.walking&&!this.jump&&!this.vy){this.vy=5.2;this.emit('jump')}
   }
+  setHeight(){
+    this.lift=this.w.viaducts?.surface(this.x,this.z,this.lift,this.heading)||0
+    this.y=this.w.height(this.x,this.z)+this.lift
+  }
   update(input,dt,yaw,wet=0) {
     this.cooldown-=dt
+    tickImpacts(this,dt,collisions)
     const oldX=this.x,oldZ=this.z
     if(this.walking)this.walk(input,dt,yaw)
     else this.drive(input,dt,wet)
     this.odometer+=len(this.x-oldX,this.z-oldZ)
-    this.y=this.w.height(this.x,this.z)
+    this.setHeight()
   }
   walk(input,dt,yaw) {
     const x=input.turn,z=input.forward,len2=Math.min(1,Math.hypot(x,z))
     this.speed=damp(this.speed,len2*(input.sprint?6.1:2.25),14,dt)
     if(len2>.01)this.heading=lerpAngle(this.heading,yaw+Math.atan2(x,z),1-Math.exp(-19*dt))
-    const p=coord(this,this.speed*dt),car=this.car
-    const can=(x,z)=>{
-      if(this.w.blocked(x,z,.28))return false
-      const dx=x-car.x,dz=z-car.z,c=Math.cos(car.heading),s=Math.sin(car.heading)
-      return Math.abs(dx*c+dz*s)>specs[car.type].width/2+.2||Math.abs(dx*s-dz*c)>specs[car.type].length/2+.2
+    const x0=this.x,z0=this.z,flight=this.jump>0||this.vy>0
+    const p=coord(this,this.speed*dt)
+    if(this.canStand(p.x,this.z))this.x=p.x
+    if(this.canStand(this.x,p.z))this.z=p.z
+    const moved=len(this.x-x0,this.z-z0)
+    this.stride=clamp(moved/(dt*5),0,1)
+    // The two feet contact the pavement a half-cycle apart. Suspend the gait
+    // in the air and when pressing against a wall, regardless of held keys.
+    if(!flight&&moved>dt*.36){
+      const next=this.phase+moved*(this.speed>3.5?2.63:4.12)
+      if(Math.floor(next/Math.PI)!==Math.floor(this.phase/Math.PI))this.emit('step')
+      this.phase=next%(Math.PI*2)
     }
-    if(can(p.x,this.z))this.x=p.x
-    if(can(this.x,p.z))this.z=p.z
-    this.stride=clamp(this.speed/5,0,1)
-    this.phase=(this.phase+this.speed*dt*(this.speed>3.5?2.63:4.12))%(Math.PI*2)
     this.jump+=this.vy*dt
     this.vy-=13.8*dt
-    if(this.jump<=0){this.jump=0;this.vy=0}
+    if(this.jump<=0){
+      this.jump=0;this.vy=0
+      if(flight){this.phase=0;this.emit('land')}
+    }
   }
-  hitAt(x,z,angle){
+  hitAt(x,z,angle,lift=this.lift){
     const spec=specs[this.type]
     const r=spec.width*.44,step=(spec.length*.5-r)/(this.type==='bus'?3:1)
     const fx=Math.sin(angle)*step,fz=-Math.cos(angle)*step,k=this.type==='bus'?3:1
     for(let i=-k;i<=k;i++){
+      if(this.w.viaducts?.collision(x+i*fx,z+i*fz,r,lift))return 'building'
       const block=this.w.blocked(x+i*fx,z+i*fz,r)
       if(block)return block
     }
@@ -182,18 +220,19 @@ export class Driver {
     const steerAngle=this.steer*(.58/(1+v*.058))*(input.brake?1.52:1)
     const wheelbase=specs[this.type].axleRear+specs[this.type].axleFront
     const yaw=clamp(this.speed/wheelbase*Math.tan(steerAngle),-1.57,1.57)*grip
-    this.heading+=yaw*dt
+    this.heading+=(yaw+this.spin)*dt
+    this.spin*=Math.exp(-dt*2.95)
     const slip=Math.abs(yaw)*v
     this.skid=clamp((slip-13+wet*4)/20+(input.brake?v/18:0),0,1)
-    this.lateral=damp(this.lateral,-yaw*this.speed*(.065+this.skid*.16+wet*.045),input.brake?3.6:7.9,dt)
-    this.roll=damp(this.roll,clamp(yaw*this.speed*.0024,-.072,.072),6,dt)
+    this.lateral=damp(this.lateral,-yaw*this.speed*(.065+this.skid*.16+wet*.045),this.shock>.09?2.9:input.brake?3.6:7.9,dt)
+    this.roll=damp(this.roll,clamp(yaw*this.speed*.0024+this.spin*.065,-.17,.17),8,dt)
     this.pitch=damp(this.pitch,this.braking?-.027:(target>0?.009:0),7,dt)
     this.wheel=(this.wheel+this.speed*dt/specs[this.type].radius)%(Math.PI*2)
     const p=coord(this,this.speed*dt,this.lateral*dt)
     let block=this.hitAt(p.x,p.z,this.heading)
     let other=null
     if(!block&&this.traffic) {
-      const next={...p,type:this.type,heading:this.heading}
+      const next={...p,type:this.type,heading:this.heading,lift:this.lift}
       for(const group of [this.traffic.near,this.traffic.parked]){
         for(const v of group) {
           if(!collisions(next,v,-.13))continue
@@ -204,20 +243,22 @@ export class Driver {
       }
     }
     if(block) {
-      const impact=Math.abs(this.speed)
-      this.heading=old;this.lateral=0
-      this.speed=impact>4?-Math.sign(this.speed)*Math.min(3.1,impact*.23):0
-      if(other&&other.path){other.speed=0;other.hold=.85;other.braking=true}
-      if(this.cooldown<=0){
-        this.cooldown=1.2
-        if(block==='boundary')this.emit('blocked','화순읍 경계입니다')
-        else if(block==='water')this.emit('blocked','물가입니다. 다리를 이용하세요')
-        else if(impact>2)this.emit('impact')
+      const next={...p,heading:this.heading}
+      this.heading=old
+      if(other)strikeVehicle(this,other,next)
+      else if(block==='building')strikeWall(this,next)
+      else {
+        this.lateral=0;this.spin=0
+        this.speed=Math.abs(this.speed)>4?-Math.sign(this.speed)*2.6:0
+        if(this.cooldown<=0){
+          this.cooldown=1.2
+          this.emit('blocked',block==='water'?'물가입니다. 다리를 이용하세요':'화순읍 경계입니다')
+        }
       }
     } else {
       this.x=p.x;this.z=p.z
       if(!offroad&&near.d<near.s.width/2&&this.speed>2)
-        this.lastSafe={x:this.x,z:this.z,heading:this.heading}
+        this.lastSafe={x:this.x,z:this.z,heading:this.heading,lift:this.lift}
     }
   }
 }
@@ -238,6 +279,18 @@ export class Camera {
     this.dragTime=walking?1e6:1.75
   }
   update(player,dt,aspect){
+    this.follow(player,dt,aspect)
+    const jolt=player.shock
+    if(jolt>.008){
+      const t=performance.now()*.07
+      this.eye[0]+=jolt*.13*Math.sin(t)
+      this.eye[1]+=jolt*.22*Math.cos(t*1.34)
+      this.eye[2]+=jolt*.13*Math.sin(t*.78)
+      this.fov+=jolt*.055
+    }
+  }
+  follow(player,dt,aspect){
+    if(this.dragTime===Infinity&&Math.abs(player.speed)>.4)this.dragTime=0
     this.dragTime-=dt
     const speed=Math.abs(player.speed),bus=player.type==='bus'&&!player.walking
     if(this.dragTime<=0&&!player.walking){
@@ -247,13 +300,14 @@ export class Camera {
     const mode=this.mode,hood=mode===2&&!player.walking
     const yaw=this.yaw+(this.rear?Math.PI:0)
     const fx=this.fx=Math.sin(yaw),fz=this.fz=-Math.cos(yaw),x=player.x,z=player.z
+    const heightAt=(a,b)=>this.w.height(a,b)+(this.w.viaducts?.surface(a,b,player.lift,yaw)||0)
     this.followY=damp(this.followY,player.y,16,dt)
     const portrait=Math.max(0,1.19-aspect)
     if(hood){
       const d=specs[player.type].length*.5-.61
-      const xx=x+fx*d,zz=z+fz*d,yy=this.w.height(xx,zz)+(bus?3.43:player.type==='truck'?2.16:1.55)
+      const xx=x+fx*d,zz=z+fz*d,yy=heightAt(xx,zz)+(hoodHeight[player.type]||1.55)
       this.eye=[xx,yy,zz]
-      this.target=[xx+fx*14,this.w.height(xx+fx*14,zz+fz*14)+1.08-this.up*8,zz+fz*14]
+      this.target=[xx+fx*14,heightAt(xx+fx*14,zz+fz*14)+1.08-this.up*8,zz+fz*14]
       this.fov=1.13+portrait*.27+speed*.002
       return
     }
@@ -273,7 +327,7 @@ export class Camera {
     this.camDist=available<this.camDist?available:damp(this.camDist,available,7.5,dt)
     const dx=x-fx*this.camDist,dz=z-fz*this.camDist
     const y=Math.max(this.followY+height,this.w.height(dx,dz)+.62)
-    const faceSlope=clamp(this.w.height(x+fx*lookDist,z+fz*lookDist)-player.y,-2.85,2.85)
+    const faceSlope=clamp(heightAt(x+fx*lookDist,z+fz*lookDist)-player.y,-2.85,2.85)
     const look=Math.min(lookDist,this.camDist*1.27)
     this.eye=[dx,y,dz]
     this.target=[x+fx*look,this.followY+focus+faceSlope*.78-this.up*1.27,z+fz*look]

@@ -1,6 +1,6 @@
 // Vehicle bodies use metres. The front points toward -Z, and Y points up.
 export const carSpec = Object.freeze({
-  sport:   { axleFront: 1.34, axleRear: 1.32, track: 1.62, radius: .34, length: 4.54, width: 1.94 },
+  sport:   { axleFront: 1.48, axleRear: 1.37, track: 1.6215, radius: .33435, length: 4.905, width: 1.860, height: 1.445 },
   sedan:   { axleFront: 1.39, axleRear: 1.37, track: 1.55, radius: .325, length: 4.69, width: 1.82 },
   compact: { axleFront: 1.14, axleRear: 1.12, track: 1.44, radius: .30, length: 3.70, width: 1.70 },
   suv:     { axleFront: 1.42, axleRear: 1.40, track: 1.62, radius: .365, length: 4.78, width: 1.91 },
@@ -59,6 +59,11 @@ function makeBody(mesh, color, spec, type) {
   const lift = hero ? 0 : suv ? .17 : compact ? .035 : .025;
   function section(z) {
     const [width, shoulder, crown, lower] = profile(bodySections, z / half);
+    if (hero) {
+      const rise = Math.max(0, Math.min(1, (z / half - .20) / .74));
+      return {width: width * halfWidth, shoulder: shoulder + .093 * rise,
+        crown: crown + .119 * rise, lower};
+    }
     return { width: width * halfWidth, shoulder: shoulder + lift, crown: crown + lift, lower };
   }
   const fenderRadius = spec.radius + (hero ? .079 : .06);
@@ -174,10 +179,10 @@ function makeBody(mesh, color, spec, type) {
 
 const sportCabin = [
   // z/halfLength, top half-width, top height, half-width at belt, belt height
-  [-.53,.778,.925,.805,.896],[-.48,.755,1.017,.81,.901],[-.34,.704,1.234,.817,.904],
-  [-.199,.665,1.397,.821,.91],[-.135,.65,1.416,.823,.913],[.10,.655,1.421,.826,.926],
-  [.205,.662,1.404,.828,.933],[.327,.68,1.34,.833,.938],[.48,.708,1.206,.84,.939],
-  [.636,.735,1.065,.84,.94],[.727,.746,.963,.827,.935]
+  [-.53,.81,.925,.866,.898],[-.475,.798,1.033,.875,.904],[-.34,.750,1.238,.882,.910],
+  [-.199,.718,1.378,.884,.918],[-.132,.711,1.404,.888,.920],[.075,.710,1.411,.893,.933],
+  [.215,.718,1.393,.900,.946],[.33,.730,1.350,.902,.952],[.48,.749,1.252,.908,.976],
+  [.63,.765,1.122,.900,.996],[.74,.782,1.028,.865,1.019]
 ];
 const sedanCabin = [
   [-.54,.745,.95,.80,.92],[-.455,.735,1.06,.811,.923],[-.235,.636,1.455,.819,.933],
@@ -241,7 +246,7 @@ function cabin(mesh, body) {
   const pillars = hero
     ? [[-.43,.52,.58],[-.34,.11,.86],[-.195,.07,.91],[-.09,.068,.92],
       [.069,.073,.918],[.101,.073,.916],[.207,.082,.905],[.32,.115,.863],
-      [.432,.235,.811],[.53,.53,.68]]
+      [.432,.135,.822],[.53,.25,.76],[.576,.48,.67]]
     : [[rows[0][0]+.085,.43,.58],[windshieldEnd,.075,.9],[-.1,.075,.915],
       [.067,.075,.915],[.104,.075,.915],[.26,.083,.907],
       [(compact||suv)?.50:.355,.097,.888],[(compact||suv)?.679:.443,.215,.8],[(compact||suv)?.747:.51,.50,.65]];
@@ -257,6 +262,34 @@ function cabin(mesh, body) {
         panel(mesh,[sideWindow(t,a,side,.008),sideWindow(u,b,side,.008),
           sideWindow(u,d,side,.008),sideWindow(t,c,side,.008)], [side,0,0],fill,j===1&&!pillar?glass:0);
       }
+    }
+  }
+  if(hero) {
+    // The polished upper window surround flares along the C pillar and sweeps under the backlight.
+    const molding=[[-.47,.96,.014],[-.34,.965,.015],[-.199,.975,.017],[-.132,.973,.018],
+      [.075,.97,.021],[.215,.96,.025],[.33,.94,.028],[.48,.88,.039],
+      [.59,.79,.042],[.68,.71,.028],[.734,.58,.014]];
+    for(const side of [-1,1]) {
+      for(let i=1;i<molding.length;i++) {
+        const [t,f,h]=molding[i-1], [u,g,k]=molding[i];
+        const edge=(z,v,w)=>{const p=sideWindow(z,v,side,.008);p[1]+=w;return p;};
+        panel(mesh,[edge(t,f,0),edge(u,g,0),edge(u,g,k),edge(t,f,h)],
+          [side,.25,0],'#bbc4c9',metal);
+      }
+      const edge=sideWindow(.734,.58,side,.008);
+      const across=(f)=>[side*Math.abs(edge[0])*f,edge[1]+.013*(1-f*f),edge[2]+.029*(1-f*f)];
+      for(const [a,b] of [[0,.45],[.45,.80],[.80,1]]) {
+        const l=across(a),r=across(b);
+        panel(mesh,[l,r,[r[0],r[1]+.012,r[2]-.016],[l[0],l[1]+.012,l[2]-.016]],
+          [0,1,.5],'#a6b1b8',metal);
+      }
+    }
+    const foot=roof(.339,0,.002), tail=roof(.420,0,.004);
+    const tip=[0,foot[1]+.060,foot[2]+.135];
+    for(const side of [-1,1]) {
+      const edge=[side*.032,foot[1]+.004,foot[2]+.117];
+      panel(mesh,[foot,edge,tip],[side,1,-1],color,paint);
+      panel(mesh,[tip,edge,tail],[side,1,1],color,paint);
     }
   }
   if(suv) {
@@ -327,6 +360,106 @@ function cabin(mesh, body) {
   }
 }
 
+// The DL3 lens is a smoked bridge with discrete emitters and a hooked outer light guide.
+function dl3Ends(mesh,body,face,strip,rearBand) {
+  const {half,halfWidth,color,section}=body;
+  const rear=section(half).width, front=section(-half).width;
+  rearBand([[0,.838,.928],[.38,.839,.932],[.70,.797,.938],[.87,.756,.932],[1,.790,.912]],
+    paint,'#251a20',.016);
+  rearBand([[0,.914,.925],[.46,.916,.930],[.76,.913,.934],[.90,.905,.930],[1,.899,.920]],
+    0,'#7f211d',.022);
+  for(const side of [-1,1]) {
+    const line=(dir,points,mat,fill,depth)=>strip(points.map(([x,lo,hi])=>[side*x,lo,hi]),
+      dir,mat,fill,depth);
+    for(let i=0;i<10;i++) {
+      const x=.004+i*.061, y=.918+.005*Math.sin(i*.21);
+      line(1,[[x,y-.011,y+.006],[x+.048,y-.009,y+.006]],runningLight,'#ff5243',.031);
+    }
+    line(1,[[.60,.905,.930],[.70,.906,.931],[.744,.901,.929],[.788,.803,.838],
+      [.817,.811,.843],[rear,.850,.873]],brakeLight,'#fb3930',.031);
+    line(1,[[.70,.886,.899],[.735,.888,.899],[.781,.798,.808]],runningLight,'#cb2f2a',.034);
+    for(let j=0;j<5;j++) {
+      const x=.58+j*.026,y=.848-.005*j;
+      line(1,[[x,y,y+.022],[x+.017,y-.002,y+.020]],metal,'#909094',.028);
+    }
+    const sideLens=[[rear,half-.19,.799,.913],[halfWidth*.940,half-.252,.799,.932],
+      [halfWidth*.979,half-.378,.832,.944],[halfWidth*.986,half-.538,.904,.952]];
+    for(let j=1;j<sideLens.length;j++) {
+      const [x,z,l,h]=sideLens[j-1],[xx,zz,ll,hh]=sideLens[j];
+      const p=(a,b,c)=>[side*a,b,c];
+      panel(mesh,[p(x,l,z),p(xx,ll,zz),p(xx,hh,zz),p(x,h,z)],
+        [side,0,.25],'#562225',paint);
+      panel(mesh,[p(x+.003,h-.029,z+.002),p(xx+.003,hh-.027,zz+.002),
+        p(xx+.003,hh-.005,zz+.002),p(x+.003,h-.005,z+.002)],
+        [side,0,.25],'#f64035',brakeLight);
+    }
+    // Bumper shoulder has a thin horizontal reflector and a broad trapezoidal exhaust finisher.
+    line(1,[[.267,.479,.488],[.52,.470,.483],[.764,.449,.467]],
+      0,'#8f2528',.033);
+    const exhaust=[[.444,.233],[.667,.251],[.741,.319],[.529,.319]];
+    const cx=.601,cy=.280;
+    const ring=(i,f,d)=>{
+      const [x,y]=exhaust[i];return face(side*lerp(cx,x,f),lerp(cy,y,f),1,d);
+    };
+    for(let i=0;i<4;i++) {
+      const j=(i+1)%4;
+      panel(mesh,[ring(i,1,.040),ring(j,1,.040),ring(j,.84,.040),ring(i,.84,.040)],
+        [0,0,1],'#b4babd',metal);
+      panel(mesh,[ring(i,.84,.039),ring(j,.84,.039),face(side*cx,cy,1,.031)],
+        [0,0,1],'#0b1014');
+    }
+    // Recessed upper grille and staggered diamond vanes, cut below the edge of the hood.
+    line(-1,[[0,.547,.678],[.13,.544,.664],[.31,.557,.686],[.47,.598,.714]],
+      0,'#10151b',.018);
+    for(let row=0;row<2;row++) for(let j=0;j<8;j++) {
+      const x=.018+j*.052+row*.018, y=.573+row*.038+.042*(x/.45)**2;
+      line(-1,[[x,y,y+.010],[x+.022,y+.013,y+.022],[x+.043,y+.009,y+.014]],
+        metal,'#455059',.025);
+    }
+    // Three small projector cells and the white pulse that turns up onto the fender.
+    line(-1,[[.328,.589,.694],[.473,.583,.723],[.621,.607,.732],[.721,.633,.722],
+      [front,.642,.702]],paint,'#16232c',.024);
+    for(let i=0;i<3;i++) {
+      const x=.397+i*.080,y=.624+i*.012;
+      line(-1,[[x,y+.010,y+.039],[x+.020,y,y+.055],[x+.048,y+.006,y+.052],
+        [x+.055,y+.024,y+.042]],headlight,'#e2eff6',.032);
+    }
+    line(-1,[[.331,.601,.613],[.454,.595,.608],[.621,.624,.640],
+      [.731,.630,.646],[.690,.670,.685],[front*.990,.704,.718]],
+      headlight,'#f1f6ff',.038);
+    const lamp=[[front*.99,corner(-half,half,.99)-.035,.711],
+      [halfWidth*.916,-half+.212,.735],[halfWidth*.963,-half+.334,.770],
+      [halfWidth*.975,-half+.49,.782]];
+    for(let j=1;j<lamp.length;j++) {
+      const [x,z,y]=lamp[j-1],[xx,zz,yy]=lamp[j];
+      panel(mesh,[[side*x,y-.010,z],[side*xx,yy-.007,zz],[side*xx,yy+.006,zz],[side*x,y+.009,z]],
+        [side,.35,-.35],'#e8f6ff',headlight);
+    }
+    line(-1,[[0,.274,.421],[.35,.281,.428],[.51,.307,.416],[.583,.387,.411]],
+      0,'#131a20',.020);
+    line(-1,[[.527,.339,.450],[.628,.331,.502],[.743,.374,.542]],
+      0,'#1b2229',.021);
+    for(let i=0;i<3;i++) {
+      const y=.307+i*.040;
+      line(-1,[[0,y,y+.008],[.33,y+.007,y+.014],[.45,y+.020,y+.026]],
+        metal,'#3f4850',.026);
+    }
+  }
+  rearBand([[0,.607,.643],[.30,.611,.645],[.61,.648,.669],[.76,.709,.720]],
+    paint,shade(color,.63),.014);
+  rearBand([[0,.239,.359],[.29,.244,.376],[.55,.221,.405],[.81,.235,.439],[.94,.287,.413]],
+    0,'#1c232a',.019);
+  for(const x of [-.339,-.172,0,.172,.339]) {
+    const z=face(x,0,1)[2]-.058;
+    mesh.box(x,.247,z,.017,.045,.144,'#30373b');
+  }
+  for(const [dir,h] of [[1,.449],[-1,.500]]) {
+    const z=dir*(half+.026);
+    mesh.box(0,h,z,.534,.123,.007,'#242a2e');
+    mesh.box(0,h,dir*(half+.029),.520,.110,.002,'#eff0e8');
+  }
+}
+
 function endPanels(mesh, body) {
   const {hero, compact, suv, half, halfWidth, section, color} = body;
   const rearWidth = section(half).width, frontWidth=section(-half).width;
@@ -345,50 +478,8 @@ function endPanels(mesh, body) {
     for (const sign of [-1,1]) strip(halfPoints.map(([x,l,h])=>[sign*x*rearWidth,l,h]),1,material,fill,offset);
   };
   if(hero){
-    rearBand([[0,.662,.792],[.39,.66,.792],[.67,.651,.796],[.91,.642,.803],[1,.688,.797]],
-      0,'#1d232a',.017);
-    rearBand([[0,.748,.768],[.39,.748,.768],[.67,.75,.772],[.91,.765,.786],[1,.769,.788]],
-      runningLight,'#f44130',.025);
-    for(const sign of [-1,1]) {
-      const tail=[[.615,.710,.719],[.73,.704,.722],[.91,.699,.726],[.992,.725,.749]];
-      strip(tail.map(([x,l,h])=>[x*rearWidth*sign,l,h]),1,brakeLight,'#ff4030',.027);
-      const lens = (x,y,z)=>[sign*x,y,z];
-      const z0=corner(half,half,1);
-      const coords=[[rearWidth,z0+.016,.776],[halfWidth*.936,z0-.065,.784],
-        [halfWidth*.96,z0-.16,.797],[halfWidth*.97,z0-.256,.807]];
-      for(let i=0;i<coords.length-1;i++){
-        const [x,z,y]=coords[i], [xx,zz,yy]=coords[i+1];
-        panel(mesh,[lens(x,y-.018,z),lens(xx,yy-.012,zz),lens(xx,yy+.012,zz),lens(x,y+.012,z)],
-          [sign,0,.3],'#f24635',runningLight);
-      }
-    }
-    // Molded bumper, full-width diffuser and individual vertical air strakes.
-    rearBand([[0,.205,.37],[.36,.205,.389],[.64,.215,.459],[.86,.249,.438],[.972,.30,.339]],
-      0,'#263039',.019);
-    rearBand([[0,.202,.223],[.36,.202,.221],[.64,.215,.24],[.86,.248,.273],[.972,.29,.31]],
-      metal,'#4b5053',.023);
-    for(const x of [-.55,-.30,-.1,.1,.30,.55]) {
-      mesh.box(x,.219,face(x,0,1)[2]-.061,.023,.087,.184,rubber);
-    }
-    for(const s of [-1,1]) {
-      strip([[s*.70,.366,.385],[s*.77,.385,.406],[s*.79,.408,.421]],1,runningLight,'#ad3029',.027);
-      const x=s*.643, z=face(x,0,1)[2]+.023;
-      pipe(mesh,x,.272,z,.089,.045);
-    }
-    // Integrated ducktail follows the top edge and drops at the ends.
-    for(const s of [-1,1]){
-      const stations=[[0,.904,.047],[.36,.907,.047],[.64,.906,.049],[.84,.872,.052],[.94,.849,.018]];
-      for(let j=0;j<stations.length-1;j++){
-        const [x,y,d]=stations[j],[xx,yy,dd]=stations[j+1];
-        const a=face(s*x*rearWidth,y,1,.016),b=face(s*xx*rearWidth,yy,1,.016);
-        const c=[b[0],b[1]+.008,b[2]-dd],e=[a[0],a[1]+.008,a[2]-d];
-        panel(mesh,[a,b,c,e],[0,1,0],shade(color,.95),paint);
-        panel(mesh,[a,b,[b[0],b[1]-.022,b[2]-.002],[a[0],a[1]-.022,a[2]-.002]],
-          [0,0,1],shade(color,.64),paint);
-      }
-    }
-    rearBand([[0,.426,.595],[.29,.426,.595],[.386,.462,.574]],0,'#36363a',.019);
-    plate(mesh,face,1,.509,true);
+    dl3Ends(mesh,body,face,strip,rearBand);
+    return;
   } else {
     for(const s of [-1,1]){
       const y=compact?.785:.755;
@@ -402,7 +493,7 @@ function endPanels(mesh, body) {
         1,runningLight,'#bd3831',.027);
     }
     rearBand([[0,.251,.33],[.47,.251,.332],[.85,.267,.342],[.96,.294,.342]],0,graphite,.022);
-    plate(mesh,face,1,.533,false);
+    plate(mesh,face,1,.533);
   }
   for(const s of [-1,1]) {
     const x = frontWidth;
@@ -410,67 +501,17 @@ function endPanels(mesh, body) {
     strip(head.map(([f,l,h])=>[s*x*f,l,h]),-1,0,graphite,.021);
     const drl=[[.332,.642,.651],[.55,.66,.675],[.85,.689,.706],[.972,.688,.701]];
     strip(drl.map(([f,l,h])=>[s*x*f,l,h]),-1,headlight,'#e6f4ff',.03);
-    if(hero){
-      for(const f of [.62,.78]){
-        strip([[s*x*f,.632,.656],[s*x*(f+.075),.642,.663]],-1,headlight,'#bad8e1',.032);
-      }
-      strip([[s*x*.73,.339,.492],[s*x*.84,.338,.536],[s*x*.96,.397,.536]],-1,0,rubber,.021);
-    }
     strip([[0,.278,.493],[s*x*.45,.283,.484],[s*x*.65,.319,.443],[s*x*.707,.389,.429]],
       -1,0,'#141c22',.018);
-    if (hero) for(let j=0;j<4;j++) {
-      const y=.313+j*.037;
-      strip([[0,y,y+.01],[s*x*.39,y+.004,y+.014],[s*x*.53,y+.018,y+.025]],-1,metal,'#43505a',.021);
-    }
+
   }
-  plate(mesh,face,-1,.545,hero);
+  plate(mesh,face,-1,.545);
 }
 
-// Elliptical metal exhaust surround and a recessed dark bore.
-function pipe(mesh,x,y,z,rx,ry) {
-  const p=(i,scale,dz)=>[x+rx*scale*Math.cos(i*Math.PI/6),y+ry*scale*Math.sin(i*Math.PI/6),z+dz];
-  for(let i=0;i<12;i++){
-    panel(mesh,[p(i,1,0),p(i+1,1,0),p(i+1,.79,.001),p(i,.79,.001)],[0,0,1],'#a3a09c',metal);
-    panel(mesh,[[x,y,z-.009],p(i,.79,.001),p(i+1,.79,.001)],[0,0,1],'#11171b');
-  }
-}
-
-const segments = [
-  [[0,1],[.58,1]], [[.58,1],[.58,.5]], [[.58,.5],[.58,0]], [[0,0],[.58,0]],
-  [[0,.5],[0,0]], [[0,1],[0,.5]], [[0,.5],[.58,.5]],
-];
-const digits = ['012345','12','01643','01236','5612','05623','054623','012','0123456','012356'];
-function plate(mesh,face,dir,height,detailed) {
-  function rect(x1,y1,x2,y2,fill,offset,material=0) {
-    panel(mesh,[face(x1,y1,dir,offset),face(x2,y1,dir,offset),face(x2,y2,dir,offset),
-      face(x1,y2,dir,offset)],[0,0,dir],fill,material);
-  }
-  rect(-.256,height-.058,.256,height+.058,'#151b20',.029);
-  rect(-.249,height-.051,.249,height+.051,'#e5e7dc',.033);
-  const orient=dir>0?1:-1;
-  // Readable Korean-format mock registration, 329하 0827, drawn without a font or texture.
-  rect(-.244*orient,height-.048,-.213*orient,height+.048,'#285593',.035);
-  if(!detailed) {
-    for(let i=0;i<7;i++) rect((-.179+i*.052)*orient,height-.018,(-.16+i*.052)*orient,height+.021,'#475056',.036);
-    return;
-  }
-  let dx=-.193;
-  for(const ch of '329하 0827') {
-    if(ch===' ') {dx+=.017;continue;}
-    const strokes=ch==='하'
-      ? [[[0,.82],[.39,.82]],[[.12,1],[.27,1]],[[.035,.59],[.34,.59]],
-        [[.035,.59],[.035,.15]],[[.34,.59],[.34,.15]],[[.035,.15],[.34,.15]],
-        [[.53,.98],[.53,0]],[[.53,.56],[.72,.56]]]
-      : [...digits[Number(ch)]].map(n=>segments[Number(n)]);
-    const scale=.055, bottom=height-.028;
-    for (const [from,to] of strokes) {
-      const x1=dx+from[0]*scale, x2=dx+to[0]*scale;
-      const y1=bottom+from[1]*scale, y2=bottom+to[1]*scale;
-      rect((Math.min(x1,x2)-.0023)*orient,Math.min(y1,y2)-.0023,
-        (Math.max(x1,x2)+.0023)*orient,Math.max(y1,y2)+.0023,'#21282b',.037);
-    }
-    dx+=.048;
-  }
+function plate(mesh,face,dir,height) {
+  const corner=(x,y)=>face(x,y,dir,.029)
+  panel(mesh,[corner(-.265,height-.061),corner(.265,height-.061),
+    corner(.265,height+.061),corner(-.265,height+.061)],[0,0,dir],'#22282d')
 }
 
 function sideDetails(mesh,body) {
@@ -487,17 +528,22 @@ function sideDetails(mesh,body) {
       return [shell[4][0]+s*offset,y,shell[4][2]];
     };
     if(hero) {
-      const cut=[[-.365,.859],[-.344,.776],[-.329,.535],[-.292,.34],
-        [-.251,.305],[.12,.314],[.19,.352],[.253,.55],[.313,.84],[.321,.892]];
-      for(let i=0;i<cut.length-1;i++) {
-        const [z,y]=cut[i],[zz,yy]=cut[i+1], horizontal=Math.abs(yy-y)<.065;
-        const d=horizontal?0:.0028, e=horizontal?.006:0;
-        panel(mesh,[at(z,y,.004),at(zz,yy,.004),at(zz+d,yy+e,.004),at(z+d,y+e,.004)],
-          [s,0,0],shade(color,.44));
+      const seams=[
+        [[-.418,.871],[-.423,.772],[-.392,.473],[-.357,.319],[-.322,.299],
+          [.018,.294],[.038,.338],[.065,.667],[.079,.895]],
+        [[.018,.294],[.281,.308],[.327,.384],[.358,.54],[.435,.796],[.476,.95]]
+      ];
+      for(const cut of seams) for(let i=1;i<cut.length;i++) {
+        const [z,y]=cut[i-1],[zz,yy]=cut[i], horizontal=Math.abs(yy-y)<.045;
+        const d=horizontal?0:.0025, e=horizontal?.006:0;
+        panel(mesh,[at(z,y,.006),at(zz,yy,.006),at(zz+d,yy+e,.006),at(z+d,y+e,.006)],
+          [s,0,0],shade(color,.45));
       }
-      for(const [t,y] of [[.205,.835]]) {
-        panel(mesh,[at(t,y,.008),at(t+.073,y+.007,.007),at(t+.077,y+.026,.007),at(t+.009,y+.026,.008)],
-          [s,0,0],shade(color,.53),metal);
+      for(const [t,y] of [[-.022,.833],[.373,.905]]) {
+        panel(mesh,[at(t-.009,y-.010,.009),at(t+.076,y-.010,.012),
+          at(t+.073,y+.020,.009),at(t,y+.017,.009)],[s,0,0],'#10161b');
+        panel(mesh,[at(t,y,.020),at(t+.069,y+.003,.020),at(t+.061,y+.022,.017),
+          at(t+.012,y+.021,.017)],[s,.2,0],'#9ca5ab',metal);
       }
     }
     const z=-half*(hero?.326:.347), x=halfWidth*(hero?.899:.875), y=hero?1.003:suv?1.20:1.045;
@@ -519,7 +565,7 @@ function sideDetails(mesh,body) {
 
 /** Append a wheel centered on the origin. Its base radius is 0.34 m and axle is X. */
 export function buildWheel(mesh, detail=true) {
-  const count=detail?13:10;
+  const count=detail?20:10;
   const ring=(i,r,x) => [x,-Math.cos(i*Math.PI*2/count)*r,-Math.sin(i*Math.PI*2/count)*r];
   const profile = [[-.112,.245],[-.114,.299],[-.072,.34],[.072,.34],[.114,.299],[.112,.245]];
   for(let j=0;j<profile.length-1;j++) {
@@ -539,14 +585,18 @@ export function buildWheel(mesh, detail=true) {
       if(detail) panel(mesh,[[s*.087,0,0],ring(i,.164,s*.087),ring(i+1,.164,s*.087)],
         [s,0,0],'#737678',metal);
     }
-    const spokes=detail?6:5;
+    const spokes=5;
     const spoke=(a,r,d) => [s*d,Math.cos(a)*r,Math.sin(a)*r];
     for(let i=0;i<spokes;i++){
       const a=i*Math.PI*2/spokes;
       panel(mesh,[spoke(a-.37,.049,.121),spoke(a+.038,.049,.121),spoke(a+.35,.223,.111),
-        spoke(a+.15,.22,.113)],[s,0,0],detail?'#b2bbbf':'#939b9f',metal);
+        spoke(a+.15,.22,.113)],[s,0,0],detail?'#c4c9cd':'#939b9f',metal);
       if(detail) panel(mesh,[spoke(a+.018,.095,.12),spoke(a+.09,.092,.116),
         spoke(a-.064,.213,.111),spoke(a-.186,.212,.112)],[s,0,0],'#798790',metal);
+      if(detail) {
+        const bolt=spoke(a,.037,.124);
+        mesh.box(bolt[0],bolt[1],bolt[2],.004,.010,.010,'#c4c8c9',metal);
+      }
       panel(mesh,[[s*.123,0,0],spoke(a,.052,.123),spoke(a+Math.PI*2/spokes,.052,.123)],
         [s,0,0],'#697781',metal);
     }
@@ -646,12 +696,12 @@ function pickup(mesh,color) {
   }
   for (let j=-1;j<=1;j++) mesh.box(0,1.004+j*.095,2.365,1.43,.016,.012,shade(color,.77),metal);
   const face=(x,y,dir,offset)=>[x,y,dir>0?half-.063+offset:-2.233-offset];
-  plate(mesh,face,1,.618,false);
-  plate(mesh,face,-1,.583,false);
+  plate(mesh,face,1,.618);
+  plate(mesh,face,-1,.583);
 }
 
 /** Append one original vehicle body. Wheel meshes are independent so they can steer and spin. */
-export function buildCar(mesh, color='#ff4b21', type='sport') {
+export function buildCar(mesh, color='#12161d', type='sport') {
   if(type==='truck') {
     pickup(mesh,color);
     return;

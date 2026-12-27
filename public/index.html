@@ -26,10 +26,12 @@
     <button data-action="pause" title="일시정지 (Esc)" aria-label="일시정지"><span data-icon="pause"></span></button>
   </div>
   <button id="missions" data-action="missions" aria-label="미션 선택"><span data-icon="flag"></span><span id="missionTitle">미션 선택</span><kbd>J</kbd></button>
+  <div id="alert" hidden><span id="alertLevel"></span><span id="alertStatus"></span><i id="alertBar"></i></div>
   <div id="nav" hidden>
     <div class="turn" id="turn">↑</div><div><div id="navInfo"></div><strong id="navName"></strong></div><b id="navDistance"></b>
   </div>
   <div id="flag" hidden><i data-icon="flag"></i><span></span></div>
+  <div id="boarding" hidden></div>
   <div id="toast" role="status"></div>
   <button id="radar" data-action="map" aria-label="화순읍 지도 열기">
     <canvas id="minimap"></canvas>
@@ -77,9 +79,21 @@
     <div id="pane"></div>
     <div id="mapPane" hidden>
       <div class="mapwrap"><canvas id="bigmap" aria-label="화순읍 전체 지도"></canvas>
-        <div class="maptools"><button data-action="center" aria-label="내 위치"><span data-icon="locate"></span></button><button data-action="zoomin" aria-label="지도 확대">+</button><button data-action="zoomout" aria-label="지도 축소">−</button></div>
+        <div id="startGuide" class="startOnly"><span data-icon="pin"></span><span id="pickHint" role="status">지도에서 원하는 출발 지점을 눌러 보세요</span></div>
+        <div class="maptools"><button data-action="fit" aria-label="화순읍 전체 보기" title="화순읍 전체 보기"><span data-icon="expand"></span></button><button data-action="center" id="recenter" aria-label="내 위치"><span data-icon="locate"></span></button><button data-action="zoomin" aria-label="지도 확대">+</button><button data-action="zoomout" aria-label="지도 축소">−</button></div>
+        <a class="startOnly mapCredit" href="/credits.html" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
       </div>
-      <div class="places"><div id="selected"></div><div id="placeList"></div></div>
+      <div class="places">
+        <div class="startOnly launchHeader">
+          <div class="wordmark">HWASUN <em>DRIVE</em></div>
+          <div class="county"><img id="countySymbol" src="/hwasun-symbol.gif" alt="화순군 심벌"><span>화순읍<small>비공식 게임</small></span></div>
+        </div>
+        <div class="startOnly launchImage"><canvas id="startScene" aria-label="선택한 위치의 게임 화면"></canvas><b>2021 K5</b></div>
+        <div id="selected" aria-live="polite"></div>
+        <div class="startOnly launchCaption"><strong>주요 지점</strong><span id="placeCount"></span></div>
+        <div id="placeList"></div>
+        <div class="startOnly launchControls"><button id="startDrive" data-action="depart"><span>여기서 출발</span><span data-icon="go"></span></button></div>
+      </div>
     </div>
   </section>
 </div>

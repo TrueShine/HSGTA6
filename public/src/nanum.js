@@ -1,0 +1,122 @@
+// 충의로 8-12. Local coordinates are east, height and south from the NW corner.
+// The stair landing is part of the collision polygon, outside the main 15.5 × 20.1 m hall.
+export function nanum(m,sign,world,b,faces,detail){
+  const W=15.5,D=20.1,base=b.y+.13
+  const pt=(x,y,z)=>[b.x0+x,base+y,b.z0+z]
+  const box=(x,y,z,w,h,d,c,mat=0)=>m.box(...pt(x,y,z),w,h,d,c,mat)
+  const beam=(a,c,r,color)=>m.beam(pt(...a),pt(...c),r,color,6)
+  const wall='#efede8',stone='#dddcd7',joint='#bebebc',grey='#b2b1ad',steel='#586169'
+  const orange='#e96a28',rust='#aa5439',blue='#153d65',black='#242f39'
+  const east=(z,y,w,h,c,out=.03,mat=0)=>box(W+out,y,z,.045,h,w,c,mat)
+  const north=(x,y,w,h,c,out=.03,mat=0)=>box(x,y,-out,w,h,.044,c,mat)
+  function label(onEast,u,y,w,h,v,text,bg,fg){
+    const p=(t,a)=>onEast?pt(W+v,a,u-t):pt(u-t,a,-v)
+    sign(p(-w/2,y),p(w/2,y),p(w/2,y+h),p(-w/2,y+h),text,bg,fg)
+  }
+  function windowAt(draw,u,y,w,h,out=.045,mat=2){
+    draw(u,y,w,h,black,out)
+    draw(u,y,w-.12,h-.12,'#415e73',out+.022,mat)
+    if(detail&&w>1.2){
+      draw(u,y,.052,h,steel,out+.052)
+      draw(u,y-h*.18,w,.051,steel,out+.053)
+    }
+  }
+  box(W/2,5.10,D/2,W,12.2,D,wall)
+  box(W/2,.02,D/2,W+.10,.46,D+.10,grey)
+  box(W/2,11.23,D/2,W,.12,D,'#838885')
+  box(W/2,12.03,.14,W,1.84,.28,wall)
+  box(.14,11.79,D/2,.28,1.2,D,stone)
+  box(W/2,11.84,D-.14,W,1.3,.28,stone)
+  // The east parapet has three actual openings above the hall.
+  box(W-.14,12.86,D/2,.28,.47,D,stone)
+  for(const [z0,z1] of [[0,4.03],[6.24,7.83],[10.14,11.14],[12.19,D]]){
+    box(W-.14,11.96,(z0+z1)/2,.28,1.62,z1-z0,stone)
+  }
+  box(W+.02,5.77,10.06,.08,10.98,19.96,stone)
+  if(detail){
+    for(let k=1;k<14;k++)east(10.08,k*.794+.25,19.95,.024,joint,.065)
+    for(let k=1;k<13;k++)east(k*1.55,5.75,.017,10.95,joint,.064)
+  }
+  // Ochre relief with a recessed auditorium window and the two top cut-outs.
+  box(W+.215,8.61,10.06,.44,4.85,5.67,rust)
+  box(W+.215,13.02,10.06,.44,.62,5.67,rust)
+  for(const [a,c] of [[7.22,7.83],[10.14,11.14],[12.19,12.9]])
+    box(W+.215,11.82,(a+c)/2,.44,1.82,c-a,rust)
+  windowAt(east,10.05,8.68,3.27,1.58,.458)
+  for(const [u,w] of [[5,2.05],[14.9,1.75],[18.1,2.63]])windowAt(east,u,8.61,w,1.73,.085)
+  windowAt(east,4.99,4.94,2.04,1.42,.085)
+  for(let j=0;j<7;j++)windowAt(east,7.63+j*1.76,4.87,j%2?.55:.8,j%2?.98:.56,.084)
+  for(let j=0;j<5;j++)windowAt(east,7.8+j*2.36,1.46,1.64,2.48,.084)
+  // Cobalt, floor-to-ceiling stairwell glazing and the pale projecting roof.
+  box(W-.98,6.9,1.57,2.43,13.8,3.18,stone)
+  east(1.56,7.05,2.19,11.75,black,.265)
+  for(let j=0;j<11;j++)for(const k of [-1,1])
+    east(1.56+k*.54,1.73+j*1.063,1.022,1.012,j%3===1?'#285987':blue,.305,detail?1:0)
+  box(W-1.28,13.91,1.55,4.52,.145,4.22,'#b1babf',6)
+  // Glass vestibule below raised gold letters.
+  box(W+.11,1.62,4.75,.44,3.24,3.37,'#878f94')
+  for(const s of [-1,1]){
+    east(4.77+s*.708,1.50,1.33,2.53,'#446475',.35,2)
+    east(4.77+s*.135,1.32,.047,.80,'#cacccc',.411,6)
+  }
+  east(4.77,2.92,2.72,.39,blue,.35,2)
+  box(W+.56,3.62,5.41,1.46,.73,5.36,'#d4d3cd')
+  label(true,5.41,3.338,4.34,.57,1.308,'나눔의교회','#d4d3cd','#7d5d29')
+  box(W+.50,.048,4.75,1.23,.25,3.32,grey)
+  // North entrance and taller rooftop core facing Chungui-ro.
+  box(10.1,12.94,1.57,4.86,4.96,3.32,wall)
+  box(10.1,15.49,1.57,5.02,.18,3.43,stone)
+  box(10.53,17.28,1.05,.29,3.65,.30,'#bb2633',4)
+  box(10.53,17.89,1.05,2.22,.28,.30,'#cf2636',4)
+  north(14.1,6.87,1.55,9.85,grey,.083)
+  north(14.1,6.87,1.34,9.62,'#eaede8',.122)
+  for(const y of [5.05,8.02]){
+    windowAt(north,4.43,y,1.84,1.74)
+    windowAt(north,2.40,y-.23,.78,.70)
+  }
+  for(const y of [1.17,5.11,9.18])windowAt(north,12.03,y,.63,.77)
+  north(2.12,3.48,.49,.49,black)
+  box(3.38,1.61,-.84,5.66,3.22,1.75,'#74877b',2)
+  box(3.38,3.19,-.91,5.93,.64,2.03,'#b6a169',6)
+  for(let j=0;j<5;j++)north(1.12+j*1.12,1.47,.065,2.77,'#bea170',1.742,6)
+  label(false,3.38,2.99,3.53,.45,1.942,'나눔의교회','#b6a169','#354f52')
+  label(false,5.52,9.66,7.78,1.38,.11,'나눔의교회',wall,'#315673')
+  north(10.07,10.41,.69,1.38,'#4382a7',.103)
+  north(9.55,10.25,.47,1.14,'#6c9573',.11)
+  north(10.03,10.39,.078,.86,wall,.14)
+  north(10.03,10.56,.50,.08,wall,.14)
+  // Outdoor steel stair. Two flights turn around a landing at the southeast corner.
+  for(const side of [16.55,19.60])box(side,1.96,16.2,.108,4.19,.11,orange)
+  box(18.22,1.92,17.62,4.25,.19,1.34,orange)
+  box(16.13,3.9,13.99,1.46,.18,1.8,orange)
+  box(15.86,5.99,13.95,1.56,.11,2.04,grey)
+  east(13.94,4.95,1.2,2.1,blue,.10,2)
+  for(const s of [-1,1]){
+    const x=s<0?19.54:17.07,z=s<0?13.54:17.02
+    const y=s<0?.02:1.98,dir=s<0?1:-1
+    for(const hand of [-.61,.61]){
+      beam([x+hand,y,z],[x+hand,y+1.97,z+3.5*dir],.089,orange)
+      beam([x+hand,y+1.02,z],[x+hand,y+2.99,z+3.5*dir],.039,orange)
+    }
+    for(let i=0;i<11;i++){
+      const t=(i+.5)/11
+      box(x,y+1.96*t,z+3.5*t*dir,1.27,.137,.332,orange)
+      if(detail)for(const hand of [-.61,.61])box(x+hand,y+.51+1.96*t,z+3.5*t*dir,.034,1,.034,'#ea8541')
+    }
+  }
+  if(!detail)return
+  for(const side of [1.83,18.24]){
+    const n=side>10?9:4
+    for(let i=0;i<n;i++){
+      const x=(side>10?.58:4.78)+i*1.53,z=side
+      const a=pt(x,13.18,z-1.09),c=pt(x+1.5,13.18,z-1.09)
+      const d=pt(x+1.5,12.71,z+1.1),e=pt(x,12.71,z+1.1)
+      m.quad(a,e,d,c,'#334e68',1)
+      m.beam(a,e,.025,'#b4b9bc',6);m.beam(a,c,.023,'#b4b9bc',6)
+    }
+  }
+  for(let i=0;i<4;i++){
+    box(.02,1.76,2.9+i*4.5,.13,1.22,1.57,blue,2)
+    box(1.91+i*3.44,6.4,D,.96,1.97,.1,blue,2)
+  }
+}

@@ -1,9 +1,10 @@
+import {bays} from './parking.js'
 import {rng,pick,clamp,distance,wrap,closestSegment,len,mix,lerpAngle} from './math.js'
-import {specs} from './actors.js'
+import {specs,randomPaint} from './actors.js'
 import {collisions} from './driver.js'
 
-const carColors=['#faf9f2','#eeeee6','#f0f0ef','#c5cece','#8c9498','#535e67','#363d45','#22262c','#183c54','#9b2825']
-const models=['sedan','compact','sedan','truck','suv','sedan','suv','compact']
+const models=['sedan','morning','sport','truck','suv','sportage','sedan','compact',
+  'sport','sportage','suv','rexton','sedan','truck','sport','morning','countryman','x5']
 const at=(a,b,t)=>({x:mix(a.x,b.x,t),z:mix(a.z,b.z,t)})
 const heading=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z)
 function laneOffset(s, inner=false) {
@@ -182,23 +183,32 @@ export function lightsGreen(signal,time,perpendicular=false) {
   return (time+(Math.abs(signal.s.dx)>.7?8:0)+(perpendicular?8:0))%16<7
 }
 
+const sameLevel=(a,b)=>Math.abs((a.lift||0)-(b.lift||0))<2.4
+function locate(w,v,ref=v.lift??-1,road=-1) {
+  v.lift=w.viaducts?.surface(v.x,v.z,ref,v.heading,road)||0
+  v.y=w.height(v.x,v.z)+v.lift
+  return v
+}
+
 export class Traffic {
   constructor(w){
     this.w=w;this.rnd=rng(821756)
     this.paths=w.data.lines.map(l=>busPath(w,l))
-    this.buses=[]
+    this.buses=[];this.patrolCars=[]
     this.cars=[]
     for(const path of this.paths) {
       const count=Math.max(1,Math.ceil(path.length/2450))
       for(let j=0;j<count;j++) {
         let at=(j+.27+this.rnd()*.42)*path.length/count
         for(let k=0;k<45&&this.buses.some(v=>distance(v,path.sample(at))<18);k++) at=(at+21)%path.length
-        this.buses.push(vehicle(path,at,'bus','',8,10.8+this.rnd()*2.6))
+        this.buses.push(locate(w,vehicle(path,at,'bus','',8,10.8+this.rnd()*2.6)))
       }
     }
     this.cars=[];this.people=[];this.near=[]
     this.pool=[];this.lastRef={x:Infinity,z:Infinity}
-    this.parked=[]
+    this.parked=[];this.userParked=[]
+    this.paintOffset=Math.random()
+    this.forecourt=bays.filter(b=>b.type).map(b=>({...b,color:randomPaint(b.type),speed:0}))
     this.timer=0
     this.nearBus=0
     this.serial=0;this.reservations=new Map()
@@ -206,6 +216,7 @@ export class Traffic {
   reset(pos) {
     this.cars=[];this.people=[];this.near=[];this.parked=[]
     this.refresh(pos)
+    for(const v of this.buses)if(!v.impact)locate(this.w,v,-1)
     for(let i=0;i<26;i++)this.addCar(pos,true)
     for(let i=0;i<26;i++)this.addPerson(pos,true)
     this.parking(pos)
@@ -214,6 +225,7 @@ export class Traffic {
   // Place one regularly scheduled service on the opening street. It continues on its BIS route.
   opening(pos) {
     const bus=this.buses.find(b=>b.route==='217'&&b.destination==='사평')
+    if(!bus){this.reset(pos);return}
     const snap=bus.path.project(1126,287)
     if(snap.d<12){
       Object.assign(bus,vehicle(bus.path,snap.pos,'bus','',5.6,10.6))
@@ -242,14 +254,15 @@ export class Traffic {
       const e=pick(this.pool,rnd),f=rnd()
       const p=at(e.from,e.to,f),d=distance(pos,p)
       if(d<(initial?18:103)||d>(initial?232:320))continue
-      if([...this.cars,...this.buses].some(v=>distance(v,p)<17))continue
+
       const path=streetPath(e,rnd)
       if(path.length-e.s.d*f<95)continue
       const type=pick(models,rnd)
-      const color=type==='truck'?pick(['#2770a6','#296b9c','#efeee9','#b6c6d1'],rnd):pick(carColors,rnd)
+      const color=randomPaint(type,(rnd()+this.paintOffset)%1)
       const v=vehicle(path,Math.min(path.length-4,e.s.d*f),type,color,6+rnd()*4,9+rnd()*6)
+      locate(this.w,v,-1,e.s.index)
       if(this.w.hitBuilding(v.x,v.z,1)||!this.w.inside(v.x,v.z)||
-        [...this.cars,...this.buses,pos].some(a=>distance(v,a)<12))continue
+        [...this.cars,...this.buses,...this.userParked,pos].some(a=>sameLevel(v,a)&&distance(v,a)<17))continue
       this.cars.push(v)
       return
     }
@@ -263,26 +276,33 @@ export class Traffic {
       const x=mix(s.ax,s.bx,u)-s.dz*off,z=mix(s.az,s.bz,u)+s.dx*off
       const d=len(x-pos.x,z-pos.z)
       if(d<(initial?7:49)||d>170||this.w.hitBuilding(x,z,.43)||this.people.some(p=>len(p.x-x,p.z-z)<3))continue
-      this.people.push({x,z,heading:e.dir,phase:rnd()*6,variant:Math.floor(rnd()*6)+1,
+      this.people.push({x,z,lift:0,y:this.w.height(x,z),heading:e.dir,phase:rnd()*6,variant:Math.floor(rnd()*6)+1,
         stride:.5,speed:.78+rnd()*.74,s,dir:e.sign,t:s.d*u,off})
       return
     }
   }
   parking(pos){
-    this.parked=[]
+    const existing=this.parked
+    this.parked=this.userParked.slice()
+    for(const car of this.forecourt){
+      if(distance(car,pos)<225&&!this.userParked.some(v=>distance(v,car)<5))this.parked.push(car)
+    }
     for(const p of this.w.plots.near(pos.x,pos.z,180)){
       if(p.type!=='lot'||p.x1-p.x0<10||p.z1-p.z0<9)continue
       for(let i=-1;i<=1;i++){
         if(this.parked.length>=14)break
         const x=p.x+i*2.8,z=p.z,s=this.w.nearest(x,z,16)
-        if(this.w.blocked(x,z,2.5)||s&&s.d<s.s.width*.5+1||distance(pos,{x,z})<7)continue
+        if(this.w.blocked(x,z,2.5)||s&&s.d<s.s.width*.5+1||distance(pos,{x,z})<7||
+          this.userParked.some(v=>distance(v,{x,z})<6))continue
         const type=pick(models,this.rnd)
-        this.parked.push({x,z,type,color:pick(carColors,this.rnd),heading:i===0?0:Math.PI,speed:0})
+        const color=randomPaint(type,(this.rnd()+this.paintOffset)%1)
+        this.parked.push(existing.find(v=>v.x===x&&v.z===z)??{x,z,type,color,heading:i===0?0:Math.PI,speed:0})
       }
     }
+    for(const car of this.parked){car.lift??=0;car.y=this.w.height(car.x,car.z)+car.lift}
   }
   tryPassing(v,obstacle,neighbors) {
-    if(!obstacle||obstacle.walking||Math.abs(obstacle.speed||0)>.7||v.pass)return
+    if(!obstacle||!sameLevel(v,obstacle)||obstacle.walking||Math.abs(obstacle.speed||0)>.7||v.pass)return
     const dx=obstacle.x-v.x,dz=obstacle.z-v.z
     const ahead=dx*Math.sin(v.heading)-dz*Math.cos(v.heading)
     if(ahead<5||ahead>33||Math.abs(dx*Math.cos(v.heading)+dz*Math.sin(v.heading))>2.6)return
@@ -305,10 +325,10 @@ export class Traffic {
         Math.abs(Math.cos(k.angle-base))>.94)
       if(!r||r.d+specs[v.type].width/2>s.width/2+.12||
         (!s.one&&r.side*Math.sign(Math.cos(base-r.s.angle))<specs[v.type].width/2-.15)||
-        collisions({...p,type:v.type},obstacle,.17))return
+        collisions({...p,type:v.type,lift:v.lift},obstacle,.17))return
     }
     for(const o of neighbors){
-      if(o===v)continue
+      if(o===v||!sameLevel(o,v))continue
       const x=o.x-v.x,z=o.z-v.z,along=x*Math.sin(base)-z*Math.cos(base)
       const lateral=x*Math.cos(base)+z*Math.sin(base)
       if(Math.abs(lateral-shift)<2.65&&along> -Math.max(12,(o.speed||0)*1.7)&&along<35)return
@@ -327,16 +347,26 @@ export class Traffic {
       v.preview=steps.map(d=>{
         const p=roadPose(v,v.at+d),wheelbase=v.type==='bus'?3.4:1.4
         const a=roadPose(v,v.at+d-wheelbase),b=roadPose(v,v.at+d+wheelbase)
-        return {...p,type:v.type,heading:d?heading(a,b):v.heading}
+        return {...p,type:v.type,lift:v.lift,heading:d?heading(a,b):v.heading}
       })
     }
+    const conflicts=[],waits=new Map(active.map(v=>[v,[]]))
     for(let i=0;i<active.length;i++){
       const v=active[i]
-      if(!v.preview||distance(v,pos)>355)continue
+      if(!v.preview)continue
       for(const o of v.others){
         if(o.order>=v.order||!o.preview)continue
         const align=Math.cos(v.heading-o.heading)
-        if(align>.82&&Math.cos(v.preview[4].heading-o.preview[4].heading)>.82)continue
+        if(align>.82){
+          const dx=o.x-v.x,dz=o.z-v.z
+          const longitudinal=dx*Math.sin(v.heading)-dz*Math.cos(v.heading)
+          const lateral=Math.abs(dx*Math.cos(v.heading)+dz*Math.sin(v.heading))
+          if(lateral<1.6&&Math.abs(longitudinal)<18){
+            const leader=longitudinal>=0?o:v
+            waits.get(leader===o?v:o).push(leader)
+          }
+          if(Math.cos(v.preview[4].heading-o.preview[4].heading)>.82)continue
+        }
         let entryA=Infinity,entryB=Infinity
         for(let a=0;a<steps.length;a++)for(let b=0;b<steps.length;b++){
           if(a>=entryA&&b>=entryB)continue
@@ -358,10 +388,29 @@ export class Traffic {
         if(da===0&&db>0)reservation.first=v
         if(db===0&&da>0)reservation.first=o
         reservation.time=time
-        const loser=reservation.first===v?o:v
-        const room=reservation.first===v?db:da
-        loser.yieldAt=Math.min(loser.yieldAt,loser.at+Math.max(0,room-3.45))
+        conflicts.push({v,o,da,db,reservation,occupied:Math.min(da,db)===0&&da!==db})
       }
+    }
+    // Dependencies for a line of followers take priority. A queue of three
+    // intersecting routes must never have A wait for B, B for C and C for A.
+    const reaches=(start,target)=>{
+      const seen=new Set([start]),stack=[start]
+      while(stack.length){
+        for(const next of waits.get(stack.pop())){
+          if(next===target)return true
+          if(!seen.has(next)){seen.add(next);stack.push(next)}
+        }
+      }
+      return false
+    }
+    conflicts.sort((a,b)=>Number(b.occupied)-Number(a.occupied)||
+      Math.min(a.da,a.db)-Math.min(b.da,b.db))
+    for(const {v,o,da,db,reservation} of conflicts){
+      let first=reservation.first,other=first===v?o:v
+      if(reaches(first,other)){[first,other]=[other,first];reservation.first=first}
+      waits.get(other).push(first)
+      const room=other===v?da:db
+      other.yieldAt=Math.min(other.yieldAt,other.at+Math.max(0,room-3.45))
     }
     for(const [key,r] of this.reservations)if(time-r.time>2)this.reservations.delete(key)
   }
@@ -369,7 +418,7 @@ export class Traffic {
     const service=v.service||v.path
     if(distance(v,pos)>270 && distance(service.points[0],pos)>270 &&
       ![...this.buses,...this.cars].some(a=>a!==v&&distance(a,service.points[0])<18)) {
-      Object.assign(v,vehicle(service,0,'bus','',0,v.cruise),{hold:2.5})
+      Object.assign(v,locate(this.w,vehicle(service,0,'bus','',0,v.cruise)),{hold:2.5})
       return
     }
     // Visible buses continue on the connected road after service instead of
@@ -404,7 +453,15 @@ export class Traffic {
     if(v.pass&&v.at>=v.pass.end)v.pass=null
     const fx=Math.sin(v.heading),fz=-Math.cos(v.heading),own=specs[v.type]
     const neighbors=v.others||this.near
-    if(close)this.tryPassing(v,pos.walking?pos.car:pos,neighbors)
+    if(close){
+      this.tryPassing(v,pos.walking?pos.car:pos,neighbors)
+      for(const parked of this.userParked)if(!v.pass)this.tryPassing(v,parked,neighbors)
+    }
+    if(close&&sameLevel(v,pos)&&pos.walking&&v.speed<4.4){
+      const x=pos.x-v.x,z=pos.z-v.z
+      if(Math.abs(x*fx+z*fz)<own.length/2+1.3&&Math.abs(x*fz-z*fx)<own.width/2+1.65)
+        goal=0
+    }
     if(v.yieldAt<Infinity){
       const room=Math.max(0,v.yieldAt-v.at)
       goal=Math.min(goal,Math.sqrt(2*4.3*room),room*1.65)
@@ -415,13 +472,16 @@ export class Traffic {
       const angle=Math.abs(wrap(v.heading-next.heading))
       if(angle>.16)goal=Math.min(goal,Math.max(3.3,10-angle*4.8))
       const lead=(p,player)=>{
-        if(p===v||p.done||v.pass?.obstacle===p)return
+        if(!sameLevel(v,p)||p===v||p.done||v.pass?.obstacle===p)return
         const x=p.x-v.x,z=p.z-v.z,ahead=x*fx+z*fz,side=x*fz-z*fx
         if(ahead< -1||ahead>38)return
         const foot=!!p.walking,other=specs[p.type]||specs.sport
         const otherSpeed=Math.max(0,p.speed||0)
         const ux=Math.sin(p.heading),uz=-Math.cos(p.heading)
         const dot=fx*ux+fz*uz,cross=fx*uz-fz*ux
+        // NPCs approaching from another direction already have an explicit
+        // crossing reservation. The hard body check below also protects them.
+        if(!player&&!p.impact&&dot<.74&&v.preview&&p.preview)return
         if(!foot&&Math.abs(dot)<.79&&Math.abs(cross)>.1&&otherSpeed>.45){
           const myCross=(x*uz-z*ux)/cross, theirCross=(x*fz-z*fx)/cross
           if(myCross>own.length*.5&&myCross<29&&theirCross> -other.length*.4&&theirCross<26){
@@ -451,6 +511,7 @@ export class Traffic {
         const transverse=Math.abs(fx*sig.s.dx+fz*sig.s.dz)<.62
         const stopLine=own.length/2+Math.max(4.5,sig.s.width*.5)+1.65
         if(along<stopLine-.42||along>40||Math.abs(x*fz-z*fx)>Math.max(6.5,sig.s.width*.5+1))continue
+        if(!sameLevel(v,{lift:this.w.viaducts?.surface(sig.x,sig.z,-1,sig.s.angle,sig.s.index)}))continue
         if(!lightsGreen(sig,time,transverse)){
           const room=Math.max(0,along-stopLine)
           goal=Math.min(goal,Math.sqrt(2*4.1*room),room*1.38)
@@ -473,20 +534,20 @@ export class Traffic {
     const nextAt=v.at+ds,p=roadPose(v,nextAt),f=bus?3.4:1.4
     const a=roadPose(v,nextAt-f),b=roadPose(v,nextAt+f),turn=heading(a,b)
     const h=lerpAngle(v.heading,turn,1-Math.exp(-dt*14))
-    const candidate={...p,type:v.type,heading:h}
+    const candidate=locate(this.w,{...p,type:v.type,heading:h},v.lift??-1)
     const occupied=other=>{
-      if(other===v||other.done||Math.abs(other.x-p.x)>12||Math.abs(other.z-p.z)>12)return false
+      if(!sameLevel(candidate,other)||other===v||other.done||Math.abs(other.x-p.x)>12||Math.abs(other.z-p.z)>12)return false
       if(other.walking){
         const dx=other.x-p.x,dz=other.z-p.z,fx=Math.sin(h),fz=-Math.cos(h)
         return Math.abs(dx*fx+dz*fz)<own.length/2+.28 && Math.abs(dx*fz-dz*fx)<own.width/2+.28
       }
       return collisions(candidate,other,.025)
     }
-    if(neighbors.some(occupied)||(close&&(occupied(pos)||(pos.walking&&pos.car&&occupied(pos.car))))){
+    if(this.w.viaducts?.collision(p.x,p.z,own.width*.40,v.lift)||neighbors.some(occupied)||(close&&(occupied(pos)||(pos.walking&&pos.car&&occupied(pos.car))))){
       v.speed=0;v.braking=true;v.stuck+=dt
       return
     }
-    v.at=nextAt;v.x=p.x;v.z=p.z
+    v.at=nextAt;v.x=p.x;v.z=p.z;v.lift=candidate.lift;v.y=candidate.y
     v.speed=ds/dt;v.stuck=v.speed<.4?v.stuck+dt:0
     v.wheel=(v.wheel+ds/own.radius)%6.283
     v.steer=clamp(wrap(turn-v.heading)*3,-1,1)
@@ -503,14 +564,18 @@ export class Traffic {
     for(const v of this.buses){
       const d=distance(v,pos)
       if(d<285||v.impact)this.near.push(v)
-      this.nearBus=Math.max(this.nearBus,1-d/37)
+      if(sameLevel(v,pos))this.nearBus=Math.max(this.nearBus,1-d/37)
     }
     this.near.push(...this.cars)
-    const active=[...this.buses,...this.cars]
-    for(const v of active){v.others=[];v.order??=++this.serial}
+    const active=[...this.buses,...this.cars,...(this.patrolCars||[])]
+    for(const v of active){
+      if(v.lift==null)locate(this.w,v)
+      v.others=this.parked.filter(other=>sameLevel(v,other)&&distance(v,other)<42)
+      v.order??=++this.serial
+    }
     for(let i=0;i<active.length;i++)for(let j=0;j<i;j++){
       const v=active[i],o=active[j],x=o.x-v.x,z=o.z-v.z
-      if(x*x+z*z<42*42){v.others.push(o);o.others.push(v)}
+      if(x*x+z*z<42*42&&sameLevel(v,o)){v.others.push(o);o.others.push(v)}
     }
     this.crossingPriorities(active,time,pos)
     for(const v of this.buses)this.move(v,dt,time,pos,distance(v,pos)<285)
@@ -524,21 +589,22 @@ export class Traffic {
       const lateral=clamp(target-((p.x-s.ax)*-s.dz+(p.z-s.az)*s.dx),-dt*.66,dt*.66)
       const x=p.x+step*s.dx-lateral*s.dz,z=p.z+step*s.dz+lateral*s.dx
       const next={x,z}
-      if(p.t+step<2.5||p.t+step>s.d-2.5||this.w.hitBuilding(x,z,.37)||
-        (distance(pos,next)<1.6&&distance(pos,next)<distance(pos,p))){
+      if(p.t+step<2.5||p.t+step>s.d-2.5||this.w.hitBuilding(x,z,.37)||this.w.viaducts?.collision(x,z,.37,p.lift)||
+        (sameLevel(pos,p)&&distance(pos,next)<1.6&&distance(pos,next)<distance(pos,p))){
         p.dir*=-1;p.heading=wrap(p.heading+Math.PI)
       }else{
         const blocked=this.people.some(q=>q!==p&&distance(next,q)<.62&&distance(next,q)<distance(p,q))
         if(!blocked){p.x=x;p.z=z;p.t+=step;p.phase+=dt*p.speed*4.4}
         else {
           const sideStep={x:p.x-lateral*s.dz,z:p.z+lateral*s.dx}
-          if(!this.w.hitBuilding(sideStep.x,sideStep.z,.35)&&
+          if(!this.w.hitBuilding(sideStep.x,sideStep.z,.35)&&!this.w.viaducts?.collision(sideStep.x,sideStep.z,.35,p.lift)&&
             this.people.every(q=>q===p||distance(sideStep,q)>=.61||distance(sideStep,q)>=distance(p,q))){
             p.x=sideStep.x;p.z=sideStep.z
           }
         }
       }
     }
+    for(const p of this.people)if(!p.impact)p.y=this.w.height(p.x,p.z)+(p.lift||0)
     this.people=this.people.filter(p=>p.impact||distance(pos,p)<188)
     if(this.timer>.18){
       this.timer=0

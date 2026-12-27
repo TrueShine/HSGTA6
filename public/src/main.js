@@ -3,7 +3,9 @@ import {Renderer,skies} from './renderer.js'
 import {Atlas} from './atlas.js'
 import {Scenery} from './scenery.js'
 import {Ground} from './ground.js'
-import {Actors} from './actors.js'
+import {Actors,specs} from './actors.js'
+import {registrationFor} from './registration.js'
+import {Patrol} from './patrol.js'
 import {Traffic} from './traffic.js'
 import {Driver,Camera} from './driver.js'
 import {Journey} from './journey.js'
@@ -14,13 +16,17 @@ import {clamp,distance} from './math.js'
 
 class Game {
   constructor(world) {
-    this.world=world;this.canvas=/** @type {HTMLCanvasElement} */(el('game'));this.atlas=new Atlas()
+    this.world=world;this.canvas=/** @type {HTMLCanvasElement} */(el('game'));this.atlas=new Atlas(el('countySymbol'))
     this.ren=new Renderer(this.canvas,this.atlas)
     this.weather=0;this.time=0;this.paused=false;this.photo=false;this.warp=true
     this.sound=new Sound()
     const emit=(event,text)=>this.event(event,text)
     this.traffic=new Traffic(world)
     this.player=new Driver(world,this.traffic,emit)
+    this.player.registration=registrationFor('sport')
+    this.patrol=new Patrol(world,this.traffic,emit)
+    this.player.pursuit=this.patrol
+    try{this.patrol.enabled=localStorage.getItem('hs-drive-patrol')!=='off'}catch{}
     this.traffic.opening(this.player)
     this.cam=new Camera(world,this.player)
     this.journey=new Journey(world,this.player,this.traffic,emit)
@@ -36,8 +42,12 @@ class Game {
       if(document.hidden){this.input.clear();this.sound.update({paused:true})}
       this.last=performance.now()
     })
+    const placeId=new URLSearchParams(location.search).get('place')
+    const entry=this.journey.places.find(p=>p.id===placeId)
+    if(entry&&entry.id!=='gwang')this.journey.travel(entry)
     this.last=performance.now();this.frame=this.frame.bind(this)
-    this.draw(1/60)
+    if(entry)this.draw(1/60)
+    else {this.ui.open('start');this.previewScene()}
     el('loading').hidden=true
     requestAnimationFrame(this.frame)
   }
@@ -47,18 +57,34 @@ class Game {
     if(['reset','travel','start','change','door'].includes(event)){
       this.cam.snap(p);this.warp=true
     }
+    if(event==='travel'&&this.journey.lookAt){
+      const view=this.journey.lookAt
+      this.cam.yaw=Math.atan2(view.x-p.x,p.z-view.z)
+      this.cam.up=-.165
+      this.cam.dragTime=Infinity
+    }
     if(event==='start'&&this.journey.active?.weather!==undefined){
       this.weather=this.journey.active.weather;this.ui.weather()
     }
+    if(event==='start'||event==='travel')this.patrol.reset()
+    if(event==='patrol'&&!this.patrol.level){this.cam.snap(p);this.warp=true}
     if(event==='finish'){
       this.sound.play('finish')
       this.ui.open('result')
     }else if(['waypoint','visit','arrive','nav'].includes(event))this.sound.play('waypoint')
-    else this.sound.play(event)
+    else this.sound.play(event,p.speed)
     if(text)this.ui.toast(text)
   }
   action(a){
     const u=this.ui,p=this.player,j=this.journey
+    if(u.tab==='start'){
+      if(a==='depart'){
+        if(u.pick.id!=='gwang')j.travel(u.pick,u.spawn)
+        u.close();this.warp=true;this.draw(1/60)
+        return
+      }
+      if(!['center','zoomin','zoomout','fit'].includes(a))return
+    }
     if(this.photo){
       if(a==='capture'){this.capture=true;return}
       if(a==='photo'||a==='pause'){this.photo=false;el('photo').hidden=true;el('hud').hidden=false;return}
@@ -86,23 +112,34 @@ class Game {
       else document.documentElement.requestFullscreen?.().catch(()=>u.toast('전체 화면을 사용할 수 없습니다'))
       return
     }
+    if(a==='patrol'){
+      this.patrol.enabled=!this.patrol.enabled
+      try{localStorage.setItem('hs-drive-patrol',this.patrol.enabled?'on':'off')}catch{}
+      u.settings();return
+    }
     if(a==='quality'){this.ren.quality=1-this.ren.quality;this.ren.scale=this.ren.quality?1:.76;u.settings();return}
     if(a==='navigate'){j.goTo(u.pick);u.close();return}
     if(a==='travel'){j.travel(u.pick);u.close();return}
     if(a==='cancel'){j.clear();u.close();u.toast('자유 주행');return}
-    if(a==='center'){u.maps.center(p);return}
+    if(a==='fit'){u.maps.overview();return}
+    if(a==='center'){u.maps.center(u.tab==='start'?u.spawn:p);return}
     if(a==='zoomin'||a==='zoomout'){u.maps.zoom(a==='zoomin'?1.5:1/1.5);return}
     if(a==='choose'){
-      j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color);u.close();return
+      j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color);p.registration=u.number;u.close();return
     }
     if(a==='reset'){u.close();p.reset();return}
+    if(a==='repair'){u.close();p.repair();return}
     if(this.paused)return
     if(a==='camera'){
       this.cam.mode=(this.cam.mode+1)%(p.walking?2:3);this.cam.snap(p)
       u.toast(['추적 시점','높은 시점','전방 시점'][this.cam.mode])
     }
     if(a==='interact'){
-      if(p.walking&&!p.nearCar()){j.goTo({...p.car,name:'내 차'});return}
+      if(p.walking&&!p.nearCar()){
+        if(j.target||distance(p,p.car)<22)u.toast('내 차까지 '+Math.round(distance(p,p.car))+' m · 문 옆에서 탑승')
+        else j.goTo({...p.car,name:'내 차'})
+        return
+      }
       p.interact()
     }
     if(a==='jump')p.leap()
@@ -110,6 +147,41 @@ class Game {
       if(!this.sound.enabled)this.sound.setEnabled(true).then(()=>{u.weather();this.sound.play('horn')})
       else this.sound.play('horn')
     }
+  }
+  // The start screen and garage reuse the real scene, lighting, plates and vehicle
+  // meshes. This pass never teleports the player or advances traffic/mission time.
+  previewScene(){
+    this.preview=false
+    const u=this.ui,start=u.tab==='start',base=this.player
+    const canvas=/** @type {HTMLCanvasElement} */(el(start?'startScene':'garageScene'))
+    if(!canvas?.clientWidth||!canvas.clientHeight)return
+    const p=start?{...u.spawn,type:base.type,color:base.color,registration:base.registration}:
+      {...(base.walking?base.car:base),type:u.vehicle,color:u.color,registration:u.number,route:'220',destination:'주도리',damage:[]}
+    p.y=this.world.height(p.x,p.z)+(p.lift||0)
+    const aspect=canvas.clientWidth/canvas.clientHeight
+    canvas.width=800;canvas.height=Math.round(800/aspect)
+    const special=start?u.pick.id:''
+    const focus={hanyang:[-47,757],nanum:[-159,633],office:[575,-591]}
+    const target=focus[special]
+    const road=special==='flyover'||special==='underpass'
+    let yaw=target?Math.atan2(target[0]-p.x,p.z-target[1]):road?p.heading:p.heading+Math.PI+.75
+    const length=specs[p.type].length
+    const distanceToCar=target?8.4:road?8.7:Math.max(5.4,1.47*length)
+    for(const offset of [0,-1.5,-.75,Math.PI]){
+      const x=p.x-Math.sin(yaw+offset)*distanceToCar,z=p.z+Math.cos(yaw+offset)*distanceToCar
+      if(!this.world.hitBuilding(x,z,.4,p.y+2)){yaw+=offset;break}
+    }
+    const fx=Math.sin(yaw),fz=-Math.cos(yaw),d=distanceToCar
+    const high=target?1.98:road?3.15:p.type==='bus'?3.25:2.08
+    const aim=target?2.9:road?1.8:p.type==='bus'?1.54:.93
+    const c={fx,fz,eye:[p.x-fx*d,p.y+high,p.z-fz*d],target:[p.x,p.y+aim,p.z],
+      fov:target?1.06:road?.89:Math.max(.40,2*Math.atan(1.32*length/(2*aspect*d)))}
+    this.ground.update(p,true)
+    this.ground.draw(c)
+    this.scenery.update(c,p,true)
+    this.actors.vehicle(p,true)
+    this.ren.render(c,p,this.time,this.weather,1/60,canvas)
+    canvas.getContext('2d').drawImage(this.canvas,0,0)
   }
   draw(dt) {
     const p=this.player,r=this.ren,c=this.cam
@@ -119,6 +191,7 @@ class Game {
     this.scenery.update(c,p,this.warp)
     this.scenery.waterShow(p,this.time)
     this.traffic.draw(this.actors,c,p)
+    if(p.shower)this.actors.sparks(p.shower)
     if(p.walking){
       if(distance(p,p.car)<300)this.actors.vehicle(p.car,true)
       this.actors.person(p)
@@ -143,6 +216,7 @@ class Game {
     if(!this.paused&&!this.photo){
       this.time+=dt;this.cam.rear=input.rear
       this.traffic.update(p,dt,this.time)
+      this.patrol.update(p,dt)
       let left=dt
       while(left>0){
         const h=Math.min(1/60,left)
@@ -151,14 +225,17 @@ class Game {
       this.journey.update(dt)
     }
     this.sound.update({speed:p.speed,throttle:p.throttle,skid:p.skid,walking:p.walking,rain:this.weather===3?1:0,
-      type:p.type,paused:this.paused||this.photo,nearBus:this.traffic.nearBus},dt)
+      type:p.type,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
+      siren:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),0)},dt)
     if(!this.paused)this.draw(dt)
+    else if(this.preview)this.previewScene()
     requestAnimationFrame(this.frame)
   }
 }
 
 async function init(){
-  const [world]=await Promise.all([loadWorld(),document.fonts.load('800 16px Pretendard').catch(()=>{})])
+  const symbol=/** @type {HTMLImageElement} */(el('countySymbol'))
+  const [world]=await Promise.all([loadWorld(),document.fonts.load('800 16px Pretendard').catch(()=>{}),symbol.decode().catch(()=>{})])
   new Game(world)
 }
 init().catch(bootError)

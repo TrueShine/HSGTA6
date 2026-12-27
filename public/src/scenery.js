@@ -1,5 +1,6 @@
 import {Mesh,tint} from './mesh.js'
 import {building} from './architecture.js'
+import {buildGwangdeok} from './gwangdeok.js'
 import {distance,len,rng,pick,inRing,pose} from './math.js'
 
 const greens=['#61913e','#739941','#487b39','#6d9939','#7d9f46','#577e34','#468063','#65944b']
@@ -108,7 +109,7 @@ function overhead(m,sign,w,s,x,z,side){
 
 function street(m,sign,w,s,bounds,rnd) {
   const inside=(x,z)=>x>=bounds.x0&&x<bounds.x1&&z>=bounds.z0&&z<bounds.z1
-  if(s.kind<2||s.tunnel||s.circle)return
+  if(s.kind<2||s.tunnel||s.circle||w.viaducts.has(s.index))return
   if(s.bridge){
     if(!inside(s.ax,s.az))return
     for(const side of [-1,1]){
@@ -134,6 +135,9 @@ function street(m,sign,w,s,bounds,rnd) {
       const u=s.ax+d*s.dx,v=s.az+d*s.dz
       const rx=-s.dz*side,rz=s.dx*side,x=u+rx*off,z=v+rz*off
       if(!inside(x,z)||!w.inside(x,z))continue
+      if(w.viaducts.surface(u,v,-1,s.angle,s.index)>.15)continue
+      if(x>1117&&x<1144&&z>231&&z<367)continue
+      if(x>-135&&x<61&&z>763&&z<787)continue
       if(w.props.at(x,z).some(o=>o.type==='junction'?distance(o,{x,z})<(o.rad||3)+4:(o.type==='stop'||o.type==='signal'||o.type==='cross')&&distance(o,{x,z})<6.2))continue
       const nearby=w.nearest(x,z,13,r=>r.index!==s.index&&r.kind>=1)
       if(nearby&&nearby.d<nearby.s.width/2+.55)continue
@@ -167,6 +171,8 @@ function vegetation(m,w,box,rnd,detail) {
   const points=detail?79:25
   for(let i=0;i<points;i++){
     const x=box.x0+rnd()*CHUNK,z=box.z0+rnd()*CHUNK,y=w.height(x,z)
+    if((x>1116&&x<1143&&z>233&&z<353)||(x>-180&&x<-144&&z>610&&z<654)||
+      (x>-60&&x<-26&&z>750&&z<783))continue
     const area=w.plots.at(x,z).find(p=>inRing(p.ring,x,z))
     const forest=area?.type==='forest'||area?.type==='brush'||(!area&&y>113)
     const park=area?.type==='park'||area?.type==='grass'
@@ -179,6 +185,46 @@ function vegetation(m,w,box,rnd,detail) {
     if(!forest&&rnd()<.27)crown(m,x,y+.66,z,1.14,.76,1.2,pick(greens,rnd),rnd,5)
     else tree(m,x,y,z,forest?7.5+rnd()*6:4+rnd()*4,rnd,detail)
   }
+}
+
+function ssangchungRoad(m,w,rnd){
+  // Corrugated safety rail along the field, with a gap at the farm access.
+  for(const [from,to] of [[-129,-6],[5,56]]){
+    const count=Math.ceil((to-from)/3)
+    let prev
+    for(let i=0;i<=count;i++){
+      const x=from+(to-from)*i/count,z=779.57+(x+43.4)*.009,y=w.height(x,z)
+      m.box(x,y+.34,z+.12,.13,.89,.14,'#858f90',6)
+      if(i%4===0)m.box(x,y+.75,z-.01,.15,.091,.064,'#e9962c',3)
+      const a=[x,y+.60,z]
+      if(prev){
+        for(const h of [-.105,0,.105]){
+          const off=h===0?.058:0
+          m.beam([prev[0],prev[1]+h,prev[2]+off],[x,y+.60+h,z+off],.063,h===0?'#888e90':'#c4c8c5',6)
+        }
+      }
+      prev=a
+    }
+  }
+  for(const x of [-118,-90,-59,-30,-4,29,53]){
+    const z=770.5+(x+43)*.009
+    lamp(m,x,w.height(x,z),z,0,1,7.65)
+  }
+  for(const x of [-115,-106,-87,-67,-26,-14,6,13,27,40]){
+    const z=766.7+(x+43)*.009
+    if(w.hitBuilding(x,z,1.45))continue
+    tree(m,x,w.height(x,z),z,4.8+rnd()*1.95,rnd,true)
+    for(let k=-2;k<=2;k++){
+      const a=x+k*.94
+      crown(m,a,w.height(a,z)+.52,z,.95,.54,.71,pick(greens,rnd),rnd,6)
+    }
+  }
+  const x=-71,z=770.42,y=w.height(x,z)
+  m.box(x,y+1.51,z,.065,3.08,.065,'#91979b',6)
+  for(const [r,c,off] of [[.52,0xbb3b2e,0],[.39,0xffbe34,.014]]){
+    m.tri([x-off,y+2.98+r,z],[x-off,y+2.98-r*.6,z+r],[x-off,y+2.98-r*.6,z-r],c)
+  }
+  m.tri([x-.023,y+2.89,z-.27],[x-.023,y+3.055,z],[x-.023,y+2.89,z+.27],'#262624')
 }
 
 const CHUNK=112
@@ -204,8 +250,11 @@ export class Scenery {
     const inside=p=>p.x>=x0&&p.x<x1&&p.z>=z0&&p.z<z1
     const sign=this.atlas.writer(m)
     const rnd=rng(i*1337+j*8923+4872)
+    w.viaducts.build(m,box,detail)
     for(const b of w.homes.near(x,z,CHUNK*.5))if(inside(b))building(m,this.atlas,w,b,detail)
     if(detail){
+      if(inside({x:1130,z:298}))buildGwangdeok(m,w,sign)
+      if(inside({x:-43,z:775}))ssangchungRoad(m,w,rnd)
       for(const p of w.props.near(x,z,CHUNK*.5)){
         if(!inside(p))continue
         if(p.type==='stop')stop(m,sign,w,p)

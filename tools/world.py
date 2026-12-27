@@ -120,9 +120,12 @@ def streets(osm,area):
                 if tags.get('oneway')=='-1':
                     seg=seg.reverse()
                 roads.append([*schema,flat(seg.coords)])
-        elif tags.get('railway') == 'rail':
+        elif tags.get('railway') == 'rail' or (tags.get('railway')=='disused' and tags.get('name')=='화순선'):
             for seg in parts(area.intersection(path),'LineString'):
-                rail.append([int('tunnel' in tags),flat(seg.coords)])
+                row=[int('tunnel' in tags),flat(seg.coords)]
+                if tags.get('railway')=='disused':
+                    row.append('disused')
+                rail.append(row)
         elif tags.get('waterway') in ('stream','river','canal') and 'tunnel' not in tags:
             name=tags.get('name','')
             width = 29 if name=='화순천' else (14 if name=='만연천' else 5)
@@ -377,11 +380,28 @@ def buses(area, roads):
     return stops,lines
 
 
+def add_nanum(buildings, roads, land):
+    # 2016, 충의로 8-12. The source inventory has no outline for this church.
+    # Approximate the 3-storey, 932 m² hall and include the outside stair in collisions.
+    ring=[-171.3,627.2, -155.8,627.2, -155.8,640.3, -150.5,640.3,
+          -150.5,645.7, -151.8,647.3, -171.3,647.3]
+    polygon=Polygon(list(zip(ring[::2],ring[1::2])))
+    clearance=min(polygon.distance(LineString(list(zip(line[::2],line[1::2]))))-width/2
+                  for _,kind,width,_,_,line in roads if kind)
+    if clearance<.55 or any(polygon.intersects(Polygon(list(zip(row[-1][::2],row[-1][1::2])))) for row in buildings):
+        raise ValueError('Recheck the Nanum Church footprint against the updated map')
+    buildings.append(['civic',3,14.2,'나눔의교회',16,round(min(4,clearance),2),ring])
+    land.append(['urban',[-181,611,-144,611,-144,644,-152,651,-180,660]])
+
+
 def main():
     props,area=date_and_area()
     osm=read('osm.json')
     roads,land,rivers,rail,points=streets(osm,area)
     buildings=structures(area,roads)
+    add_nanum(buildings,roads,land)
+    import storefronts
+    shops=storefronts.apply(buildings,roads,area,land,rail,rivers,xy,flat)
     stops,lines=buses(area,roads)
     stats={
         'areaKm2':round(area.area/1e6,2),
@@ -390,11 +410,14 @@ def main():
         'withHeightData':sum(b[4]&1 for b in buildings),
         'modeledTowers':sum(bool(b[4]&2) for b in buildings),
         'stops':len(stops),
+        'shopBuildings':len(shops),
+        'shopRecords':sum(len(items) for _,items in shops.values()),
+        'estimatedShops':sum(bool(b[4]&8) for b in buildings),
     }
     data={'name':props['adm_nm'],'code':props['adm_cd2'],'origin':ORIGIN,'scale':SCALE,
           'osmDate':osm['timestamp'],'stats':stats,'boundary':flat(area.exterior.coords,True),
           'roads':roads,'land':land,'rivers':rivers,'rail':rail,'points':points,
-          'buildings':buildings,'stops':stops,'lines':lines}
+          'buildings':buildings,'storefronts':shops,'stops':stops,'lines':lines}
     print(stats)
     print(collections.Counter(z[0] for z in buildings))
     print('Roads',len(roads),'land',len(land),'rivers',len(rivers),'rail',len(rail),'points',len(points))

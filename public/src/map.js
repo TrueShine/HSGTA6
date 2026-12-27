@@ -9,6 +9,10 @@ const landColors={
 };
 const roadColors=['#6d7c72','#74817e','#98a29b','#c5c4ac','#dbd7bd','#e4ddbd'];
 const symbols={
+  hanyang:'M-4 5V-3H0V5M0 5V-5H4V5M-5 5H5M-3 0H-1M1-2H3M1 1H3',
+  nanum:'M0-5V5M-3.5-1.8H3.5',
+  flyover:'M-5 3V0Q0-5 5 0V3M-3 3V-1M3 3V-1M-5-3H5',
+  underpass:'M-5-2H5M-3 2V-2M3 2V-2M0-1V4M-1 2L0 4L1 2',
   gwang:'M-5 5L-2-5M2 5L5-5M0 3L.6 1M1-1L1.6-3',
   post:'M-5-3.5H5V3.5H-5ZM-5-3.5L0 .5L5-3.5',
   office:'M-5-2L0-5L5-2ZM-4 4H4M-3-1V3M0-1V3M3-1V3',
@@ -66,7 +70,8 @@ function poi(g,p,x,y,selected,small){
 }
 
 export class Maps {
-  constructor(world,journey,miniCanvas,fullCanvas,onPick){
+  constructor(world,journey,miniCanvas,fullCanvas,onPick,invalid=()=>{}){
+    this.invalid=invalid;this.starting=false
     this.w=world;this.j=journey;this.small=miniCanvas;this.full=fullCanvas;this.onPick=onPick;
     this.miniCtx=miniCanvas.getContext('2d');this.fullCtx=fullCanvas.getContext('2d');
     const data=world.data;
@@ -181,6 +186,17 @@ export class Maps {
       const [x,y]=project(p.x,p.z,v);
       if(x>8&&y>8&&x<w-8&&y<h-8&&Math.hypot(x-v.cx,y-v.cy)>13)poi(g,p,x,y,p.id===this.j.target?.id,true);
     }
+    const dot=(point,color,r)=>{
+      const [x,y]=project(point.x,point.z,v)
+      g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fillStyle=color;g.fill()
+      g.strokeStyle='#13232b';g.lineWidth=1.3;g.stroke()
+    }
+    for(const car of player.pursuit?.cars||[])dot(car,'#ff6158',4.4)
+    if(player.walking){
+      if(player.car)dot(player.car,'#d6fb55',4)
+      for(const car of player.traffic?.parked||[])dot(car,'#b3d5ea',2.9)
+      for(const car of player.traffic?.near||[])if(!car.patrol&&car.speed<=1.35&&!car.impact)dot(car,'#b3d5ea',2.8)
+    }
     playerArrow(g,v.cx,v.cy,player.heading-yaw,1);
     const cx=w-15,cy=15;g.save();g.translate(cx,cy);
     g.beginPath();g.arc(0,0,10,0,Math.PI*2);g.fillStyle='rgba(21,31,35,.88)';g.fill();
@@ -191,9 +207,18 @@ export class Maps {
     const w=this.full.clientWidth,h=this.full.clientHeight,b=this.border;
     return Math.max(.004,Math.min((w-28)/(b.x1-b.x0),(h-30)/(b.z1-b.z0)));
   }
-  open(player){
+  overview(){
+    this.focus={x:this.w.bounds.x,z:this.w.bounds.z};this.scale=this.fit();this.draw()
+  }
+  open(player,starting=false){
     this.player=player;
-    if(!this.scale){this.focus={x:this.w.bounds.x,z:this.w.bounds.z};this.scale=this.fit();}
+    this.starting=starting
+    if(starting){
+      const w=this.full.clientWidth,h=this.full.clientHeight
+      this.focus={x:w<610?360:150,z:310}
+      this.scale=clamp(Math.min((w-65)/(w<610?2320:3450),(h-65)/2170),.108,.34)
+    }else if(!this.scale)this.overview()
+    else this.center(player)
     this.draw();
     // A modal that has just become visible may not have its final CSS size yet.
     this.queue();
@@ -223,19 +248,25 @@ export class Maps {
     this.hit=[];const boxes=[];
     const free=(x,y,r,b)=>!boxes.some(q=>x<q[2]&&r>q[0]&&y<q[3]&&b>q[1]);
     const active=this.selected?.id||this.j.target?.id;
+    const large=this.starting
     const places=this.j.places.slice().sort((a,b)=>Number(b.id===active)-Number(a.id===active));
     for(const p of places){
       const [x,y]=project(p.x,p.z,v);if(x<4||y<4||x>w-4||y>h-4)continue;
       if(p.id!==active&&!free(x-9,y-9,x+9,y+9))continue;
-      poi(g,p,x,y,p.id===active,false);boxes.push([x-9,y-9,x+9,y+9]);this.hit.push({x,y,p});
+      if(large){
+        g.save();g.translate(x,y);g.scale(1.32,1.32);poi(g,p,0,0,p.id===active,false);g.restore()
+      }else poi(g,p,x,y,p.id===active,false)
+      const r=large?13:9
+      boxes.push([x-r,y-r,x+r,y+r]);this.hit.push({x,y,p,label:null});
     }
-    for(const {x,y,p} of this.hit){
+    for(const hit of this.hit){
+      const {x,y,p}=hit
       if(this.scale<.055 && !['market','station','temple','lake','east',active].includes(p.id))continue;
-      const text=p.name;g.font='650 11px '+font;const tw=g.measureText(text).width;
+      const text=p.name,size=large?13:11;g.font='650 '+size+'px '+font;const tw=g.measureText(text).width;
       for(const dir of [1,-1]){
-        const start=dir===1?x+13:x-13-tw,end=start+tw;
+        const gap=large?18:13,start=dir===1?x+gap:x-gap-tw,end=start+tw;
         if(start<4||end>w-4||!free(start-1,y-7,end+1,y+7))continue;
-        label(g,text,start,y,11,p.id===active?lime:paper);boxes.push([start-2,y-8,end+2,y+8]);break;
+        label(g,text,start,y,size,p.id===active?lime:paper);hit.label=[start-2,y-9,end+2,y+9];boxes.push(hit.label);break;
       }
     }
     for(const p of this.w.villages){
@@ -247,7 +278,17 @@ export class Maps {
       const [x,y]=project(this.selected.x,this.selected.z,v);
       g.beginPath();g.arc(x,y,6,0,2*Math.PI);g.fillStyle=lime;g.fill();g.strokeStyle='#172228';g.lineWidth=2.5;g.stroke();
     }
-    if(this.player){const [x,y]=project(this.player.x,this.player.z,v);playerArrow(g,x,y,this.player.heading||0,1.2);}
+    if(this.starting&&this.selected){
+      const [x,y]=project(this.selected.x,this.selected.z,v)
+      g.save();g.translate(x,y)
+      g.fillStyle='#d6fb5521';g.strokeStyle='#d6fb55a1';g.lineWidth=1.5
+      g.beginPath();g.arc(0,0,23,0,2*Math.PI);g.fill();g.stroke()
+      g.fillStyle=lime;g.strokeStyle='#1c2d26';g.lineWidth=2
+      g.beginPath();g.arc(0,0,13.5,0,2*Math.PI);g.fill();g.stroke()
+      g.rotate(this.selected.heading||0);g.fillStyle='#172623'
+      g.beginPath();g.moveTo(0,-9);g.lineTo(7,7);g.lineTo(0,4);g.lineTo(-7,7);g.closePath();g.fill()
+      g.restore()
+    }else if(this.player){const [x,y]=project(this.player.x,this.player.z,v);playerArrow(g,x,y,this.player.heading||0,1.2);}
     const meters=[25,50,100,250,500,1000,2000].find(n=>n*v.s>=40)||2000;
     const length=meters*v.s;g.strokeStyle=paper;g.lineWidth=1.5;g.beginPath();g.moveTo(w-17-length,h-18);
     g.lineTo(w-17-length,h-14);g.lineTo(w-17,h-14);g.lineTo(w-17,h-18);g.stroke();
@@ -285,12 +326,14 @@ export class Maps {
       this.pointers.delete(e.pointerId);
       if(element.hasPointerCapture?.(e.pointerId))element.releasePointerCapture(e.pointerId);
       if(!pick)return;
-      const mark=this.hit.find(v=>Math.hypot(v.x-pos.x,v.y-pos.y)<14);
+      const mark=this.hit.find(v=>Math.hypot(v.x-pos.x,v.y-pos.y)<(this.starting?17:14)||
+        (v.label&&pos.x>v.label[0]&&pos.y>v.label[1]&&pos.x<v.label[2]&&pos.y<v.label[3]));
       if(mark){this.onPick?.(mark.p);this.queue();return;}
       const x=this.focus.x+(pos.x-element.clientWidth/2)/this.scale,z=this.focus.z+(pos.y-element.clientHeight/2)/this.scale;
-      if(!this.w.inside(x,z))return;
-      const point=this.w.navPoint(x,z);if(!point||!this.w.inside(point.x,point.z))return;
-      this.onPick?.({x:point.x,z:point.z,name:point.s.name||this.w.village(point.x,point.z)||'선택한 위치',heading:point.s.angle});this.queue();
+      if(!this.w.inside(x,z)){this.invalid();return}
+      const point=this.w.navPoint(x,z);if(!point||!this.w.inside(point.x,point.z)){this.invalid();return}
+      this.onPick?.({x:point.x,z:point.z,name:point.s.name||this.w.village(point.x,point.z)||'선택한 위치',
+        heading:point.s.angle,roadIndex:point.s.index,offset:point.d});this.queue();
     };
     element.addEventListener('pointerup',e=>finish(e,false));
     element.addEventListener('pointercancel',e=>finish(e,true));

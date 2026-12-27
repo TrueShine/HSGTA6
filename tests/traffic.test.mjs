@@ -50,6 +50,8 @@ test('vehicles and sidewalk pedestrians avoid overlapping during six minutes of 
   }
   assert.ok(vehiclesSeen>1200 && peopleSeen>3500 && stops>40)
   assert.deepEqual({cars,people},{cars:0,people:0})
+  const gridlocked=sim.buses.filter(v=>distance(v,player)<205&&v.stuck>65)
+  assert.equal(gridlocked.length,0,'turn reservations left a permanent queue')
 })
 
 test('a bus reaching the edge of its mapped run cannot teleport while visible',()=>{
@@ -125,4 +127,22 @@ test('traffic retains impacted actors and leaves their transforms and route prog
   for(let i=0;i<10;i++)sim.update(player,.1,i/10)
   assert.deepEqual([car,bus,ped].map(snapshot),before)
   assert.ok(sim.cars.includes(car)&&sim.near.includes(car)&&sim.buses.includes(bus)&&sim.near.includes(bus)&&sim.people.includes(ped))
+})
+
+test('a vehicle on Hwabo-ro can cross a stationary vehicle directly below on Oseong-ro',async()=>{
+  const {Viaducts}=await import('../public/src/viaducts.js')
+  const w=Object.create(world)
+  w.viaducts=new Viaducts(w)
+  const sim=new Traffic(w),x=-693,z=759
+  const bridge=w.nearest(x,z,22,s=>s.index===427).s
+  const under=w.nearest(x,z,22,s=>s.index===560).s
+  const path=new Path([-12,12].map(d=>({x:x+d*bridge.dx,z:z+d*bridge.dz})),false,false)
+  const v={...path.sample(8),path,at:8,type:'sedan',speed:4,cruise:5,wheel:0,hold:0,stuck:0}
+  v.lift=w.viaducts.surface(v.x,v.z,-1,v.heading)
+  const low={x,z,type:'sedan',heading:under.angle,speed:0,lift:w.viaducts.surface(x,z,-1,under.angle)}
+  assert.ok(v.lift>7 && low.lift===0)
+  sim.buses=[];sim.cars=[v];sim.near=[low];sim.userParked=[]
+  for(let i=0;i<18;i++)sim.move(v,.1,i/10,low,true)
+  assert.ok(v.at>14 && v.lift>7)
+  assert.ok(Math.abs(v.y-w.height(v.x,v.z)-v.lift)<1e-7)
 })

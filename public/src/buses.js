@@ -215,8 +215,8 @@ function frontAndRear(mesh,route,destination,colors,sign) {
   // Keep the route number and destination in predictable positions for all routes.
   faceSign(sign,-1,-.946,.293,2.511,2.713,destination,'#1d2829','#ffc766');
   faceSign(sign,1,-.639,.64,2.142,2.456,route+'  '+destination,'#20282a','#ffbb45',.035);
-  faceSign(sign,1,-.28,.28,.682,.804,'화순 · 버스','#ddd3a6','#394345',.036);
-  faceSign(sign,-1,-.27,.27,.610,.729,'화순 · 버스','#e1d7ab','#394345',.034);
+  mesh.box(0,.743,5.393,.547,.126,.006,'#25292b')
+  mesh.box(0,.6695,-5.391,.547,.126,.006,'#25292b')
   for(const s of [-1,1]){
     // Screen wipers have a separate arm and blade, leaving a clear field of view.
     const wipe=(x,y)=>endPoint(-1,s*x,y,.041);

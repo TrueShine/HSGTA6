@@ -3,6 +3,10 @@ import {distance,closestSegment,mix,wrap} from './math.js'
 
 const PLACES=[
   ['gwang','광덕로',126.99239,35.05685,3],
+  ['hanyang','화순 한양립스',126.979663,35.052943,1],
+  ['nanum','나눔의교회',126.978423,35.054557,1],
+  ['flyover','화보로 고가도로',126.9727101,35.0540689,5],
+  ['underpass','오성로 고가 아래',126.97145,35.05322,4],
   ['post','화순우체국',126.99075,35.06072,3],
   ['office','화순군청',126.986465,35.06456,2],
   ['market','화순 고인돌시장',126.98357,35.05951,2],
@@ -28,7 +32,7 @@ function safeStorage(){
 function destinations(w){
   return PLACES.map(([id,name,lon,lat,k])=>{
     const real=w.coords(lon,lat),p=w.navPoint(real.x,real.z,1200,k)
-    return {id,name,real,x:p.x,z:p.z,heading:p.s.angle,road:p.s.name}
+    return {id,name,real,x:p.x,z:p.z,heading:p.s.angle,road:p.s.name,roadIndex:p.s.index}
   })
 }
 function roadPoint(w,x,z,name,road){
@@ -76,9 +80,11 @@ export class Journey {
     this.refresh()
     this.emit('nav',p.name+' 경로 안내')
   }
-  travel(p){
+  travel(p,spot=null){
     this.clear()
-    const moved=this.player.relocate(p,p.heading,true)
+    const moved=spot||this.player.roadSpot(p,p.heading,true)
+    if(moved)this.player.teleport(moved)
+    this.lookAt=p.id==='nanum'?{x:-159,z:633}:p.id==='hanyang'?{x:-47,z:757}:null
     if(moved&&distance(p,this.player)<25)this.emit('travel',p.name+' 도착')
     else {
       this.emit('travel')
@@ -89,21 +95,22 @@ export class Journey {
     const mission=this.missions.find(m=>m.id===id)
     if(!mission)return
     this.clear()
-    const driver=this.player
+    const driver=this.player,previous=driver.type
     if(mission.vehicle){
       driver.type=mission.vehicle
       driver.color=mission.vehicle==='truck'?'#3279ac':'#efc43c'
       driver.route='220';driver.destination='삼천리'
     }else if(driver.type==='bus'||driver.type==='truck'){
-      driver.type='sport';driver.color='#ff5221'
+      driver.type='sport';driver.color='#12161d'
     }
+    if(driver.type!==previous)driver.registration=undefined
     const start={...mission.start}
     if(!mission.vehicle&&mission.id!=='sprint'){
       const dest=mission.targets[0]
       const path=this.w.route(start,dest),next=path.find(p=>distance(p,start)>4)
       if(next)start.heading=Math.atan2(next.x-start.x,start.z-next.z)
     }
-    driver.teleport(start)
+    driver.damage=[];driver.teleport(start)
     if(driver.hitAt(driver.x,driver.z,driver.heading))driver.relocate(start)
     this.active=mission;this.target=mission.targets[0]
     this.refresh()

@@ -1,8 +1,52 @@
+// Contacts and compression vectors are stored in metres in the vehicle's own X/Z frame.
+// The colour and depth programs deform identical vertices, including after the car rotates.
+const dentUniforms = `
+uniform highp int uDentCount;
+uniform highp vec4 uDents[4];
+`
+const bodyDeformation = `
+${dentUniforms}
+vec3 deformBody(vec3 rest,out float wear){
+  wear=0.;
+  if(uDentCount==0)return rest;
+  vec3 shift=vec3(0.);
+  for(int i=0;i<4;i++){
+    if(i>=uDentCount)break;
+    vec4 hit=uDents[i];
+    float force=min(length(hit.zw),.66);
+    if(force<.001)continue;
+    vec2 push=normalize(hit.zw),crosswise=vec2(-push.y,push.x);
+    vec2 delta=rest.xz-hit.xy;
+    float along=dot(delta,push),across=dot(delta,crosswise);
+    float root=sqrt(force);
+    vec2 radial=vec2(along/(.45+.81*root),across/(.54+1.30*root));
+    float area=1.-smoothstep(.025,1.38,dot(radial,radial));
+    if(area<=0.)continue;
+    float vertical=1.-smoothstep(.72,2.05,abs(rest.y-.72));
+    float shell=area*vertical;
+    float ridge=sin(across*(8.4-2.1*root)+along*3.6);
+    // Material displaced into the car buckles in small raised folds at the hood and belt.
+    float fold=smoothstep(.30,1.02,rest.y)*(1.-smoothstep(1.55,2.60,rest.y));
+    shift.xz+=push*force*shell*(.92+.08*ridge);
+    shift.y+=force*shell*(fold*(.15+.19*ridge)-.055*(1.-fold));
+    wear=max(wear,force*shell);
+  }
+  float amount=length(shift.xz);
+  shift.xz*=min(1.,.83/max(.001,amount));
+  return rest+vec3(shift.x,clamp(shift.y,-.21,.31),shift.z);
+}
+`
+
 export const shadowVS = `#version 300 es
 layout(location=0) in vec3 aPos;
 uniform mat4 uMatrix;
 uniform mat4 uModel;
-void main(){gl_Position=uMatrix*uModel*vec4(aPos,1.);}
+${bodyDeformation}
+void main(){
+  float wear;
+  vec3 local=deformBody(aPos,wear);
+  gl_Position=uMatrix*uModel*vec4(local,1.);
+}
 `
 export const shadowFS = `#version 300 es
 precision highp float;
@@ -73,8 +117,13 @@ out vec3 vPos,vNormal,vColor;
 out vec2 vUv;
 out vec3 vShadow;
 flat out int vMat;
+out highp vec4 vDamage;
+${bodyDeformation}
 void main(){
-  vec4 pos=uModel*vec4(aPos,1.);
+  float wear;
+  vec3 local=deformBody(aPos,wear);
+  vec4 pos=uModel*vec4(local,1.);
+  vDamage=vec4(aPos,wear);
   vPos=pos.xyz;
   vNormal=mat3(uModel)*aNormal;
   vColor=aColor.bgr;
@@ -91,11 +140,13 @@ precision highp sampler2DShadow;
 in vec3 vPos,vNormal,vColor,vShadow;
 in vec2 vUv;
 flat in int vMat;
-uniform sampler2D uAtlas,uGround,uGrain;
+in highp vec4 vDamage;
+${dentUniforms}
+uniform sampler2D uAtlas,uGround,uGrain,uRoadDetail;
 uniform sampler2DShadow uDepth;
 uniform vec3 uEye,uHorizon,uSky,uSun,uCar;
 uniform vec2 uDir;
-uniform vec4 uTile;
+uniform vec4 uTile,uInkTile;
 uniform float uNight,uTime,uAmber,uBrake,uLights,uShadows,uRain;
 out vec4 outColor;
 ${noise}
@@ -119,6 +170,30 @@ vec3 chrome(vec3 r) {
   return env;
 }
 
+// Streaks stay fixed to the original piece of sheet metal as it is compressed.
+float abradedPaint(vec3 rest,float wear){
+  float strongest=0.;
+  vec2 axis=vec2(1.,0.),origin=vec2(0.);
+  for(int i=0;i<4;i++){
+    if(i>=uDentCount)break;
+    vec4 hit=uDents[i];float mag=length(hit.zw);
+    vec2 diff=rest.xz-hit.xy;
+    float influence=mag/(.13+dot(diff,diff));
+    if(influence>strongest){strongest=influence;axis=hit.zw/max(.001,mag);origin=hit.xy;}
+  }
+  vec2 delta=rest.xz-origin;
+  vec2 s=vec2(dot(delta,vec2(-axis.y,axis.x)),rest.y-.73+.18*dot(delta,axis));
+  float seed=hash(origin*5.13);
+  float line=(s.y+.105*s.x+.011*sin(s.x*16.+seed*31.))*36.;
+  float row=floor(line);
+  float center=.2+.60*hash(vec2(row,seed*17.));
+  float band=abs(fract(line)-center);
+  float aa=clamp(fwidth(line)*.34,.033,.28);
+  float scratch=(1.-smoothstep(.022,.065+aa,band))*clamp(.50/max(.1,fwidth(line)),0.,1.);
+  float broken=smoothstep(.28,.69,noise(vec2(s.x*10.+seed*37.,row*3.13)));
+  float dentZone=smoothstep(.51,.79,noise(s*vec2(5.,14.)+seed*19.));
+  return clamp((scratch*broken*.96+dentZone*.32)*smoothstep(.035,.44,wear),0.,1.);
+}
 void main(){
   int m=vMat;
   vec3 view=uEye-vPos;
@@ -126,6 +201,15 @@ void main(){
   view/=max(.0001,dist);
   vec3 n=normalize(vNormal);
   if(!gl_FrontFacing)n=-n;
+  if(uDentCount>0){
+    vec3 geometric=cross(dFdx(vPos),dFdy(vPos));
+    float norm2=dot(geometric,geometric);
+    if(norm2>1.e-12){
+      geometric*=inversesqrt(norm2);
+      if(dot(geometric,n)<0.)geometric=-geometric;
+      n=normalize(mix(n,geometric,smoothstep(.005,.20,vDamage.w)));
+    }
+  }
   vec3 refl=reflect(-view,n);
   float ndl=clamp(dot(n,uSun),0.,1.);
   float shadow=sunlight(ndl);
@@ -135,8 +219,16 @@ void main(){
   if(m==20){
     vec2 uv=(vPos.xz-uTile.xy)*uTile.z+vec2(uTile.w);
     vec4 g=texture(uGround,uv);
-    c=g.rgb;
     if(g.a<.12)discard;
+    vec2 fine=(vPos.xz-uInkTile.xy)*uInkTile.z;
+    vec2 border=abs(fine-.5);
+    float amount=1.-smoothstep(.395,.485,max(border.x,border.y));
+    vec2 ddx=dFdx(fine),ddy=dFdy(fine);
+    if(amount>0.){
+      vec4 ink=textureGrad(uRoadDetail,fine,ddx,ddy);
+      g.rgb=mix(g.rgb,ink.rgb,amount*ink.a);
+    }
+    c=g.rgb;
     float grain=texture(uGrain,vPos.xz*.125).r-.5;
     if(g.b>g.r+.18 && g.g>g.r+.1){
       float wave=texture(uGrain,vPos.xz*vec2(.03,.14)+uTime*.035).g;
@@ -167,9 +259,9 @@ void main(){
   } else if(m==3 || m==4 || m==5){
     float strength=m==3?.85:(m==4?.21+uBrake*.92:.12+uNight*.96);
     emit=c*strength;
-  } else if(m==7 || m==8){
+  } else if(m==7 || m==8 || m==9){
     c=texture(uAtlas,vUv/16.).rgb;
-    emit=c*(m==8?.8:.08+.62*uNight);
+    if(m!=9)emit=c*(m==8?.8:.08+.62*uNight);
   } else if(m>=10 && m<=14) {
     vec2 f=fract(vUv);
     vec2 id=floor(vUv);
@@ -198,6 +290,9 @@ void main(){
     if(m==11 && f.y<.035)c*=.85;
     if(m==13 && f.y>.87)c*=.70;
     c*=.975+.05*texture(uGrain,vec2(vUv.x,vPos.y)*.22).g;
+  } else if(m==36 || m==37){
+    float phase=fract(uTime*1.65+(m==36?.5:0.));
+    emit=c*(phase<.48?1.7:.1);
   } else if(m>=30 && m<=35) {
     float f=mod(uTime+(m>=33?8.:0.),16.);
     if(m>=33)m-=3;
@@ -206,6 +301,18 @@ void main(){
     if((m==30&&f>=8.)||(m==31&&yellow)||(m==32&&green)){
       emit=m==30?vec3(1.,.074,.025):m==31?vec3(1.,.63,.015):vec3(.035,1.,.55);
     }
+  } else if(m==18){
+    // Facade UVs are metres. Filter the mortar and fade the courses at a distance.
+    vec2 cell=vUv/vec2(.216,.083);
+    vec2 pixel=fwidth(cell);
+    float detail=1.-smoothstep(.30,.91,max(pixel.x,pixel.y));
+    cell.x+=.5*mod(floor(cell.y),2.);
+    vec2 edge=abs(fract(cell)-.5);
+    vec2 aa=clamp(pixel*.5,vec2(.003),vec2(.28));
+    vec2 border=vec2(.481,.456);
+    vec2 joint=smoothstep(border-aa,border+aa,edge);
+    c*=1.+(.2*hash(floor(cell))-.1)*detail;
+    c=mix(c,vec3(.78,.72,.64),max(joint.x,joint.y)*detail*.61);
   } else if(m==15){
     c*=.82+.25*texture(uGrain,vPos.xz*.072).g;
     ndl=.28+.72*ndl;ambient=1.02;
@@ -216,6 +323,14 @@ void main(){
     return;
   } else if(m==17) {
     emit=c*(.63+.17*sin(uTime*3.));
+  }
+  if(uDentCount>0 && (m==0 || m==1 || m==6)){
+    float wear=vDamage.w;
+    float bare=abradedPaint(vDamage.xyz,wear);
+    c=mix(c,c*vec3(.69,.70,.74),smoothstep(.045,.52,wear)*.45);
+    c=mix(c,vec3(.55,.57,.57),bare*.90);
+    gloss=mix(gloss,.12,bare);
+    spec=mix(spec,.38,bare);
   }
   vec3 amb=mix(vec3(.60,.67,.77),vec3(.63,.57,.64),uAmber);
   amb=mix(amb,vec3(.19,.245,.37),uNight);

@@ -1,3 +1,5 @@
+import {towerProfile} from './apartments.js'
+import {Viaducts} from './viaducts.js'
 import {clamp, mix, len, distance, closestSegment, polyBounds, inRing, ringsDistance} from './math.js'
 
 const key=(x,z)=>x*32768+z
@@ -100,6 +102,7 @@ export class World {
     this.roads=new Grid(64)
     this.plots=new Grid(160)
     this.homes=new Grid(48)
+    this.barriers=new Grid(48)
     this.props=new Grid(80)
     this.water=new Grid(96)
     this.tracks=new Grid(128)
@@ -116,6 +119,7 @@ export class World {
     this.streetEdges=[]
     this.initRoads(data)
     this.initLand(data)
+    this.viaducts=new Viaducts(this)
     this.initDetails(data)
   }
   initRoads(data){
@@ -163,11 +167,26 @@ export class World {
       this.areas.push(o);this.plots.insert(o)
     }
     for(const [name,width,path] of data.rivers)addLine(this.water,path,{name,width},width/2+3)
-    for(const [tunnel,path] of data.rail)if(!tunnel)addLine(this.tracks,path,{width:3},6)
+    for(const [tunnel,path,status] of data.rail)if(!tunnel)addLine(this.tracks,path,{width:3,disused:status==='disused'},6)
     for(const [i,[type,floors,height,name,flags,clearance,ring]] of data.buildings.entries()){
       const bounds=polyBounds(ring)
       const b={...bounds,type,floors,height,name,flags,clearance,ring,i,y:this.height(bounds.x,bounds.z)}
+      if(type==='apt')Object.assign(b,towerProfile(b))
+      const store=data.storefronts?.[i]
+      if(store)Object.assign(b,{address:store[0],shops:store[1]})
       this.homes.insert(b,5);this.buildings.push(b)
+    }
+    const solid=(ring,height)=>{
+      const bounds=polyBounds(ring)
+      this.barriers.insert({...bounds,ring,height,y:this.height(bounds.x,bounds.z)},4)
+    }
+    for(const [x,z,w,d,h] of [[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
+      [-36.15,764.2,.95,1.94,5.55],[-51.92,766.92,4.32,3.43,3.08],[-45.76,764.31,.71,3.72,1.32]]){
+      solid([x-w/2,z-d/2,x+w/2,z-d/2,x+w/2,z+d/2,x-w/2,z+d/2],h)
+    }
+    const south=x=>779.57+(x+43.4)*.009
+    for(const [a,b] of [[-129,-6],[5,56]]){
+      solid([a,south(a),b,south(b),b,south(b)+.16,a,south(a)+.16],.86)
     }
   }
   initDetails(data) {
@@ -232,6 +251,8 @@ export class World {
     return null
   }
   village(x,z) {
+    // The church and its drive are parcel 121-3, Daeri, beside the Samcheon-ri boundary.
+    if(x>-181&&x<-137&&z>576&&z<653)return '대리'
     let name='',d=Infinity
     for(const p of this.villages){
       const m=len(p.x-x,p.z-z)
@@ -240,6 +261,9 @@ export class World {
     return name
   }
   hitBuilding(x,z,r=0,y=0) {
+    for(const b of this.barriers.at(x,z)){
+      if(y<=b.y+b.height&&(inRing(b.ring,x,z)||(r&&ringsDistance(b.ring,x,z)<r)))return b
+    }
     for(const b of this.homes.at(x,z)){
       if(x+r<b.x0||x-r>b.x1||z+r<b.z0||z-r>b.z1||y>b.y+b.height)continue
       if(inRing(b.ring,x,z)||(r&&ringsDistance(b.ring,x,z)<r))return b
