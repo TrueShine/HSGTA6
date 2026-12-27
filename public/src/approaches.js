@@ -47,10 +47,15 @@ function link(s,n,ids,top){
 
 // The grade of a junction is shared even if traffic may only travel one way.
 // The search is bounded to the part that can actually touch a ramp.
-function propagate(distances,top){
+function propagate(distances,top,landings=null){
   const queue=[...distances.keys()]
   for(let i=0;i<queue.length;i++){
     const node=queue[i],d=distances.get(node)
+    if(landings){
+      if(d>80&&node.all.length>=4&&node.major>=4)landings.add(node)
+      else if(d<=80)landings.delete(node)
+      if(landings.has(node))continue
+    }
     for(const s of node.all){
       if(top.has(s)||s.tunnel||d+s.d>=RUN)continue
       const next=s.a===node?s.b:s.a
@@ -58,6 +63,32 @@ function propagate(distances,top){
       distances.set(next,d+s.d);queue.push(next)
     }
   }
+}
+
+// A long bridge may end immediately before a street junction. Use the clear
+// end of its own deck to descend, preserving full height over roads and rail.
+function deckEnds(w,ids,byRoad,top){
+  const landings=new Set()
+  for(const id of ids){
+    const parts=byRoad.get(id)
+    if(parts.at(-1).start+parts.at(-1).d<RUN+14)continue
+    for(const reverse of [false,true]){
+      const n=reverse?parts.at(-1).b:parts[0].a
+      if(!n.all.some(s=>!top.has(s)&&s.d<50&&(s.a===n?s.b:s.a).all.length>=4))continue
+      const end=[]
+      let length=0
+      for(const s of reverse?[...parts].reverse():parts){
+        if(length+s.d>RUN+14)break
+        const x=(s.ax+s.bx)/2,z=(s.az+s.bz)/2,r=s.d/2+4
+        if([...w.roads.near(x,z,r),...w.tracks.near(x,z,r)].some(t=>crossing(s,t)!==null))break
+        end.push(s);length+=s.d
+      }
+      if(length<RUN-14)continue
+      landings.add(n)
+      for(const s of end)top.delete(s)
+    }
+  }
+  return landings
 }
 
 // A service road passing *under* the bridge can be a short drive from the
@@ -77,6 +108,33 @@ function crossings(w,top){
   return intervals
 }
 
+// Some mapped tunnels are short box underpasses through a raised approach.
+// Allow for the skew of both carriageways when cutting the two portal faces.
+function underpasses(w,profiles){
+  const cuts=new Map()
+  for(const lower of w.segments){
+    if(!lower.kind||!lower.tunnel)continue
+    for(const s of w.roads.near((lower.ax+lower.bx)/2,(lower.az+lower.bz)/2,lower.d/2+4)){
+      if(s.bridge||!profiles.has(s))continue
+      const d=crossing(lower,s)
+      if(d===null||profiles.get(s).height(d)<1.45)continue
+      const sin=Math.abs(lower.dx*s.dz-lower.dz*s.dx),cos=Math.abs(lower.dx*s.dx+lower.dz*s.dz)
+      const r=(lower.width/2+.85+cos*(s.width/2+.6))/sin
+      if(!cuts.has(s.index))cuts.set(s.index,[])
+      cuts.get(s.index).push([s.start+d-r,s.start+d+r])
+    }
+  }
+  for(const [s,profile] of profiles)for(const [lo,hi] of cuts.get(s.index)??[]){
+    const a=lo-s.start,b=hi-s.start,run=53
+    if(a-run>=s.d||b+run<=0)continue
+    const previous=profile.height
+    profile.height=t=>Math.max(previous(t),5.45*grade(clamp(1-Math.max(a-t,t-b,0)/run,0,1),run))
+    profile.knots.push(...[a-run,a,b,b+run].filter(t=>t>.01&&t<s.d-.01))
+    profile.passages??=[]
+    profile.passages.push([a,b])
+  }
+}
+
 export function approaches(w,ids,byRoad,rise){
   const top=new Set()
   for(const id of ids)for(const s of byRoad.get(id)){
@@ -85,6 +143,7 @@ export function approaches(w,ids,byRoad,rise){
       if(!n.all.some(t=>t!==s&&ids.has(t.index)))link(s,n,ids,top)
     }
   }
+  const landings=deckEnds(w,ids,byRoad,top)
   const high=new Map(),low=new Map(),locks=crossings(w,top)
   for(const s of top)for(const n of [s.a,s.b]){
     // Set the last part of a slip road level before its taper overlaps the main lanes.
@@ -100,7 +159,9 @@ export function approaches(w,ids,byRoad,rise){
       if(toGround<RUN)low.set(n,Math.min(toGround,low.get(n)??Infinity))
     }
   }
-  propagate(high,top);propagate(low,top)
+  propagate(high,top,landings)
+  for(const n of landings)low.set(n,n.all.length>=4?-12:0)
+  propagate(low,top)
   const result=new Map()
   for(const s of w.segments){
     if(!s.kind||s.tunnel)continue
@@ -112,7 +173,7 @@ export function approaches(w,ids,byRoad,rise){
     }
     const lo=low.get(s.a)??Infinity,hi=low.get(s.b)??Infinity
     const ranges=locks.get(s.index)||[]
-    const knots=[RUN-a,s.d+b-RUN,-a,s.d+b]
+    const knots=[RUN-a,s.d+b-RUN,-a,s.d+b,-lo,s.d+hi]
     for(const [l,r] of ranges)knots.push(l-s.start,r-s.start)
     const height=t=>{
       const up=Math.min(a+t,b+s.d-t)
@@ -120,10 +181,12 @@ export function approaches(w,ids,byRoad,rise){
       if(up>=RUN)return 0
       let down=Math.min(lo+t,hi+s.d-t)
       for(const [l,r] of ranges)down=Math.min(down,Math.max(0,l-s.start-t,s.start+t-r))
+      if(down<=0)return 0
       const run=Math.min(RUN,up+down),f=clamp(1-up/run,0,1)
       return rise*grade(f,run)
     }
     result.set(s,{height,knots:knots.filter(d=>d>.01&&d<s.d-.01)})
   }
+  underpasses(w,result)
   return result
 }

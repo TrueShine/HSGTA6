@@ -3,7 +3,7 @@ import {building} from './architecture.js'
 import {buildGwangdeok} from './gwangdeok.js'
 import {buildDaeri} from './daeri.js'
 import {buildForecourt} from './parking.js'
-import {distance,len,rng,pick,inRing,pose} from './math.js'
+import {distance,len,rng,pick,inRing,pose,closestSegment} from './math.js'
 
 const greens=['#61913e','#739941','#487b39','#6d9939','#7d9f46','#577e34','#468063','#65944b']
 const TAU=Math.PI*2
@@ -73,11 +73,27 @@ function stop(m,sign,world,p){
   if(p.route.length)sign(pos(3.17,1.82,-.53),pos(2.55,1.82,-.53),pos(2.55,2.08,-.53),pos(3.17,2.08,-.53),p.route.slice(0,2).join(' '),'#f8f7eb','#274057')
 }
 
+// Signal records can sit on the footway or in a turning lane. Keep the
+// controller in place and move only the support to a clear verge.
+export function signalSupport(w,p,side){
+  const s=p.s,r=Math.max(s.width*.5,3.2)+.62,rx=-s.dz*side,rz=s.dx*side
+  const origin=closestSegment(p.x,p.z,s.ax,s.az,s.bx,s.bz)
+  for(let step=0;step<=13;step++)for(let extra=0;extra<=Math.min(6,step);extra++){
+    const rad=r+extra,shift=step-extra
+    for(const along of shift&&shift<=5?[shift,-shift]:[shift]){
+      const x=origin.x+rx*rad+rz*(r+2.8+along),z=origin.z+rz*rad-rx*(r+2.8+along)
+      if(w.roads.at(x,z).some(t=>t.kind&&closestSegment(x,z,t.ax,t.az,t.bx,t.bz).d<t.width/2+.32))continue
+      if(!w.hitBuilding(x,z,.36)&&!w.wet(x,z))return {x,z,rad,rx,rz}
+    }
+  }
+  return null
+}
 function signal(m,sign,w,p) {
-  const s=p.s,rad=Math.max(s.width*.5,3.2)+.62
+  const s=p.s
   for(const side of [-1,1]){
-    const rx=-s.dz*side,rz=s.dx*side,nx=-rz,nz=rx
-    const x=p.x+rx*rad-nx*(rad+2.8),z=p.z+rz*rad-nz*(rad+2.8),y=w.height(x,z)
+    const base=signalSupport(w,p,side)
+    if(!base)continue
+    const {x,z,rad,rx,rz}=base,nx=-rz,nz=rx,y=w.height(x,z)
     const pt=(u,h,v)=>[x+rx*u+nx*v,y+h,z+rz*u+nz*v]
     const block=(u,h,v,width,height,depth,c,mat=0)=>m.obox(...pt(u,h,v),width,height,depth,rx,rz,c,mat,true)
     block(0,3.19,0,.19,7.82,.19,'#667174',6)

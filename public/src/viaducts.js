@@ -14,8 +14,31 @@ function cellPut(map,obj,x0,z0,x1,z1){
 }
 const fullEdge=[[0,1,false]]
 function spanPoint(s,t,u,h=0){
-  return [s.ax+(s.bx-s.ax)*t+(s.na[0]+(s.nb[0]-s.na[0])*t)*u,
-    s.ya+(s.yb-s.ya)*t+u*(s.ta+(s.tb-s.ta)*t)+h,s.az+(s.bz-s.az)*t+(s.na[1]+(s.nb[1]-s.na[1])*t)*u]
+  const a=u*(1-t)*s.wa/s.half,b=u*t*s.wb/s.half
+  return [s.ax+(s.bx-s.ax)*t+a*s.na[0]+b*s.nb[0],
+    s.ya+(s.yb-s.ya)*t+a*s.ta+b*s.tb+h,s.az+(s.bz-s.az)*t+a*s.na[1]+b*s.nb[1]]
+}
+
+// Where every continuing lane is narrower, join the two cross-sections at
+// the wider end and taper each arm. Ordinary slip roads keep their own width.
+function taperWidths(world,built){
+  for(const n of world.graph){
+    if(n.all.length<2||!n.all.every(s=>s.one&&built.has(s)))continue
+    const main=n.all.reduce((a,b)=>a.width>b.width?a:b)
+    if(n.all.some(s=>s!==main&&s.width>=main.width))continue
+    const spans=built.get(main),normal=main.a===n?spans[0].na:spans.at(-1).nb
+    for(const s of n.all){
+      if(s===main)continue
+      const dot=-s.dz*normal[0]+s.dx*normal[1],run=Math.min(20,s.d)
+      if(dot<.75||dot*main.width<=s.width)continue
+      for(const part of built.get(s))for(const end of ['a','b']){
+        const d=Math.hypot(n.x-part[end+'x'],n.z-part[end+'z'])
+        if(d>=run)continue
+        part['w'+end]+=(dot*main.width-s.width)*.5*(1-d/run)
+        if(d<.01)part['n'+end]=[normal[0]/dot,normal[1]/dot]
+      }
+    }
+  }
 }
 
 // A narrow side street must meet the whole surface of a wide road, including
@@ -140,11 +163,11 @@ export class Viaducts {
         const lo=distances[i-1],hi=distances[i],ha=heightAt(lo),hb=heightAt(hi)
         if(hi-lo<.01||Math.max(ha,hb)<.002)continue
         const ax=s.ax+lo*s.dx,az=s.az+lo*s.dz,bx=s.ax+hi*s.dx,bz=s.az+hi*s.dz
-        const span={s,ax,az,bx,bz,dx:s.dx,dz:s.dz,d:hi-lo,ha,hb,half:s.width/2,along:s.start+lo,
+        const passage=profile.passages?.find(([a,b])=>(lo+hi)/2>=a&&(lo+hi)/2<=b)
+        const span={s,ax,az,bx,bz,dx:s.dx,dz:s.dz,d:hi-lo,ha,hb,half:s.width/2,wa:s.width/2,wb:s.width/2,along:s.start+lo,
           ya:world.height(ax,az)+ha,yb:world.height(bx,bz)+hb,
-          na:[-s.dz,s.dx],nb:[-s.dz,s.dx],bridge}
-        this.spans.push(span);const pad=span.half+2
-        cellPut(this.cells,span,Math.min(ax,bx)-pad,Math.min(az,bz)-pad,Math.max(ax,bx)+pad,Math.max(az,bz)+pad)
+          na:[-s.dz,s.dx],nb:[-s.dz,s.dx],bridge:(bridge&&Math.max(ha,hb)>1.35)||!!passage,passage}
+        this.spans.push(span)
         if(!built.has(s))built.set(s,[])
         built.get(s).push(span)
       }
@@ -157,8 +180,11 @@ export class Viaducts {
       if(Math.abs(dot)<.65)continue
       c[atStart?'na':'nb']=[(-s.dz-near.dz*sign)/(1+Math.abs(dot)),(s.dx+near.dx*sign)/(1+Math.abs(dot))]
     }
+    taperWidths(world,built)
     // At abutments the road crown blends into the actual ground across the full width.
     for(const s of this.spans){
+      const pad=Math.max(s.wa,s.wb)+2
+      cellPut(this.cells,s,Math.min(s.ax,s.bx)-pad,Math.min(s.az,s.bz)-pad,Math.max(s.ax,s.bx)+pad,Math.max(s.az,s.bz)+pad)
       function tilt(x,z,n,h){
         const w=s.half
         return (world.height(x+n[0]*w,z+n[1]*w)-world.height(x-n[0]*w,z-n[1]*w))/(2*w)*clamp(1-h/3,0,1)
@@ -178,6 +204,8 @@ export class Viaducts {
           if(t<5||t>len-5)continue
           const s=parts.find(s=>t>=s.start&&t<=s.start+s.d)
           if(!s)continue
+          const rise=profiles.get(s)?.height(t-s.start)??0
+          if(rise<1.55)continue
           const x=s.ax+(t-s.start)*s.dx,z=s.az+(t-s.start)*s.dz
           const spacing=hwabo(s.index)?s.width*.235:0
           const clear=({x,z})=>{
@@ -199,7 +227,7 @@ export class Viaducts {
             if(candidates.every(clear)){columns=candidates;break}
           }
           if(!columns)continue
-          const pier={x,z,s,y:world.height(x,z),columns}
+          const pier={x,z,s,y:world.height(x,z),columns,rise}
           this.piers.push(pier)
           for(const c of columns)cellPut(this.footings,c,c.x-4,c.z-4,c.x+4,c.z+4)
           break
@@ -208,19 +236,29 @@ export class Viaducts {
     }
   }
   has(index){return this.ids.has(index)}
-  nearestDeck(x,z,pad,heading,roadIndex){
+  nearestDeck(x,z,pad,heading,roadIndex,projected=false){
     let best=null,score=Infinity
     for(const s of this.cells.get(key(x,z))||[]){
       if(roadIndex>=0&&s.s.index!==roadIndex)continue
       const lateral=(x-s.ax)*-s.dz+(z-s.az)*s.dx,distance=Math.abs(lateral)
-      if(distance>s.half+pad)continue
+      if(distance>Math.max(s.wa,s.wb)+pad)continue
       const along=(x-s.ax)*s.dx+(z-s.az)*s.dz
-      const a=lateral*(s.na[0]*s.dx+s.na[1]*s.dz),b=s.d+lateral*(s.nb[0]*s.dx+s.nb[1]*s.dz)
-      if(along<Math.min(a,b)-.05||along>Math.max(a,b)+.05||b-a<.001)continue
+      const ka=s.na[0]*s.dx+s.na[1]*s.dz,kb=s.nb[0]*s.dx+s.nb[1]*s.dz
+      const a=lateral*ka,b=s.d+lateral*kb
+      // Map placement offsets the surveyed centreline before the mitre cut.
+      // Keep its layer in the small triangular overlap with the adjoining way.
+      if(b-a<.001)continue
+      if((along<a-.05||along>b+.05)&&!(projected&&along>=-.01&&along<=s.d+.01))continue
       if(heading!==null&&Math.abs(Math.sin(heading)*s.dx-Math.cos(heading)*s.dz)<.78)continue
+      let half=s.wa
+      if(s.wa!==s.wb){
+        const side=Math.sign(lateral),start=side*s.wa*ka,end=s.d+side*s.wb*kb
+        half+=(s.wb-s.wa)*clamp((along-start)/Math.max(.001,end-start),0,1)
+        if(distance>half+pad)continue
+      }
       // Prefer the carriageway with the most pavement beneath both wheels.
       // The centreline of a narrow slip road often crosses the outer through lane.
-      const q=distance-s.half+Math.max(a-along,along-b,0)*3
+      const q=distance-half+Math.max(a-along,along-b,0)*3
       if(q>=score)continue
       const f=clamp((along-a)/(b-a),0,1)
       const y=s.ya+(s.yb-s.ya)*f+lateral*(s.ta+(s.tb-s.ta)*f)
@@ -229,7 +267,7 @@ export class Viaducts {
     return best
   }
   surface(x,z,refLift=0,heading=0,roadIndex=-1){
-    const hit=this.nearestDeck(x,z,.12,refLift<0&&roadIndex<0?heading:null,roadIndex)
+    const hit=this.nearestDeck(x,z,.12,refLift<0&&roadIndex<0?heading:null,roadIndex,roadIndex>=0)
     if(!hit)return 0
     if(refLift<0&&roadIndex<0){
       const align=s=>Math.abs(Math.sin(heading)*s.dx-Math.cos(heading)*s.dz)
@@ -294,7 +332,8 @@ export class Viaducts {
           mesh.beam(point(mid,u+side*.21,.25*h),point(mid,u+side*.21,.76*h),.047,'#929b99',6)
         }
       }
-      if(s.bridge){
+      if(s.passage)underpass(mesh,this.world,s,point,detail)
+      else if(s.bridge){
         mesh.quad(point(0,-w,-.80),point(1,-w,-.80),point(1,w,-.80),point(0,w,-.80),hwabo(s.s.index)?'#686d69':'#757b77')
         if(hwabo(s.s.index))hwaboGirders(mesh,s,point,detail)
         else if(detail)for(const u of [-w*.58,w*.58]){
@@ -314,9 +353,39 @@ export class Viaducts {
     for(const p of this.piers)if(owns(p.x,p.z)){
       const {x,y,z,s}=p
       if(hwabo(s.index)){hwaboPier(mesh,p,detail);continue}
-      mesh.obox(x,y+3.30,z,1.45,7.8,1.55,s.dx,s.dz,'#a8aaa0')
-      mesh.obox(x,y+RISE-1.46,z,1.80,.85,s.width*.82,s.dx,s.dz,'#9a9f96')
+      mesh.obox(x,y+p.rise/2-.8,z,1.45,p.rise-.4,1.55,s.dx,s.dz,'#a8aaa0')
+      mesh.obox(x,y+p.rise-1.46,z,1.80,.85,s.width*.82,s.dx,s.dz,'#9a9f96')
       if(detail)mesh.obox(x,y+.17,z,1.83,.55,1.90,s.dx,s.dz,'#898f85')
+    }
+  }
+}
+
+function underpass(mesh,world,s,point,detail){
+  const [lo,hi]=s.passage,offset=s.along-s.s.start,w=s.half
+  mesh.quad(point(0,-w,-.55),point(1,-w,-.55),point(1,w,-.55),point(0,w,-.55),'#6b706d')
+  for(const side of [-1,1]){
+    const u=side*w
+    mesh.quad(point(0,u,-.55),point(1,u,-.55),point(1,u,.02),point(0,u,.02),'#b8b9ae')
+  }
+  if(detail&&s.d>4)mesh.beam(point(.5,-.8,-.63),point(.5,.8,-.63),.062,'#fff6d0',6)
+  for(const t of [0,1]){
+    if(Math.abs(offset+t*s.d-(t?hi:lo))>.011)continue
+    const foot=side=>{
+      const p=point(t,side*(w+.42),0)
+      p[1]=world.height(p[0],p[2])-.10
+      return p
+    }
+    mesh.quad(point(t,-w,0),point(t,w,0),foot(1),foot(-1),'#8b8f89')
+    if(!detail)continue
+    for(const side of [-1,1]){
+      const [x,y,z]=foot(side),dir=t?1:-1
+      const board=(d,h)=>[x+s.dx*d*dir,y+h,z+s.dz*d*dir]
+      mesh.quad(board(.04,.35),board(.41,.35),board(.41,2.45),board(.04,2.45),'#2f3534')
+      for(let h=.35;h<2.2;h+=.43){
+        const a=board(.04,h+.19),b=board(.41,h)
+        for(const p of [a,b]){p[0]-=s.dz*side*.012;p[2]+=s.dx*side*.012}
+        mesh.quad(a,b,[b[0],b[1]+.2,b[2]],[a[0],a[1]+.2,a[2]],'#ffd146')
+      }
     }
   }
 }

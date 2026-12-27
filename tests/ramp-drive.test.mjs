@@ -6,6 +6,61 @@ import {Driver} from '../public/src/driver.js'
 import {clamp,wrap} from '../public/src/math.js'
 
 const dt=1/30
+test('both turns at narrow T junctions on the Beolgo-cheon approaches clear the guardrails',()=>{
+  const p=new Driver(world,null)
+  for(const [id,sign] of [[640,1],[1129,1],[1932,-1],[1933,-1]]){
+    const parts=world.segments.filter(s=>s.index===id),s=sign>0?parts.at(-1):parts[0],n=sign>0?s.b:s.a
+    const exits=n.edges.filter(e=>e.s!==s)
+    assert.equal(exits.length,2)
+    for(const e of exits){
+      const ax=sign*s.dx,az=sign*s.dz,bx=Math.sin(e.dir),bz=-Math.cos(e.dir)
+      let lift=-1
+      for(let i=0;i<=40;i++){
+        const t=i/40,u=1-t
+        const x=n.x+3.5*(t*t*bx-u*u*ax),z=n.z+3.5*(t*t*bz-u*u*az)
+        const heading=Math.atan2(u*ax+t*bx,-u*az-t*bz)
+        lift=world.viaducts.surface(x,z,lift,heading)
+        assert.ok(lift>1)
+        assert.equal(p.hitAt(x,z,heading,lift),'',id+' turn to '+e.s.index)
+      }
+    }
+  }
+})
+test('the two mapped passages under the Hwabo-ro ramps stay clear in both directions',()=>{
+  for(const id of [372,1859]){
+    const s=world.segments.find(s=>s.index===id)
+    for(const sign of [-1,1]){
+      const start=sign>0?s.a:s.b
+      const p=new Driver(world,null)
+      p.teleport({...start,heading:s.angle+(sign<0?Math.PI:0),roadIndex:id})
+      let covered=0
+      for(let i=0;i<210&&Math.hypot(p.x-start.x,p.z-start.z)<s.d-1;i++){
+        p.update({turn:0,forward:1,sprint:false,brake:false},dt,0)
+        const hit=world.viaducts.nearestDeck(p.x,p.z,0,null,-1)
+        if(hit){assert.ok(hit.lift>4.6,id+' headroom');covered++}
+        assert.equal(p.lift,0)
+        assert.equal(p.damage.length,0)
+      }
+      assert.ok(covered>15&&Math.hypot(p.x-start.x,p.z-start.z)>=s.d-1,id+' blocked')
+    }
+  }
+})
+test('lane changes in width leave space for a K5 nose and tail across the seam',()=>{
+  const p=new Driver(world,null)
+  for(const [id,atStart] of [[46,true],[105,false],[114,false],[117,true],[426,true],[1864,true],[1866,false]]){
+    const parts=world.segments.filter(s=>s.index===id)
+    const s=atStart?parts[0]:parts.at(-1)
+    for(const sign of [-1,1])for(let i=0;i<3;i+=.15){
+      const offset=sign*s.width*(.5-.5/s.lanes),d=atStart?i:s.d-i
+      const x=s.ax+d*s.dx-offset*s.dz,z=s.az+d*s.dz+offset*s.dx
+      const lift=world.viaducts.surface(x,z,-1,s.angle)
+      assert.ok(lift>1.5,id+' has no deck')
+      const placed=world.viaducts.surface(x,z,-1,s.angle,id)
+      assert.ok(Math.abs(placed-lift)<.12,id+' map placement dropped below the joint')
+      assert.equal(p.hitAt(x,z,s.angle,lift),'',id+' lane '+sign+' at '+i)
+    }
+  }
+})
 function ramp(roads){
   const w=world
   // Isolate these directed edges. addCar still constructs its normal lane offsets and turn curves.
@@ -29,8 +84,11 @@ function ramp(roads){
   return {w,traffic,observer,car,path}
 }
 const location=v=>'('+v.x.toFixed(2)+', '+v.z.toFixed(2)+'), lift '+v.lift.toFixed(2)
-for(const [name,roads] of [['entry',[588,129]],['exit',[131,1086]],['through',[429,129]],['through',[131,109]]]){
-  for(const ai of [true,false])test('Hwabo-ro '+name+' '+roads.join('→')+' with '+(ai?'NPC traffic':'K5 steering'),()=>{
+for(const [name,roads] of [
+  ['entry',[588,129]],['exit',[131,1086]],['through',[429,129]],['through',[131,109]],
+  ['entry',[105,1615,46]],['entry',[105,1616,118]],['exit',[118,117]]
+]){
+  for(const ai of [true,false])test(name+' '+roads.join('→')+' with '+(ai?'NPC traffic':'K5 steering'),()=>{
     const {w,traffic,observer,car,path}=ramp(roads)
     const v=ai?car:new Driver(w,null)
     if(!ai)v.teleport({...path.sample(car.at),lift:car.lift})

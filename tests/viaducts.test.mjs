@@ -20,7 +20,29 @@ test('all mapped ramp junctions have a common elevation on every connecting arm'
     if(Math.max(...heights)>0)raised++
     assert.ok(Math.max(...heights)-Math.min(...heights)<.1,'height step at '+n.x+', '+n.z)
   }
-  assert.ok(raised>=300)
+  assert.ok(raised>=280)
+})
+test('long decks reach street level before the Jigang-ro intersections, with clearance over the lower road',()=>{
+  for(const [id,end] of [[551,true],[1834,false]]){
+    const parts=w.segments.filter(s=>s.index===id),len=parts.at(-1).start+parts.at(-1).d
+    let previous=0
+    for(let i=0;i<=145;i+=.5){
+      const d=end?len-i:i,s=parts.find(s=>s.start<=d&&d<=s.start+s.d)
+      const x=s.ax+(d-s.start)*s.dx,z=s.az+(d-s.start)*s.dz
+      const lift=v.surface(x,z,-1,s.angle,id)
+      assert.ok(Math.abs(lift-previous)<.13,id+' abrupt change at '+i)
+      assert.equal(w.wet(x,z,lift),false)
+      previous=lift
+    }
+    assert.ok(previous>8)
+  }
+  for(const [x,z] of [[-6386.8,773.2],[-6376.4,777.8],[-79.6,-393.6]]){
+    assert.equal(v.nearestDeck(x,z,0,null,-1),null,'raised intersection at '+x+', '+z)
+  }
+  for(const p of v.piers.filter(p=>[551,1834].includes(p.s.index))){
+    const lift=v.surface(p.x,p.z,-1,p.s.angle,p.s.index)
+    assert.ok(Math.abs(p.rise-lift)<.12,'pier must end below the sloping deck')
+  }
 })
 test('Hwabo-ro entry and exit rails follow the perimeter and leave both tapers open',()=>{
   const mesh=new Mesh(),beam=mesh.beam.bind(mesh)

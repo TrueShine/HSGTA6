@@ -8,11 +8,24 @@ import {Patrol} from '../public/src/patrol.js'
 import {busPath} from '../public/src/traffic.js'
 import {bays,forecourtSolids,buildForecourt} from '../public/src/parking.js'
 import {Mesh} from '../public/src/mesh.js'
-import {distance} from '../public/src/math.js'
+import {closestSegment,distance} from '../public/src/math.js'
+import {signalSupport} from '../public/src/scenery.js'
 
 const paths=w.data.lines.map(line=>busPath(w,line))
 const lower={x:-693,z:759,lift:0,heading:1.698}
 const upper={x:-693,z:759,lift:8.2,heading:-2.885}
+test('signal supports at the foot of ramps and throughout town clear every carriageway',()=>{
+  for(const p of w.signals)for(const side of [-1,1]){
+    const base=signalSupport(w,p,side)
+    assert.ok(base,'no verge for '+p.s.index)
+    const {x,z}=base
+    assert.ok(Number.isFinite(x+z)&&!w.hitBuilding(x,z,.35)&&!w.wet(x,z))
+    for(const s of w.roads.at(x,z)){
+      if(!s.kind)continue
+      assert.ok(closestSegment(x,z,s.ax,s.az,s.bx,s.bz).d>=s.width/2+.3,'signal in '+s.index)
+    }
+  }
+})
 function session(t){
   t.mock.method(Journey.prototype,'save',()=>{})
   const driver=new Driver(w,null)
@@ -20,9 +33,9 @@ function session(t){
   return {driver,j}
 }
 
-test('each of 20 map starts admits every garage model on the selected level',t=>{
+test('each of 21 map starts admits every garage model on the selected level',t=>{
   const {driver,j}=session(t)
-  assert.equal(j.places.length,20)
+  assert.equal(j.places.length,21)
   assert.equal(Object.keys(specs).length,11)
   for(const p of j.places)for(const type of Object.keys(specs)){
     driver.type=type
@@ -39,7 +52,7 @@ test('each of 20 map starts admits every garage model on the selected level',t=>
     assert.ok(distance(driver,j.lookAt)<40)
   }
   assert.equal(j.places.find(p=>p.id==='office').roadIndex,470)
-  for(const [id,road] of [['ramp',588],['exit',131],['seoyang',754]]){
+  for(const [id,road] of [['ramp',588],['exit',131],['seoyang',754],['gyori',105]]){
     const p=j.places.find(p=>p.id===id)
     assert.equal(p.roadIndex,road)
     assert.equal(p.lift>7,id==='exit')

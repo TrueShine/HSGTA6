@@ -16,6 +16,7 @@ const symbols={
   ramp:'M-2 5V-5M-4.5-2L-2-5L.5-2M4 5C4 1-2 2-2-2',
   exit:'M-3 5V-5M-3 3C-3 0 4 0 4-4M1-2L4-5L6-2',
   seoyang:'M-5 0Q0-6 5 0M-4 0V2M4 0V2M-5 4Q-2.5 2 0 4T5 4',
+  gyori:'M0 5V1Q0-1-4-4M-4-1V-4H-1M0 1Q0-1 4-4M1-4H4V-1',
   gwang:'M-5 5L-2-5M2 5L5-5M0 3L.6 1M1-1L1.6-3',
   post:'M-5-3.5H5V3.5H-5ZM-5-3.5L0 .5L5-3.5',
   office:'M-5-2L0-5L5-2ZM-4 4H4M-3-1V3M0-1V3M3-1V3',
