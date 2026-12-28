@@ -467,6 +467,12 @@ export class Sound {
         this.burst('lowpass',now,.115,.16,305,85,.74,this.feet);
         break;
       case 'horn': this.horn(now); break;
+      case 'kick':
+      case 'punch': {
+        const kick=name==='kick'
+        this.burst('bandpass',now+(kick?.15:.08),kick?.25:.19,.12,kick?610:920,220,.8,this.master,.052)
+        break;
+      }
       case 'cannon':
         this.burst('bandpass',now,.075,.39,2650,620,.78,this.master,.002);
         this.burst('sine',now+.004,.26,.30,135,39,.74,this.master,.005);

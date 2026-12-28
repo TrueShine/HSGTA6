@@ -9,7 +9,7 @@ const root=fileURLToPath(new URL('../',import.meta.url))
 const output=join(root,'.cloudflare/output/v1')
 const target=join(output,'workers/default')
 const {entrypoint,...worker}=config.worker
-const modules=[basename(entrypoint),'protocol.js','collision.js','bodies.js','matches.js','taxi-course.js']
+const modules=[basename(entrypoint),'protocol.js','collision.js','bodies.js','matches.js','seats.js','taxi-course.js']
 const manifest={type:'complete',mainModule:modules[0],
   modules:Object.fromEntries(modules.map(name=>[name,{type:'esm'}]))}
 // Clean only this project's generated Worker. No source files or local DO data.

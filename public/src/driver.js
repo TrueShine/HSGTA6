@@ -1,6 +1,6 @@
 import {nearestVehicle,boardVehicle} from './boarding.js'
 import {offPavement,placePedestrian,longitudinalGrade} from './terrain.js'
-import {restoreBody,strikeVehicle,strikeWall,tickImpacts} from './impact.js'
+import {restoreBody,strikeVehicle,strikeWall,strikePedestrian,tickImpacts} from './impact.js'
 import {specs,paints,vehicleNames,garageCar,garageId,rollWheels,vehicleFrame} from './actors.js'
 import {vehicleField,flatbed,isSpecial,isConvertible,isAircraft,canLoop,specialFleet} from './fleet.js'
 import {clamp,damp,distance,lerpAngle,len,mix,smooth,wrap,pose,multiply} from './math.js'
@@ -37,6 +37,7 @@ export class Driver {
   constructor(world,traffic,emit=()=>{}) {
     this.w=world;this.traffic=traffic;this.emit=emit
     this.cooldown=0;this.walking=false;this.car=null;this.jump=0
+    this.outfit=0;this.strike=0;this.riding='';this.passenger=''
     this.boost=1;this.odometer=0;this.steer=0;this.wheel=0;this.rearWheel=0
     this.canopy=0;this.canopyTarget=0;this.taxi=false;this.departed=false
     this.pursuit=null;this.damage=[];this.smoking=false;this.crush=0;this.ignition=0;this.wreck=null
@@ -53,7 +54,7 @@ export class Driver {
     this.patrol=this.type==='sedan'&&!!(p.patrol??this.patrol)
     this.showSlot=p.showSlot??(this.showSlot===garageId(this)?this.showSlot:null)
     this.siren=false
-    this.walking=false;this.car=null;this.spin=0;this.shock=0;this.shower=null
+    this.walking=false;this.car=null;this.spin=0;this.shock=0;this.shower=null;this.strike=0
     this.x=p.x;this.z=p.z;this.heading=p.heading??0
     this.speed=0;this.lateral=0;this.steer=0;this.jump=0;this.boosting=false;this.offroad=false
     this.driftDistance=0;this.driftAge=2
@@ -135,7 +136,7 @@ export class Driver {
     this.emit('repair','차체 수리 완료')
   }
   nearCar(){return nearestVehicle(this)}
-  canStand(x,z){
+  canStand(x,z,peers=null){
     if(this.roof){
       if(roofSupport(this.w,this.roof,x,z,this.heading,null)!=='clear')return false
     }else if(this.w.viaducts?.collision(x,z,.28,this.lift)||this.w.blocked(x,z,.28,this.lift))return false
@@ -145,6 +146,12 @@ export class Driver {
       if(Math.abs(dx)>7||Math.abs(dz)>7)return false
       const c=Math.cos(car.heading),s=Math.sin(car.heading),spec=specs[car.type]
       return Math.abs(dx*c+dz*s)<spec.width/2+.2&&Math.abs(dx*s-dz*c)<spec.length/2+.2
+    }
+    if(peers)for(const peer of peers.values()){
+      if(!peer.ready)continue
+      if(!peer.walking){if(inside(peer))return false;continue}
+      if(peer.car&&inside(peer.car))return false
+      if(!peer.riding&&Math.abs(peer.lift-this.lift)<1.6&&Math.hypot(x-peer.x,z-peer.z)<.68)return false
     }
     return !(this.car&&inside(this.car)||this.traffic?.near?.some(inside)||this.traffic?.parked?.some(inside))
   }
@@ -170,7 +177,7 @@ export class Driver {
     for(const side of [sign,-sign]){
       for(const d of [0,1,-1]){
         const p=coord(this,exit+d,(specs[this.type].width/2+.88)*side)
-        if(!this.canStand(p.x,p.z))continue
+        if(!this.canStand(p.x,p.z,this.traffic?.peers))continue
         this.car={x:this.x,z:this.z,lift:this.lift,roof:this.roof,type:this.type,color:this.color,heading:this.heading,route:this.route,registration:this.registration,
           patrol:this.patrol,showSlot:this.showSlot,canopy:this.canopy,canopyTarget:this.canopyTarget,taxi:this.taxi,
           crush:this.crush,ignition:this.ignition,smoking:this.smoking,
@@ -188,7 +195,19 @@ export class Driver {
     this.emit('hint','하차할 공간이 부족합니다')
   }
   leap(){
-    if(this.walking&&!this.impact&&!this.jump&&!this.vy){this.vy=5.2;this.emit('jump')}
+    if(this.walking&&!this.strike&&!this.riding&&!this.impact&&!this.jump&&!this.vy){this.vy=5.2;this.emit('jump')}
+  }
+  attack(yaw=this.heading){
+    if(!this.walking||this.riding||this.strike||this.impact||this.jump||this.vy||this.fall||this.wreck)return
+    // The sign chooses a move. Its magnitude is the phase sent to nearby players.
+    this.strike=Math.random()<.5?.01:-.01
+    this.heading=yaw;this.speed=this.stride=0
+    this.emit(this.strike>0?'punch':'kick')
+  }
+  swing(dt){
+    const kick=this.strike<0,phase=Math.abs(this.strike),next=phase+dt/(kick?.68:.48)
+    if(phase<.46&&next>=.46)strikePedestrian(this,kick)
+    this.strike=next>=1?0:kick?-next:next
   }
   setHeight(){
     if(this.roof){
@@ -203,6 +222,7 @@ export class Driver {
   update(input,dt,yaw,wet=0) {
     this.cooldown-=dt
     tickImpacts(this,dt,collisions)
+    if(!this.walking||this.impact)this.strike=0
     if(this.wreck)return
     const oldX=this.x,oldZ=this.z,oldWheel=this.wheel
     if(this.canopy!==this.canopyTarget){
@@ -214,7 +234,10 @@ export class Driver {
     else if(this.flight?.mode==='ramp')coastRamp(this,input,dt)
     else if(this.flight?.mode==='loop')rollWheels(this,rideLoop(this,input,dt,specs[this.type]))
     else if(this.flight)fly(this,input,dt,collisions)
-    else if(this.walking){if(!walkImpact(this,dt))this.walk(input,dt,yaw)}
+    else if(this.walking){
+      if(this.strike)this.swing(dt)
+      else if(!walkImpact(this,dt))this.walk(input,dt,yaw)
+    }
     else this.drive(input,dt,wet)
     if(!this.walking&&isAircraft(this.type)){
       const rpm=this.type==='helicopter'?(this.flight?34:6):13+this.throttle*41

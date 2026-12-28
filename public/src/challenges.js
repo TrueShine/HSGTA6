@@ -78,6 +78,7 @@ export class Challenges{
   }
   choose(mode){
     const g=this.game
+    if(g.player.riding||g.rides?.pending){this.closeMenus();g.ui.toast('동승을 끝내고 참가하세요');return}
     if(mode!=='solo'&&!this.net.id){
       this.pending=mode;g.lobby.open();return
     }

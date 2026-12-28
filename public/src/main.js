@@ -25,6 +25,9 @@ import {restoreBody} from './impact.js'
 import {drawSplash} from './splash.js'
 import {drawWreck} from './wreck-effects.js'
 import {Cannon} from './cannon.js'
+import {outfits} from './people.js'
+import {previewOutfit} from './wardrobe.js'
+import {SharedRides} from './rides.js'
 
 class Game {
   constructor(world) {
@@ -36,6 +39,10 @@ class Game {
     this.finds=new Discoveries()
     this.traffic=new Traffic(world,this.finds)
     this.player=new Driver(world,this.traffic,emit)
+    try{
+      const saved=Number(localStorage.getItem('hs-drive-outfit'))
+      if(Number.isInteger(saved)&&outfits[saved])this.player.outfit=saved
+    }catch{}
     this.player.registration=platePreferences.get('sport')??registrationFor('sport')
     this.patrol=new Patrol(world,this.traffic,emit)
     this.player.pursuit=this.patrol
@@ -49,6 +56,7 @@ class Game {
     this.ui=new UI(this)
     this.lobby=new Lobby(this)
     this.online=this.lobby.online
+    this.rides=new SharedRides(this)
     this.cannon=new Cannon()
     this.online.onCannon=(origin,direction)=>{
       if(this.paused||this.photo)return
@@ -58,7 +66,7 @@ class Game {
     this.ui.maps.online=this.online
     this.games=new Challenges(this)
     this.input=new Input(this.canvas,a=>this.action(a),
-      (dx,dy)=>{if(!this.paused)this.cam.drag(dx,dy,this.player.walking)})
+      (dx,dy)=>{if(!this.paused)this.cam.drag(dx,dy,this.player.walking&&!this.player.riding)})
     this.canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.paused=true;bootError(new Error('그래픽 연결이 끊겼습니다. 다시 열어 주세요.'))})
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){this.input.clear();this.sound.update({paused:true})}
@@ -87,6 +95,7 @@ class Game {
     const play=params.get('play')
     if(['tag','taxi','solo'].includes(play))this.games.choose(play)
     else if(params.get('online')==='1')this.lobby.open()
+    else if(params.get('menu')==='wardrobe')this.ui.open('wardrobe')
     requestAnimationFrame(this.frame)
   }
   event(event,text){
@@ -160,6 +169,21 @@ class Game {
     if(a==='room'){this.lobby.open();return}
     if(a==='mic'){this.lobby.quick();return}
     if(this.lobby.dialog.open)return
+    if(this.rides.pending&&!['pause','resume','map','wardrobe','sound','quality','weather','fullscreen'].includes(a))return
+    if(p.riding){
+      if(a==='interact'&&!this.paused){this.rides.interact(null);return}
+      if(a==='camera'&&!this.paused){
+        this.cam.mode=1-this.cam.mode;this.cam.snap(this.rides.host||p)
+        u.toast(this.cam.mode?'높은 시점':'추적 시점');return
+      }
+      if(!['map','wardrobe','pause','resume','sound','quality','fullscreen','weather','center','fit','zoomin','zoomout','patrol'].includes(a)){
+        if(['choose','reset','travel','show','loop','garage','missions','joinTag','joinTaxi','soloTaxi'].includes(a)){
+          if(u.tab)u.close()
+          u.toast('동승 중입니다 · 먼저 내려 주세요')
+        }
+        return
+      }
+    }
     if(a==='joinTag'||a==='joinTaxi'||a==='soloTaxi'){
       this.games.choose(a==='joinTag'?'tag':a==='joinTaxi'?'taxi':'solo');return
     }
@@ -190,7 +214,7 @@ class Game {
       if(a!=='weather'&&a!=='camera')return
     }
     if(a==='pause'||a==='resume'){if(this.paused)u.close();else u.open('pause');return}
-    if(['map','garage','missions'].includes(a)){
+    if(['map','garage','missions','wardrobe'].includes(a)){
       if(u.tab===a)u.close()
       else u.open(a)
       return
@@ -240,6 +264,10 @@ class Game {
     if(a==='reset'){u.close();p.reset();return}
     if(a==='repair'){u.close();p.repair();return}
     if(this.paused)return
+    if(p.walking&&(a==='attack'||a==='flip')){
+      p.attack(this.cam.mode===3?this.cam.yaw:p.heading)
+      return
+    }
     if(a==='cannon'||a==='flip'&&p.type==='tank'){
       if(this.games.mode)return
       const shot=this.cannon.fire(p)
@@ -268,7 +296,9 @@ class Game {
       u.toast(this.cam.cycle(p))
     }
     if(a==='interact'){
-      if(p.walking&&!p.nearCar()){
+      const local=p.walking?p.nearCar():null
+      if(p.walking&&this.rides.interact(local))return
+      if(p.walking&&!local){
         if(j.target||distance(p,p.car)<22)u.toast('내 차까지 '+Math.round(distance(p,p.car))+' m · 문 옆에서 탑승')
         else j.goTo({...p.car,name:'내 차'})
         return
@@ -296,11 +326,14 @@ class Game {
   // meshes. This pass never teleports the player or advances traffic/mission time.
   previewScene(){
     this.preview=false
+    if(this.ui.tab==='wardrobe')return previewOutfit(this)
     const u=this.ui,start=u.tab==='start',base=this.player
     const canvas=/** @type {HTMLCanvasElement} */(el(start?'startScene':'garageScene'))
     if(!canvas?.clientWidth||!canvas.clientHeight)return
     const p=start?{...u.spawn,type:base.type,patrol:base.patrol,color:base.color,registration:base.registration}:
       {...(base.walking?base.car:base),...garageCar(u.vehicle,u.color),registration:u.number,route:'220',destination:'주도리',damage:[],smoking:false,roof:null,fall:null,wreck:null,taxi:false,canopy:u.vehicle===base.type?base.canopy:0}
+    p.outfit=base.outfit
+    if(p.type!==base.type)p.passenger=''
     if(!start&&(base.flight||base.demo||base.fall))Object.assign(p,base.demo?rocketBay:base.lastSafe,
       {...garageCar(u.vehicle,u.color),flight:null,demo:null,wing:0})
     p.y=this.world.height(p.x,p.z)+(p.lift||0)
@@ -341,7 +374,7 @@ class Game {
     canvas.getContext('2d').drawImage(this.canvas,0,0)
   }
   draw(dt) {
-    const p=this.player,r=this.ren,c=this.cam
+    const me=this.player,p=this.rides.host||me,r=this.ren,c=this.cam
     c.update(p,dt,innerWidth/innerHeight)
     this.ground.update(p,this.warp)
     this.ground.draw(c)
@@ -349,7 +382,7 @@ class Game {
     this.scenery.waterShow(p,this.time)
     drawRocketStage(this.actors,p)
     this.traffic.draw(this.actors,c,p)
-    this.online.draw(this.actors,c,p)
+    this.online.draw(this.actors,c,me)
     this.games.draw()
     this.cannon.draw(this.actors)
     if(p.shower)this.actors.sparks(p.shower)
@@ -359,9 +392,9 @@ class Game {
       if(v.smoking&&distance(p,v)<140)drawWreck(this.actors,v,this.time)
     }
     let model=null
+    if(me.walking&&me.car&&distance(me,me.car)<300)this.actors.vehicle(me.car,true,0,false)
     if(p.walking){
-      if(distance(p,p.car)<300)this.actors.vehicle(p.car,true,0,false)
-      if(c.mode!==3)this.actors.person(p)
+      if(c.mode!==3||p.strike)this.actors.person(p,0,0,c.mode===3)
     }else if(c.seat){
       this.actors.cockpit(p,c.seat)
     }else if(c.mode!==2||p.fall||p.wreck)model=this.actors.vehicle(p,true)
@@ -388,19 +421,23 @@ class Game {
     const p=this.player,input=this.games.held?{forward:0,turn:0,footBrake:true}:this.input.read()
     if(!this.paused&&!this.photo){
       this.time+=dt;this.cam.rear=input.rear
-      this.traffic.update(p,dt,this.time)
-      this.patrol.update(p,dt)
-      let left=dt
-      while(left>0){
-        const h=Math.min(1/60,left)
-        p.update(input,h,this.cam.yaw,this.weather===3?1:0);left-=h
+      this.traffic.update(this.rides.host||p,dt,this.time)
+      if(!p.riding){
+        this.patrol.update(p,dt)
+        let left=dt
+        while(left>0){
+          const h=Math.min(1/60,left)
+          p.update(input,h,this.cam.yaw,this.weather===3?1:0);left-=h
+        }
+        this.journey.update(dt)
       }
       this.cannon.update(p,dt)
-      this.journey.update(dt)
     }
     this.lobby.update(p,dt)
-    this.sound.update({speed:p.speed,throttle:p.throttle,skid:p.skid,walking:p.walking,rain:this.weather===3?1:0,
-      type:p.type,flight:p.flight?.mode==='loop'?null:p.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
+    this.rides.follow()
+    const vehicle=this.rides.host||p
+    this.sound.update({speed:vehicle.speed,throttle:vehicle.throttle||0,skid:vehicle.skid||0,walking:vehicle.walking,rain:this.weather===3?1:0,
+      type:vehicle.type,flight:vehicle.flight?.mode==='loop'?null:vehicle.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
       siren:p.siren?1:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),this.online.siren||0)},dt)
     if(!this.paused)this.draw(dt)
     else if(this.preview)this.previewScene()

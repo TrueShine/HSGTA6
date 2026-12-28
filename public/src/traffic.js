@@ -238,7 +238,7 @@ export class Traffic {
     }
     this.cars=[];this.people=[];this.near=[]
     this.pool=[];this.lastRef={x:Infinity,z:Infinity}
-    this.parked=[];this.userParked=[]
+    this.parked=[];this.userParked=[];this.peers=null
     this.exhibits=showCars()
     this.paintOffset=Math.random()
     this.forecourt=bays.filter(b=>b.type).map(b=>({...b,color:randomPaint(b.type),speed:0}))
@@ -422,16 +422,27 @@ export class Traffic {
       return
     }
   }
+  syncExhibits(pos){
+    if(distance(pos,rocketBay)>=235)return
+    for(const v of this.exhibits){
+      let taken=pos.demo?v.showSlot==='police':
+        pos.showSlot===v.showSlot||this.userParked.some(c=>c.showSlot===v.showSlot||distance(v,c)<2.6)
+      if(!pos.demo&&this.peers)for(const peer of this.peers.values()){
+        if(peer.ready&&peer.showSlot===v.showSlot){taken=true;break}
+      }
+      const index=this.parked.indexOf(v)
+      if(taken&&index>=0)this.parked.splice(index,1)
+      else if(!taken&&index<0){
+        this.parked.push(locate(this.w,v,0))
+      }
+    }
+  }
   parking(pos){
     const existing=this.parked
     this.parked=pos.demo?this.userParked.filter(v=>!onRocketPad(v.x,v.z)):this.userParked.slice()
     const rare=this.finds?.active
     if(rare&&!rare.path&&distance(pos,rare)<205)this.parked.push(rare)
-    if(distance(pos,rocketBay)<235)for(const v of this.exhibits){
-      if(pos.demo&&v.showSlot==='police')continue
-      if(!pos.demo&&(pos.showSlot===v.showSlot||this.userParked.some(c=>c.showSlot===v.showSlot||distance(v,c)<2.6)))continue
-      this.parked.push(v)
-    }
+    this.syncExhibits(pos)
     if(pos.type!=='roadster'&&distance(pos,rocketBay)<225&&!this.userParked.some(v=>distance(v,rocketBay)<5)){
       this.display??={...rocketBay,display:true,length:specs[rocketBay.type].length}
       this.parked.push(this.display)
@@ -776,6 +787,7 @@ export class Traffic {
     for(const p of this.people)if(!p.impact)placePedestrian(this.w,p)
     this.people=this.people.filter(p=>p.impact||distance(pos,p)<188)
     if(this.timer>.18){
+      if(this.peers)this.syncExhibits(pos)
       this.finds?.update(this,pos,this.timer)
       this.timer=0
       this.addCar(pos)

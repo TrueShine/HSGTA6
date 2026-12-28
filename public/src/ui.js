@@ -1,4 +1,5 @@
 import {Maps} from './map.js'
+import {openWardrobe} from './wardrobe.js'
 import {reloadTime} from './cannon.js'
 import {clockText,formatDistance} from './journey.js'
 import {distance,screenPoint,clamp} from './math.js'
@@ -45,7 +46,7 @@ const pad=n=>String(n).padStart(2,'0')
 const write=(id,value)=>{const e=el(id);if(e.textContent!==value)e.textContent=value}
 const btn=(text,action,primary=false)=>'<button class="btn '+(primary?'primary':'')+'" data-action="'+action+'">'+text+'</button>'
 const escapeText=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
-const bindings=[['W A S D','주행 · 걷기'],['Shift','부스트 · 달리기'],['Space','핸드브레이크 · 점프'],['조향 + Space','주행 중 드리프트'],['F','승하차'],['R / T','도로 복귀 · 차체 수리'],['드래그','시점 회전'],['C / V','1인칭 등 시점 변경 · 뒤 보기'],['H / N','경적 또는 순찰차 사이렌 · 음향'],['B / P','날씨 · 사진 모드'],['M / J / G','지도 · 미션 · 차고']]
+const bindings=[['W A S D','주행 · 걷기'],['Shift','부스트 · 달리기'],['Space','핸드브레이크 · 점프'],['조향 + Space','주행 중 드리프트'],['F','승하차 · 동승'],['Q','도보 공격 · 탱크 주포'],['K','옷장'],['R / T','도로 복귀 · 차체 수리'],['드래그','시점 회전'],['C / V','1인칭 등 시점 변경 · 뒤 보기'],['H / N','경적 또는 순찰차 사이렌 · 음향'],['B / P','날씨 · 사진 모드'],['M / J / G','지도 · 미션 · 차고']]
 bindings.push(['O','정차 후 오픈카 지붕 열기 · 닫기'],['X','360° 루프 출발선 이동 · 정차 후 방향 전환'],['E / Q','이착륙 · 로드스터 킥플립'],['Q','탱크 주포 발사'],['Shift / Space','비행 중 상승 · 하강'],['1 / 2 / 3 / 4','시연 코스 변경'])
 function missionRow(number,title,description,details,action){
   return '<div class="row"><span class="num">'+number+'</span><h3>'+title+'</h3><p>'+description+'</p>'+
@@ -85,7 +86,7 @@ export class UI {
       if(d.action)game.action(d.action)
       if(d.tab)this.open(d.tab)
       if(d.place&&this.select(this.j.places.find(p=>p.id===d.place)))this.maps.center(this.pick)
-      if(d.start&&!game.games?.mode){this.close();this.j.start(d.start)}
+      if(d.start&&!game.games?.mode&&!this.p.riding&&!game.rides?.pending){this.close();this.j.start(d.start)}
       if(d.vehicle)this.selectCar(d.vehicle)
       if(d.paint)this.selectCar(this.vehicle,d.paint)
       if(d.make)this.filterMake(d.make)
@@ -94,7 +95,7 @@ export class UI {
     })
     window.addEventListener('resize',()=>{
       if(this.tab==='map'||this.tab==='start')this.maps.draw()
-      if(this.tab==='start'||this.tab==='garage')this.g.preview=true
+      if(['start','garage','wardrobe'].includes(this.tab))this.g.preview=true
     })
     this.weather()
   }
@@ -111,6 +112,7 @@ export class UI {
     el('sound').setAttribute('aria-label',label);el('sound').title=label+' (N)'
   }
   open(tab) {
+    if(this.p.riding&&['missions','garage'].includes(tab))return
     if(tab==='garage'&&this.g.games?.mode)tab='missions'
     this.g.input?.clear()
     this.tab=tab;this.g.paused=true
@@ -123,6 +125,7 @@ export class UI {
     document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('active',b.getAttribute('data-tab')===tab))
     el('pane').hidden=tab==='map'||launch;el('mapPane').hidden=!el('pane').hidden
     el('pane').classList.toggle('showroom',tab==='garage')
+    el('pane').classList.toggle('dressing',tab==='wardrobe')
     el('pane').scrollTop=0
     if(launch){
       this.select(this.j.places[0])
@@ -133,6 +136,7 @@ export class UI {
       this.maps.open(this.p)
     }
     if(tab==='missions')this.missions()
+    if(tab==='wardrobe')openWardrobe(this)
     if(tab==='garage'){
       this.vehicle=garageId(this.p);this.color=this.p.color;this.numbers=new Map()
       if(this.p.registration)this.numbers.set(this.vehicle,this.p.registration)
@@ -349,6 +353,7 @@ export class UI {
   }
   settings(){
     const controls=matchMedia('(pointer:coarse)').matches?[
+      ['공격','도보 중 펀치 또는 발차기'],['옷장','캐릭터 의상 선택'],
       ['지붕 버튼','정차 후 오픈카 지붕 개폐'],['조이스틱 ↕','가속 · 제동 및 후진'],['조이스틱 ↔','차량 조향'],['도보 조이스틱','밀어서 이동 · 거리로 속도 조절'],
       ['오른쪽 페달','가속 · 브레이크로 정차'],['드리프트','주행 중 좌우로 조향하며 길게 누르기'],['360° 루프','직접 가속 · 조향 · 제동 / 다시 버튼으로 재도전'],['화면 드래그','시점 회전'],['하차 · 탑승','정차 후 차량에서 내리거나 타기']
     ]:bindings
@@ -381,10 +386,15 @@ export class UI {
   }
   updateControls(){
     const p=this.p
-    const available=p.walking?p.nearCar():null
-    const label=p.walking?(available?'탑승':'내 차'):'하차'
-    el('boarding').hidden=!available||available===p.car
-    if(available&&available!==p.car)write('boarding',(available.patrol?'순찰차':vehicleNames[available.type])+' · 탑승 가능')
+    const available=p.walking&&!p.riding?p.nearCar():null
+    const shared=p.walking&&!p.riding?this.g.rides?.near(available):null
+    const label=!p.walking||p.riding?'하차':shared?.seat==='passenger'?'동승':shared?'운전':available?'탑승':'내 차'
+    const hud=el('hud')
+    hud.classList.toggle('riding',!!p.riding)
+    el('boarding').hidden=!p.riding&&!shared&&(!available||available===p.car)
+    if(p.riding)write('boarding',(this.g.rides.host?.name||'운전자')+'님과 동승 중')
+    else if(shared)write('boarding',shared.name+'님 · '+(shared.full?'동승석 만석':shared.seat==='drive'?'차량 바꿔 타기':'조수석 동승'))
+    else if(available&&available!==p.car)write('boarding',(available.patrol?'순찰차':vehicleNames[available.type])+' · 탑승 가능')
     write('enterLabel',label);write('getIn',label)
     if(this.touchWalking===p.walking)return
     // The stick stays under the same thumb. Jump and sprint change roles
@@ -551,7 +561,7 @@ export class UI {
     el('power').style.width=(p.boost*100)+'%'
     el('charge').style.visibility=p.type==='bus'?'hidden':'visible'
     el('nav').hidden=!j.target
-    const dest=j.target||(p.walking&&!p.nearCar()?p.car:null)
+    const dest=j.target||(p.walking&&!p.riding&&!p.nearCar()?p.car:null)
     el('flag').hidden=!dest
     if(j.target){
       write('navName',j.target.name)

@@ -66,7 +66,10 @@ test('the four axle pairs of the APC steer progressively at the front and rotate
 test('the motorcycle forks steer with the front wheel, and only the occupied bike has a rider',()=>{
   const r=renderer(),parked=r.render({type:'bike'},false),riding=r.render({type:'bike',steer:.9,wheel:.8})
   assert.equal(parked.length,3);assert.equal(riding.length,4)
-  assert.equal(riding.at(-1).key,'special-bike-rider')
+  assert.equal(riding.at(-1).key,'special-bike-rider-0')
+  const changed=r.render({type:'bike',outfit:1})
+  assert.notDeepEqual(changed.at(-1).mesh.u,riding.at(-1).mesh.u)
+  assert.equal(changed[1].mesh,riding[1].mesh)
   assert.equal(riding[0].frame[2],riding[1].frame[2]);assert.ok(riding[0].frame[2]>.2)
   assert.equal(riding[2].frame[2],0)
   assert.ok(extent(vertices(riding[3].mesh),1)[1]>1.55)

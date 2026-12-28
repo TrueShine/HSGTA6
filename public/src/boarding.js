@@ -4,7 +4,7 @@ import {flatbed} from './fleet.js'
 const boardingSpeed=1.35
 const rememberedLimit=8
 
-function distanceToDoor(driver,car) {
+export function distanceToDoor(driver,car) {
   const spec=specs[car?.type]
   if(!spec||Math.abs((driver.lift||0)-(car.lift||0))>=2.4||car.impact||car.done||Math.abs(car.speed||0)>boardingSpeed) return Infinity
   const dx=driver.x-car.x,dz=driver.z-car.z
@@ -81,7 +81,7 @@ export function boardVehicle(driver,target) {
     color:target.color??paints[0],route:target.route??(target.type==='bus'?'220':''),
     destination:target.destination??'',damage:Array.from(target.damage||[]).slice(-16),
     wheel:target.wheel||0,rearWheel:target.rearWheel||0,boost:target.boost??1,car:null,walking:false,
-    speed:0,lateral:0,roll:0,pitch:0,steer:0,jump:0,vy:0,skid:0,stride:0,
+    speed:0,lateral:0,roll:0,pitch:0,steer:0,jump:0,vy:0,skid:0,stride:0,strike:0,
     throttle:0,braking:false,boosting:false,impact:null,lastSafe:target.roof?driver.lastSafe:{x,z,heading,lift:target.lift||0}
   })
   return true

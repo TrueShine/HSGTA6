@@ -20,6 +20,22 @@ const palettes = [
   ['#948798','#ada1ae','#645969','#494856','#d9d9d7','#e4d6db','#c59986','#302a30'],
 ];
 
+const wardrobe=[
+  ['바시티 재킷',...palettes[0].slice(0,6)],
+  ['코랄 반소매 티','#d86654','#e78266','#b94b45','#eee0c0','#e5dfcc','#fff0cd'],
+  ['그레이 후드티','#adb4ad','#c1c6be','#727d77','#3c454b','#e5dfcc','#dfdbc4'],
+  ['올리브 필드 재킷','#737952','#828866','#515b40','#574840','#e5dfcc','#bbad78'],
+  ['연청 데님 재킷','#7396af','#89acc1','#425f77','#d9c7a5','#e5dfcc','#dfc49a'],
+  ['네이비 트랙수트','#293d67','#344c79','#1f2d50','#293951','#e5dfcc','#bdf5db'],
+];
+const outfitPalettes=wardrobe.map(v=>[...v.slice(1),...palettes[0].slice(6)]);
+export const outfits=wardrobe.map(([name,body,sleeve,,trousers])=>({name,colors:[body,sleeve,trousers]}));
+const worn=outfit=>Number.isInteger(outfit)&&outfitPalettes[outfit]||outfitPalettes[0];
+export function ridingClothes(outfit){
+  const [body,sleeve,trim,pants,,accent,skin]=worn(outfit);
+  return {body,sleeve,trim,pants,accent,forearm:outfit===1?skin:sleeve};
+}
+
 // y, horizontal radius, front/back radius, centre z
 const jacketRings = [
   [.072,.154,.103,.010], [.101,.163,.108,.009], [.135,.178,.118,.007],
@@ -114,6 +130,51 @@ function jacketDetails(mesh,body,sides,p,variant) {
     return body([x,y,z+direction*(depth+offset)]);
   };
   const front=shell(-1,.0025), back=shell(1,.0045);
+  const style=outfitPalettes.indexOf(p);
+  if(style>0){
+    // Stitch several short sections so a long seam follows the curved cloth.
+    const seam=(map,a,b,width,color,sign)=>{
+      const at=t=>[mix(a[0],b[0],t),mix(a[1],b[1],t)];
+      for(let i=0;i<7;i++)ribbon(mesh,map,at(i/7),at((i+1)/7),width,color,sign);
+    };
+    if(style===1){
+      // A crew neck, contrast shoulder tape and a stitched chest pocket.
+      rings(mesh,body,[[.492,.094,.077],[.512,.088,.071],[.521,.079,.064]],sides,p[2],.8);
+      for(const s of [-1,1])seam(back,[s*.064,.486],[s*.173,.462],.012,p[5],1);
+      panel(mesh,front,[[.047,.390],[.116,.390],[.116,.325],[.081,.308],[.047,.325]],p[1],-1);
+      ribbon(mesh,front,[.048,.385],[.115,.385],.006,p[5],-1);
+    }else if(style===2){
+      const hood=([x,y,z])=>body([x,y,z+.079]);
+      rings(mesh,hood,[[.348,.040,.037],[.400,.108,.076],[.482,.120,.086],[.552,.099,.069]],
+        10,[p[2],p[0],p[1]],.8,true,true);
+      panel(mesh,front,[[-.125,.152],[.125,.152],[.123,.175],[.076,.235],[-.076,.235],[-.125,.175]],p[1],-1);
+      for(const s of [-1,1])seam(front,[s*.045,.503],[s*.055,.405],.007,p[5],-1);
+    }else if(style===5){
+      for(const s of [-1,1]){
+        for(const y of [.384,.415]){
+          seam(front,[0,y-.055],[s*.183,y],.014,p[5],-1);
+          seam(back,[0,y-.055],[s*.183,y],.014,p[5],1);
+        }
+      }
+      seam(front,[0,.121],[0,.494],.009,p[2],-1);
+      rings(mesh,body,[[.484,.107,.083],[.529,.081,.068],[.554,.067,.059]],sides,p[0],.86);
+    }else{
+      // Field pockets have boxed flaps. The denim yoke follows the shoulder curve.
+      for(const s of [-1,1]){
+        panel(mesh,front,[[s*.018,.490],[s*.087,.493],[s*.089,.448],[s*.050,.416]],p[1],-1);
+        const heights=style===3?[.393,.258]:[.383];
+        for(const y of heights){
+          panel(mesh,front,[[s*.049,y],[s*.144,y],[s*.141,y-.069],[s*.090,y-.079],[s*.049,y-.068]],p[1],-1);
+          panel(mesh,shell(-1,.008),[[s*.046,y+.004],[s*.147,y+.004],[s*.143,y-.022],[s*.093,y-.028],[s*.049,y-.021]],p[2],-1);
+          disc(mesh,shell(-1,.012),s*.096,y-.013,.0048,.0048,-1,p[5],6);
+        }
+        seam(back,[0,.403],[s*.178,.447],style===4?.013:.007,p[5],1);
+      }
+      seam(front,[0,.113],[0,.500],.009,p[2],-1);
+      for(let i=0;i<5;i++)disc(mesh,shell(-1,.012),0,.158+i*.074,.005,.005,-1,p[5],6);
+    }
+    return;
+  }
   const zipper=hero?'#a7a99e':trim;
   for (let i=1;i<jacketRings.length-1;i++) {
     ribbon(mesh,front,[0,jacketRings[i-1][0]],[0,jacketRings[i][0]],hero?.009:.006,zipper,-1);
@@ -279,9 +340,9 @@ function legPose(phase,stride,side,airborne) {
   return {ankle,foot};
 }
 
-function kneeAt(hip,ankle) {
+function kneeAt(hip,ankle,forward=[0,0,-1]) {
   const vector=sub(ankle,hip), dist=Math.hypot(...vector), dir=normalize(vector);
-  const forward=[0,0,-1], bend=normalize(sub(forward,mul(dir,dot(forward,dir))));
+  const bend=normalize(sub(forward,mul(dir,dot(forward,dir))));
   const thigh=.431, shin=.417, along=clamp((thigh*thigh-shin*shin+dist*dist)/(2*dist),0,dist);
   return add(hip,add(mul(dir,along),mul(bend,Math.sqrt(Math.max(0,thigh*thigh-along*along)))));
 }
@@ -328,19 +389,22 @@ function sneaker(mesh,foot,p,hero,side) {
   return bottom;
 }
 
-function trousers(mesh,hip,pose,side,p,hero) {
-  const {ankle,foot}=pose, knee=kneeAt(hip,ankle), sides=hero?9:6;
+function trousers(mesh,hip,pose,side,p,hero,kneeBend=undefined) {
+  const {ankle,foot}=pose, knee=kneeAt(hip,ankle,kneeBend), sides=hero?9:6;
   const upper=loftLimb(mesh,knee,hip,hero?[
     [-.075,.067,.073],[.080,.076,.078],[.47,.086,.092],[.81,.096,.104],[1.05,.088,.099],
   ]:[[-.08,.064,.066],[.50,.080,.089],[1.05,.086,.095]],sides,p[3]);
   loftLimb(mesh,ankle,knee,hero?[
     [.067,.046,.047],[.113,.058,.057],[.19,.059,.062],[.48,.065,.066],[.83,.071,.071],[1.06,.067,.070],
   ]:[[.065,.046,.046],[.27,.058,.060],[1.06,.068,.068]],sides,hero?[p[2],p[3],p[3],p[3],p[3]]:p[3]);
-  if(hero) {
+  if(hero&&(p===outfitPalettes[0]||p===outfitPalettes[3])) {
     const cargo=(z,y)=>upper.map([side*(.085+.019*(y/upper.length-.5)),y,z]);
-    panel(mesh,cargo,[[-.043,.137],[.049,.140],[.053,.228],[-.041,.231]],'#384650',-side);
-    panel(mesh,cargo,[[-.044,.224],[.052,.222],[.052,.246],[-.041,.249]],'#54616a',-side);
+    panel(mesh,cargo,[[-.043,.137],[.049,.140],[.053,.228],[-.041,.231]],p===outfitPalettes[0]?'#384650':p[3],-side);
+    panel(mesh,cargo,[[-.044,.224],[.052,.222],[.052,.246],[-.041,.249]],p===outfitPalettes[0]?'#54616a':p[2],-side);
     ribbon(mesh,cargo,[.027,.228],[.044,.227],.006,p[5],-side);
+  }else if(p===outfitPalettes[5]){
+    const seam=(z,y)=>upper.map([side*(.086+.019*(y/upper.length-.5)),y,z]);
+    for(const z of [-.012,.012])ribbon(mesh,seam,[z,.087],[z,.348],.008,p[5],-side);
   }
   return sneaker(mesh,foot,p,hero,side);
 }
@@ -355,6 +419,10 @@ function arm(mesh,body,phase,stride,side,p,hero,airborne) {
   const lowerAngle=upperAngle-elbowFlex;
   const wrist=add(elbow,[-side*(.018+.009*stride),-.232*Math.cos(lowerAngle),.232*Math.sin(lowerAngle)]);
   const forearm=sleeves(mesh,shoulder,elbow,wrist,side,p,hero);
+  relaxedHand(mesh,forearm,side,p,hero);
+}
+
+function relaxedHand(mesh,forearm,side,p,hero) {
   const hand=([x,y,z])=>forearm.map([x,-.010+y,z-.004]);
   rings(mesh,hand,[[-.107,.017,.023],[-.090,.029,.033],[-.045,.032,.036],[-.006,.024,.025]],
     hero?7:5,p[6],.84,true,true);
@@ -370,17 +438,28 @@ function arm(mesh,body,phase,stride,side,p,hero,airborne) {
 
 function sleeves(mesh,shoulder,elbow,wrist,side,p,hero) {
   const sides=hero?9:6;
+  if(p===outfitPalettes[1]){
+    loftLimb(mesh,elbow,shoulder,[[-.085,.048,.049],[.18,.052,.052],[.62,.060,.060]],sides,p[6]);
+    loftLimb(mesh,elbow,shoulder,[[.35,.069,.068],[.40,.071,.070],[.89,.083,.084],[1.08,.061,.064],[1.14,.034,.036]],
+      sides,[p[2],p[1],p[1],p[1]],true);
+    return loftLimb(mesh,wrist,elbow,[[-.06,.027,.033],[.19,.035,.043],[.68,.054,.053],[1.09,.048,.048]],sides,p[6]);
+  }
   const sleeve=loftLimb(mesh,elbow,shoulder,hero?[
     [-.09,.063,.066],[.15,.067,.073],[.56,.075,.079],[.87,.082,.085],[1.03,.077,.079],[1.10,.060,.064],[1.14,.032,.034],
   ]:[[-.10,.059,.064],[.66,.072,.077],[1.10,.046,.051]],sides,p[1],true);
   const forearm=loftLimb(mesh,wrist,elbow,hero?[
     [-.03,.042,.045],[.12,.044,.047],[.15,.053,.054],[.47,.059,.061],[.86,.065,.068],[1.07,.064,.066],
   ]:[[-.02,.039,.042],[.15,.047,.048],[1.07,.060,.064]],sides,hero?[p[2],p[5],p[1],p[1],p[1]]:[p[2],p[1]]);
-  if(hero) {
+  if(p===outfitPalettes[0]) {
     const sleevePatch=(z,y)=>sleeve.map([side*(.073+.015*(y/sleeve.length-.55)),y,z]);
     panel(mesh,sleevePatch,[[-.028,.139],[.024,.139],[.031,.184],[.021,.197],[-.022,.197],[-.030,.182]],p[2],-side);
     ribbon(mesh,sleevePatch,[-.016,.160],[.014,.177],.0066,p[5],-side);
     rings(mesh,forearm.map,[[.014,.044,.047],[.018,.045,.047]],sides,'#a38c6c');
+  }else if(p===outfitPalettes[4]||p===outfitPalettes[2]){
+    rings(mesh,forearm.map,[[.006,.046,.048],[.012,.051,.052],[.040,.054,.054],[.049,.050,.052]],sides,p[2],.85);
+  }else if(p===outfitPalettes[5]){
+    const seam=(z,y)=>sleeve.map([side*(.068+.017*y/sleeve.length),y,z]);
+    for(const z of [-.013,.013])ribbon(mesh,seam,[z,.044],[z,.247],.008,p[5],-side);
   }
   return forearm;
 }
@@ -389,10 +468,10 @@ function sleeves(mesh,shoulder,elbow,wrist,side,p,hero) {
  * Append a posed adult to mesh. Variant 0 is the driver, 1–6 are town residents.
  * Phase is gait-cycle radians. Stride ranges from idle (0) to sprint (1).
  */
-export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false) {
+export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false,outfit=0) {
   stride=clamp(stride,0,1);
   variant=((Math.trunc(variant)%palettes.length)+palettes.length)%palettes.length;
-  const hero=variant===0,p=palettes[variant],sides=hero?12:8;
+  const hero=variant===0,p=hero?worn(outfit):palettes[variant],sides=hero?12:8;
   const soles=[];
   let soleScale=point=>point;
   if(!hero) {
@@ -429,6 +508,82 @@ export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false) {
   return soles;
 }
 
+function easeStrike(start,end,t) {
+  const k=clamp((t-start)/(end-start),0,1);
+  return k*k*(3-2*k);
+}
+
+// The glove-free hand closes around the same wrist that anchors the jacket cuff.
+function strikeArm(mesh,body,side,p,raised,reach,kick) {
+  const shoulder=body([side*.209,.470,0]);
+  const throwArm=side>0&&!kick, guard=raised+reach;
+  const upper=.048-side*.045 + (throwArm?.07:.56)*raised + (throwArm?1.77:kick?-.26:.82)*reach;
+  const flex=.16 + (throwArm?1.85:1.97)*raised + (throwArm?.16:kick?1.31:1.99)*reach;
+  const spread=.044+.077*raised+(throwArm?.086:kick?.092:.019)*reach;
+  const elbow=add(shoulder,[side*spread,-.274*Math.cos(upper),-.274*Math.sin(upper)]);
+  const foreAngle=upper+flex;
+  const wrist=add(elbow,[-side*(.018+.045*guard),-.232*Math.cos(foreAngle),-.232*Math.sin(foreAngle)]);
+  const forearm=sleeves(mesh,shoulder,elbow,wrist,side,p,true);
+  const hand=([x,y,z])=>forearm.map([x,y-.008,z-.002]);
+  rings(mesh,hand,[[mix(-.106,-.080,guard),.023,.030],[-.066,.039,.040],
+    [-.033,.041,.039],[-.006,.026,.026]],8,p[6],.78,true,true);
+  const thumb=q=>hand([q[0]-side*.029,q[1]-.036,q[2]-.014]);
+  rings(mesh,thumb,[[-.025,.011,.014],[0,.015,.020],[.020,.009,.012]],6,p[6],.88,true,true);
+}
+
+// Pose in avatar space, with the supporting shoe at y=0 and forward at -Z.
+export function buildStrikePose(mesh,kind,t,firstPerson=false,outfit=0) {
+  const kick=kind==='kick',p=worn(outfit);
+  t=clamp(t,0,1);
+  const chamber=easeStrike(0,.20,t)*(1-easeStrike(.20,.46,t));
+  const retract=easeStrike(.46,.69,t)*(1-easeStrike(.69,1,t));
+  const raised=chamber+.76*retract;
+  const reach=easeStrike(.20,.46,t)*(1-easeStrike(.46,.69,t));
+  const active=raised+reach;
+  const hipY=.928-.047*raised-(kick?.025:.051)*reach;
+  const sway=kick?-.079*active:-.041*reach+.018*raised;
+  const drift=kick?.026*reach:-.076*reach+.026*raised;
+  const yaw=(kick?-.20:-.28)*raised+(kick?-.14:.62)*reach;
+  const lean=(kick?.23:-.20)*reach-.047*raised;
+  const cy=Math.cos(yaw),sy=Math.sin(yaw),cx=Math.cos(lean),sx=Math.sin(lean);
+  const body=([x,y,z])=>{
+    const v=y*sx+z*cx;
+    return [sway+x*cy+v*sy,hipY+y*cx-z*sx,drift-x*sy+v*cy];
+  };
+  const soles=[];
+  if(!firstPerson)rings(mesh,body,[[-.066,.128,.091,.009],[-.009,.151,.108,.010],[.101,.145,.103,.010]],12,p[3],.8);
+  for(const side of [-1,1]){
+    const hip=[sway+side*.092,hipY,.010+drift*.35];
+    let shoe=legPose(0,0,side,false),bend;
+    if(kick&&side>0){
+      const ankle=[.095+.125*active,.092+.56*raised+1.194*reach,.012-.143*raised-.721*reach];
+      const pitch=.30*raised+.67*reach;
+      const foot=([x,y,z])=>add(ankle,[x,y*Math.cos(pitch)-z*Math.sin(pitch),y*Math.sin(pitch)+z*Math.cos(pitch)]);
+      shoe={ankle,foot};
+      // Keep the knee on the same side of the leg as the ankle rises past hip height.
+      bend=[0,hip[2]-ankle[2],ankle[1]-hip[1]];
+    }else if(!kick&&side>0&&active>0){
+      const rest=shoe,pivot=rest.foot([0,-.092,-.191]),angle=.32*reach+.07*raised;
+      const roll=point=>{
+        const [x,y,z]=sub(point,pivot);
+        return add(pivot,[x,y*Math.cos(angle)+z*Math.sin(angle),z*Math.cos(angle)-y*Math.sin(angle)]);
+      };
+      shoe={ankle:roll(rest.ankle),foot:q=>roll(rest.foot(q))};
+    }
+    if(!firstPerson||(kick&&side>0))soles.push(...trousers(mesh,hip,shoe,side,p,true,bend));
+    else for(const [x,z] of [[-.055,-.051],[.055,-.051],[0,-.191],[0,.089],[0,-.051]]){
+      soles.push(shoe.foot([x,-.092,z]));
+    }
+  }
+  if(!firstPerson){
+    jacket(mesh,body,12,p,0);
+    const chin=body([0,.609,-.003]),a=yaw*.23;
+    head(mesh,([x,y,z])=>add(chin,[x*Math.cos(a)+z*Math.sin(a),y,-x*Math.sin(a)+z*Math.cos(a)]),p,0,true);
+  }
+  for(const side of [-1,1])strikeArm(mesh,body,side,p,raised,reach,kick);
+  return soles;
+}
+
 function jacket(mesh,body,sides,p,variant) {
   const hero=variant===0;
   rings(mesh,body,[[.042,.147,.100,.010],[.080,.157,.107,.009],[.107,.151,.101,.010]],sides,
@@ -436,7 +591,7 @@ function jacket(mesh,body,sides,p,variant) {
   const levels=hero?jacketRings:[jacketRings[0],jacketRings[2],jacketRings[4],jacketRings[6],jacketRings[7]];
   rings(mesh,body,levels,sides,hero?[p[2],p[0],p[0],p[0],p[0],p[0],p[2]]:[p[2],p[0],p[0],p[0]],.76,true,true);
   rings(mesh,body,[[.505,.073,.064],[.542,.064,.058],[.610,.050,.052,-.003]],sides,p[6],.90);
-  if (hero) {
+  if (hero&&p!==outfitPalettes[1]) {
     rings(mesh,body,[[.491,.101,.083],[.518,.100,.083],[.542,.081,.067]],sides,p[2],.81);
   }
   jacketDetails(mesh,body,sides,p,variant);
@@ -446,14 +601,18 @@ function jacket(mesh,body,sides,p,variant) {
 // jacket, glasses and haircut, with the spine reclined but the head upright.
 const seated=([x,y,z])=>[x,y*.976-z*.218,y*.218+z*.976];
 export const steeringHub=[0,.319,-.419];
-export function buildSeatedDriver(mesh) {
-  const p=palettes[0];
+export function buildSeatedDriver(mesh,outfit=0,passenger=false) {
+  const p=worn(outfit);
   rings(mesh,seated,[[-.066,.139,.090],[-.014,.163,.101],[.105,.147,.108]],10,p[3]);
   for(const side of [-1,1]){
     const hip=[side*.093,0,0],knee=[side*.122,.070,-.374],ankle=[side*.115,-.132,-.714];
     loftLimb(mesh,knee,hip,[[-.09,.060,.059],[.1,.073,.070],[.8,.092,.083],[1.08,.087,.081]],8,p[3],true);
     loftLimb(mesh,ankle,knee,[[.01,.049,.047],[.64,.063,.062],[1.1,.068,.068]],8,p[3],true);
     sneaker(mesh,v=>add(ankle,v),p,false,side);
+    if(passenger){
+      const shoulder=seated([side*.209,.470,0]),elbow=[side*.231,.213,.070],wrist=[side*.130,.099,-.153];
+      relaxedHand(mesh,sleeves(mesh,shoulder,elbow,wrist,side,p,true),side,p,true);
+    }
   }
   jacket(mesh,seated,12,p,0);
   const chin=seated([0,.590,-.067]);
@@ -463,15 +622,15 @@ export function buildSeatedDriver(mesh) {
     return seated([x,y,z-r-.009]);
   };
   for(let i=0;i<9;i++){
-    const point=t=>[mix(-.145,.134,t),mix(.510,.106,t)];
+    const point=t=>[(passenger?-1:1)*mix(-.145,.134,t),mix(.510,.106,t)];
     ribbon(mesh,belt,point(i/9),point((i+1)/9),.046,'#20262a',-1);
   }
 }
 
 // Wheel-local coordinates let the exterior and the cockpit share a grip.
 // A two-link solve bends the elbows down and out as the wrists follow the rim.
-export function buildDrivingArms(mesh,turn) {
-  const p=palettes[0];
+export function buildDrivingArms(mesh,turn,outfit=0) {
+  const p=worn(outfit);
   for(const side of [-1,1]){
     const a=turn+side*.24,c=Math.cos(a),s=Math.sin(a);
     const grip=([x,y,z])=>{

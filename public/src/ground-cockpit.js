@@ -2,6 +2,7 @@
 import {groundSpecials} from './special-ground.js'
 import {tint} from './mesh.js'
 import {TAU} from './math.js'
+import {ridingClothes} from './people.js'
 
 const black='#252b2a',rubber='#353a37',enamel='#687061',silver='#aeb3a6',marks='#e0e3ba',iron='#646e67'
 function dial(m,x,y,z,r){
@@ -82,7 +83,8 @@ function carrierCab(m,color){
   for(const a of [-1.43,1.43,3.14])m.beam([0,-.485,-.32],p(a),.013,iron)
   m.box(0,-.485,-.31,.085,.056,.035,rubber)
 }
-function bikeCab(m,color){
+function bikeCab(m,color,outfit){
+  const {forearm,pants}=ridingClothes(outfit)
   const initial=m.count,[x,y,z]=groundSpecials.bike.eye
   groundSpecials.bike.build(m,color)
   // Keep nose, mirrors, fairings and tank identical to the exterior model.
@@ -108,14 +110,14 @@ function bikeCab(m,color){
     m.box(s*.171,-.419,-.422,.043,.030,.034,black)
     m.box(s*.177,-.403,-.416,.019,.006,.013,'#b73f36')
     m.beam([s*.275,-.403,-.372],[s*.221,-.396,-.420],.029,'#252e32')
-    m.beam([s*.228,-.437,-.357],[s*.274,-.54,-.123],.042,'#394852')
-    m.beam([s*.127,-.595,.220],[s*.212,-.743,-.075],.075,'#34404a')
+    m.beam([s*.228,-.437,-.357],[s*.274,-.54,-.123],.042,forearm)
+    m.beam([s*.127,-.595,.220],[s*.212,-.743,-.075],.075,pants)
     m.box(s*.205,-.901,.023,.098,.07,.21,'#22292d')
   }
   m.box(0,-.617,-.19,.064,.009,.061,silver)
 }
-export function buildGroundCockpit(mesh,type,color){
+export function buildGroundCockpit(mesh,type,color,outfit=0){
   if(type==='tank')tankCab(mesh,color)
   else if(type==='apc')carrierCab(mesh,color)
-  else if(type==='bike')bikeCab(mesh,color)
+  else if(type==='bike')bikeCab(mesh,color,outfit)
 }

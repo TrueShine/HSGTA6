@@ -1,6 +1,7 @@
 // Original fictional vehicles. X is right, Y is up and -Z is forward.
 import {tint} from './mesh.js'
 import {multiply,pose,TAU} from './math.js'
+import {ridingClothes} from './people.js'
 
 const sides=[-1,1],rubber='#22282a',tread='#343a3a',iron='#505955',hub='#68705c'
 const deep='#2e3530',glass='#354f58',lamp='#ffefd1',red='#d4463d',alloy='#bbc3c4'
@@ -312,21 +313,22 @@ function bikeWheel(m,rear){
     m.box(sx+.008,.113*Math.cos(a),.113*Math.sin(a),.003,.009,.009,rubber)
   }
 }
-function rider(m){
-  const blackTrim='#383c3b',suit='#34404a',panel='#526272',boot='#20282c',helmet='#e3e6da',visor='#283f4a'
-  round(m,0,.846,.274,.125,.107,.126,suit)
+function rider(m,outfit){
+  const blackTrim='#383c3b',boot='#20282c',helmet='#e3e6da',visor='#283f4a'
+  const {body:suit,sleeve,trim,pants,accent,forearm}=ridingClothes(outfit)
+  round(m,0,.846,.274,.125,.107,.126,pants)
   pod(m,[[-.165,0,1.19,0,0],[-.125,0,1.17,.112,.118],[-.018,0,1.12,.161,.170],[.126,0,1.005,.141,.141],[.245,0,.923,.116,.104],[.29,0,.89,0,0]],suit)
   for(const s of sides){
-    m.beam([s*.088,.87,.23],[s*.217,.654,-.026],.078,suit)
-    round(m,s*.206,.648,-.025,.069,.072,.075,panel)
+    m.beam([s*.088,.87,.23],[s*.217,.654,-.026],.078,pants)
+    round(m,s*.206,.648,-.025,.069,.072,.075,trim)
     m.beam([s*.209,.646,-.018],[s*.183,.427,.154],.048,boot)
     round(m,s*.181,.414,.113,.051,.043,.104,boot)
-    round(m,s*.146,1.177,-.037,.068,.066,.078,panel)
-    m.beam([s*.142,1.175,-.035],[s*.232,1.006,-.005],.05,suit)
-    m.beam([s*.232,1.006,-.004],[s*.252,.904,-.39],.037,suit)
-    m.beam([s*.225,1.038,-.015],[s*.239,.992,-.072],.038,panel)
+    round(m,s*.146,1.177,-.037,.068,.066,.078,sleeve)
+    m.beam([s*.142,1.175,-.035],[s*.232,1.006,-.005],.05,sleeve)
+    m.beam([s*.232,1.006,-.004],[s*.252,.904,-.39],.037,forearm)
+    m.beam([s*.225,1.038,-.015],[s*.239,.992,-.072],.038,trim)
     round(m,s*.251,.893,-.413,.041,.037,.051,boot)
-    m.beam([s*.094,1.258,-.108],[s*.14,1.204,-.055],.012,'#d3dc61')
+    m.beam([s*.094,1.258,-.108],[s*.14,1.204,-.055],.012,accent)
   }
   round(m,0,1.298,-.133,.075,.085,.072,boot)
   round(m,0,1.44,-.163,.115,.139,.13,helmet,1)
@@ -369,6 +371,6 @@ export function drawGroundParts(actors,v,body,dist,occupied){
     push(part('bike-fork',bikeFork),fork)
     push(part('bike-rim-front',m=>bikeWheel(m,false)),multiply(fork,pose(0,0,0,0,-angle)))
     push(part('bike-rim-rear',m=>bikeWheel(m,true)),pose(0,.314,.71,0,-(v.rearWheel??angle)))
-    if(occupied)push(part('bike-rider',rider))
+    if(occupied)push(part('bike-rider-'+(v.outfit||0),m=>rider(m,v.outfit)))
   }
 }

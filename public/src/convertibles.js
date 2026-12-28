@@ -31,7 +31,7 @@ export const convertibles=Object.fromEntries(Object.entries(definitions).map(([i
 const seat=d=>[-d.width*.235,d.height-.884,d.headerTop+.28]
 export function drawDriverArms(actors,frame,v,dist=0,inside=false){
   const step=Math.round(clamp(v.steer||0,-1,1)*9)
-  const arms=actors.geometry('driver-arms-'+step,m=>buildDrivingArms(m,-step*.082))
+  const arms=actors.geometry('driver-arms-'+step+'-'+(v.outfit||0),m=>buildDrivingArms(m,-step*.082,v.outfit))
   actors.r.push(arms,frame,!inside&&dist<45)
 }
 export function drawConvertible(actors,body,v,dist,occupied){
@@ -49,8 +49,12 @@ export function drawConvertible(actors,body,v,dist,occupied){
   if(!occupied||dist>=100)return
   const [x,y,z]=seat(d)
   const hips=multiply(body,pose(x,y,z))
-  actors.r.push(actors.geometry('seated-driver',buildSeatedDriver),hips,dist<45)
+  actors.r.push(actors.geometry('seated-driver-'+(v.outfit||0),m=>buildSeatedDriver(m,v.outfit)),hips,dist<45)
   drawDriverArms(actors,multiply(hips,pose(steeringHub[0],steeringHub[1],steeringHub[2])),v,dist)
+  if(v.passenger){
+    const rider=actors.geometry('passenger-'+(v.passengerOutfit||0),m=>buildSeatedDriver(m,v.passengerOutfit,true))
+    actors.r.push(rider,multiply(body,pose(-x,y,z)),dist<45)
+  }
 }
 // Fit both axles exactly; the front and rear overhangs vary independently.
 function mapLength(z,from,to){

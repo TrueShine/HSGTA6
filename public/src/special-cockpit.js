@@ -8,11 +8,11 @@ import {digitalNumerals,drawDigits} from './cockpit-trim.js'
 // These interiors are built in the pilot's eye frame, just like the car interiors.
 // Keep a single painted cockpit while switching through the special fleet.
 export function drawSpecialCockpit(a,v,seat){
-  const air=isAircraft(v.type),bike=v.type==='bike',key=v.type+v.color
+  const air=isAircraft(v.type),bike=v.type==='bike',key=v.type+v.color+(bike?'-'+(v.outfit||0):'')
   if(a.interior?.key!==key){
     if(a.interior)for(const part of a.interior.parts)a.r.dispose(part)
     const mesh=new Mesh(),build=air?buildAircraftCockpit:buildGroundCockpit
-    build(mesh,v.type,v.color)
+    build(mesh,v.type,v.color,v.outfit)
     const digits=bike?digitalNumerals(.024):[]
     a.interior={key,parts:[mesh,...digits].map(m=>a.r.upload(m))}
   }

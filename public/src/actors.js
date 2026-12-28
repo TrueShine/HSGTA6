@@ -2,7 +2,7 @@ import {pose,multiply,clamp} from './math.js'
 import {Mesh} from './mesh.js'
 import {buildCar,buildWheel,carSpec} from './vehicles.js'
 import {buildBus,buildBusWheel,busSpec} from './buses.js'
-import {buildPerson} from './people.js'
+import {buildPerson,buildStrikePose} from './people.js'
 import {buildX5,x5Spec} from './x5.js'
 import {buildCountryman,countrymanSpec} from './countryman.js'
 import {buildRexton,rextonSpec} from './rexton.js'
@@ -136,7 +136,7 @@ export function vehicleFrame(w,v){
 export class Actors {
   constructor(r,world,atlas){
     this.r=r;this.w=world;this.atlas=atlas
-    this.cache=new Map();this.people=new Map();this.plates=new Map();this.normals=new Map();this.paintCache=new Set()
+    this.cache=new Map();this.people=new Map();this.avatars=new Map();this.plates=new Map();this.normals=new Map();this.paintCache=new Set()
   }
   geometry(key,build,finish='') {
     if(!this.cache.has(key)){
@@ -306,18 +306,28 @@ export class Actors {
       this.r.push(particle,pose(x,y,z,dir,a,0,clamp((.72-t)*1.6,.08,1.12)),false)
     }
   }
-  person(v,variant=0,dist=0){
+  person(v,variant=0,dist=0,firstPerson=false){
     const hero=variant===0
     const stride=(v.stride||0)>.09?(v.stride>.68?1:.51):0
     const air=(v.jump||0)>.03||v.impact?.air>.18,frames=hero?32:12
-    const frame=stride||air?Math.round((v.phase||0)/(2*Math.PI)*frames)%frames:0
-    const key=[variant,frame,stride,air].join('/')
-    if(!this.people.has(key)){
+    const action=hero&&!air&&!v.impact&&v.strike?(v.strike<0?'kick':'punch'):''
+    if(firstPerson&&!action)return
+    const outfit=hero?v.outfit||0:0,poses=hero?this.avatars:this.people
+    const frame=action?Math.round(Math.abs(v.strike)*24):stride||air?Math.round((v.phase||0)/(2*Math.PI)*frames)%frames:0
+    const key=action?[action,outfit,frame,firstPerson].join('/'):[variant,outfit,frame,stride,air].join('/')
+    let cached=poses.get(key)
+    if(!cached){
       const m=new Mesh()
-      const soles=buildPerson(m,frame*2*Math.PI/frames,stride,variant,air)
-      this.people.set(key,{mesh:this.r.upload(m),soles})
-    }
-    const {mesh,soles}=this.people.get(key),lift=v.lift||0
+      const soles=action?buildStrikePose(m,action,frame/24,firstPerson,outfit):buildPerson(m,frame*2*Math.PI/frames,stride,variant,air,outfit)
+      cached={mesh:this.r.upload(m),soles}
+      // Bound the extra pose buffers when several players change clothes.
+      if(hero&&poses.size>=160){
+        const oldest=poses.keys().next().value
+        this.r.dispose(poses.get(oldest).mesh);poses.delete(oldest)
+      }
+    }else if(hero)poses.delete(key)
+    if(hero||!poses.has(key))poses.set(key,cached)
+    const {mesh,soles}=cached,lift=v.lift||0
     const y=this.w.walkHeight?.(v.x,v.z,lift)??this.w.height(v.x,v.z)+lift
     const tilt=v.impact?.tilt||0
     const clearance=lift?.05:.012
@@ -334,7 +344,7 @@ export class Actors {
       support(0,1.66,0,.15)
       support(0,1.24,0,.21)
     }
-    this.r.push(mesh,model,dist<90)
-    if(dist<60)this.shadow(pose(v.x,y+.035,v.z),.86,.92)
+    this.r.push(mesh,model,!firstPerson&&dist<90)
+    if(!firstPerson&&dist<60)this.shadow(pose(v.x,y+.035,v.z),.86,.92)
   }
 }

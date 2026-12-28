@@ -2,7 +2,8 @@
 import {bodies} from './bodies.js'
 export const LIMIT=10,visibleLimit=LIMIT-1,range=320,idleMs=120000
 const modes=new Set(['cruise','landing','stunt','ramp','loop','fall','sink'])
-const bounds={x:[-16000,16000],y:[-1500,4000],z:[-16000,16000],lift:[-500,2000],speed:[-300,300],lateral:[-100,100],lean:[-1.6,1.6],stride:[0,3],jump:[0,30],steer:[-1,1],wing:[0,1],canopy:[0,1],explosion:[0,1]}
+const bounds={x:[-16000,16000],y:[-1500,4000],z:[-16000,16000],lift:[-500,2000],speed:[-300,300],lateral:[-100,100],lean:[-1.6,1.6],stride:[0,3],strike:[-1,1],jump:[0,30],steer:[-1,1],wing:[0,1],canopy:[0,1],explosion:[0,1]}
+const revision=n=>Number.isInteger(n)&&n>=0&&n<=65535
 export const names=['뽕','찌','르','고','팡','화','순','쥐','티','에']
 export function displayName(raw){
   if(typeof raw!=='string'||raw.length>80)return ''
@@ -46,6 +47,12 @@ export function readMessage(data){
   if(m?.op==='play')return ['tag','taxi',''].includes(m.mode)?{op:'play',mode:m.mode}:null
   if(m?.op==='voice')return typeof m.on==='boolean'?{op:'voice',on:m.on}:null
   if(m?.op==='ping')return {op:'ping'}
+  if(m?.op==='unride')return {op:'unride'}
+  if(m?.op==='board'){
+    if(typeof m.to!=='string'||!/^[a-zA-Z0-9_-]{1,64}$/.test(m.to)||
+      !['drive','passenger'].includes(m.seat)||!revision(m.life))return null
+    return {op:'board',to:m.to,seat:m.seat,life:m.life}
+  }
   if(m?.op==='cannon'){
     const {origin,direction}=m
     if(![origin,direction].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))||
@@ -66,14 +73,19 @@ export function readMessage(data){
     if(!Number.isFinite(v[key]))return null
     state[key]=v[key]%(2*Math.PI)
   }
-  for(const key of ['walking','braking','patrol','taxi','siren','descending','smoking','solid','demo']){
+  for(const key of ['walking','braking','patrol','taxi','siren','descending','smoking','solid','demo','rooftop','exhibit']){
     if(v[key]===undefined)continue
     if(typeof v[key]!=='boolean')return null
     state[key]=v[key]
   }
-  if(v.life!==undefined){
-    if(!Number.isInteger(v.life)||v.life<0||v.life>65535)return null
-    state.life=v.life
+  for(const key of ['life','rev']){
+    if(v[key]===undefined)continue
+    if(!revision(v[key]))return null
+    state[key]=v[key]
+  }
+  if(v.outfit!==undefined){
+    if(!Number.isInteger(v.outfit)||v.outfit<0||v.outfit>5)return null
+    state.outfit=v.outfit
   }
   if(v.type!==undefined&&(typeof v.type!=='string'||!Object.hasOwn(bodies,v.type)))return null
   state.type=v.type||'sport'

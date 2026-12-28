@@ -68,7 +68,7 @@ for(const [type,car] of Object.entries(convertibles)){
     const actors=new Actors(gpu,{height:()=>0},{plate(){}})
     const v={type,x:0,z:0,heading:0,color:'#436784',registration:'123가 4567',steer:0,speed:0}
     actors.vehicle(v,true)
-    const driver=actors.cache.get('seated-driver'),hips=draws.get(driver)
+    const driver=actors.cache.get('seated-driver-0'),hips=draws.get(driver)
     const {min,max}=bounds(driver),crown=hips[13]+max[1]-.045
     assert.ok(crown>car.spec.height-.13&&crown<car.spec.height-.04)
     assert.ok(hips[12]+max[0]<0&&hips[12]+min[0]>-car.spec.width/2)
@@ -78,7 +78,7 @@ for(const [type,car] of Object.entries(convertibles)){
       actors.cockpit(v,ID)
       assert.ok(!draws.has(driver),'the head stays outside the cockpit camera')
       const wheel=draws.get(actors.interior.parts[1])
-      const arms=actors.cache.get('driver-arms-'+steer*9),hub=draws.get(arms)
+      const arms=actors.cache.get('driver-arms-'+steer*9+'-0'),hub=draws.get(arms)
       assert.ok(wheel.every(Number.isFinite)&&hub.every(Number.isFinite))
       assert.deepEqual(wheel.slice(12,15),hub.slice(12,15))
       // The wheel's normal vector is invariant under steering.

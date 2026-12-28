@@ -1,4 +1,4 @@
-import {specs} from './actors.js'
+import {specs,garageId} from './actors.js'
 import {clamp,lerpAngle,mix,wrap} from './math.js'
 import {drawWreck} from './wreck-effects.js'
 import {applyBump,occupiedContact,holdContact} from './impact.js'
@@ -24,13 +24,22 @@ function state(v,local=false){
   for(const k of angles)s[k]=quant(wrap(Number.isFinite(v[k])?v[k]:0),1000)
   for(const k of ['walking','braking','descending'])s[k]=v[k]===true
   s.demo=!!v.demo
+  s.outfit=Number.isInteger(v.outfit)&&v.outfit>=0&&v.outfit<6?v.outfit:0
+  if(s.walking&&finite(v.strike,1)&&v.strike)s.strike=quant(v.strike,1000)
+  if(local?v.roof||car.roof:v.rooftop===true)s.rooftop=true
   if(!local){
     s.life=Number.isInteger(v.life)?v.life:undefined
     s.solid=v.solid
+    s.rev=Number.isInteger(v.rev)&&v.rev>=0&&v.rev<=65535?v.rev:undefined
+    s.riding=validId(v.riding)?v.riding:''
+    s.passenger=validId(v.passenger)?v.passenger:''
+    s.rooftop=v.rooftop===true
   }
   s.taxi=car.taxi===true
   s.canopy=quant(clamp(car.canopy||0,0,1),100)
   s.patrol=car.patrol===true;s.smoking=car.smoking===true
+  if(local&&car.showSlot===garageId(s))s.exhibit=true
+  if(!local)s.showSlot=v.exhibit===true?garageId(s):null
   if(s.patrol&&car.siren===true)s.siren=true
   if(typeof car.registration==='string'&&/^[가-힣\d ]{1,15}$/.test(car.registration))s.registration=car.registration
   if(Array.isArray(car.damage)&&car.damage.length>0&&car.damage.length<=16&&car.damage.length%4===0&&
@@ -58,6 +67,7 @@ function blend(p,now){
   Object.assign(p,s)
   for(const key of Object.keys(limits))p[key]=mix(a.s[key],b.s[key],k)
   for(const key of angles)p[key]=lerpAngle(a.s[key],b.s[key],k)
+  p.strike=a.s.strike*b.s.strike>0?mix(a.s.strike,b.s.strike,k):s.strike||0
   if(b!==a&&target>b.t&&b.t>=(p.contactUntil||0)-500&&(Math.abs(b.s.speed)>.1||b.s.stride||b.s.flight)){
     const dt=Math.min(150,target-b.t)/1000,span=Math.max(.035,(b.t-a.t)/1000)
     for(const key of ['x','y','z'])p[key]+=clamp((b.s[key]-a.s[key])/span,-120,120)*dt
@@ -66,14 +76,15 @@ function blend(p,now){
   p.fall=s.flight==='fall'||s.flight==='sink'?{mode:s.flight==='fall'?'air':'sinking'}:null
   const observed=s===a.s?a.t:b.t
   p.wreck=s.explosion!=null?{age:Math.min(2.8,s.explosion*2.8+Math.max(0,target-observed)/1000)}:null
-  p.damage=s.damage;p.siren=s.siren===true
+  p.damage=s.damage;p.siren=s.siren===true;p.registration=s.registration
+  p.skid=0
   p.impact=s.walking&&p.lean?{tilt:-Math.abs(p.lean),side:Math.sign(p.lean),air:p.jump>.05?1:0}:null
   if(s.walking&&s.parked){
     const [x,y,z,heading,lift]=s.parked
     p.car??={}
     Object.assign(p.car,{x,y,z,heading,lift,type:s.type,color:s.color,patrol:s.patrol,siren:p.siren,canopy:s.canopy,taxi:s.taxi,
-      speed:0,pitch:0,roll:0,damage:s.damage,smoking:s.smoking,wreck:p.wreck})
-    if(s.registration)p.car.registration=s.registration
+      speed:0,pitch:0,roll:0,damage:s.damage,smoking:s.smoking,wreck:p.wreck,showSlot:s.showSlot})
+    p.car.registration=s.registration
   }else p.car=null
   p.rearWheel=p.wheel;p.ready=true
 }
@@ -102,6 +113,7 @@ export class Online{
     this.tag=null;this.onGames=null;this.onCannon=null;this.voice=null;this.limit=10;this.count=0;this.names=[];this.peers=new Map();this.dots=new Map()
     this.wanted=false;this.socket=null;this.retry=null;this.watch=null;this.heartbeat=null;this.failures=0
     this.bumps=[]
+    this.rev=0;this.onRide=null;this.onSeatReset=null
     this.visible=()=>{
       this.bumps.length=0;this.previous=null
       if(this.env.document?.hidden){
@@ -136,7 +148,10 @@ export class Online{
     const s=this.socket;this.socket=null
     if(s){s.onopen=s.onclose=s.onmessage=s.onerror=null;try{s.close()}catch{}}
   }
-  clear(){this.previous=null;this.siren=0;this.bumps.length=0;this.peers.clear();this.dots.clear();this.id='';this.name='';this.count=0}
+  clear(){
+    this.onSeatReset?.()
+    this.rev=0;this.previous=null;this.siren=0;this.bumps.length=0;this.peers.clear();this.dots.clear();this.id='';this.name='';this.count=0
+  }
   schedule(full=false){
     this.close();this.clear()
     if(!this.wanted)return
@@ -217,6 +232,19 @@ export class Online{
       this.notify('online');return
     }
     if(!this.id)return
+    if(m.op==='ride'){
+      if(m.mode==='denied'){this.onRide?.(m);return}
+      if(!validId(m.id)||!onlineNickname(m.name))return
+      if(m.mode==='joined'||m.mode==='left'){this.onRide?.(m);return}
+      const next=state(m.state)
+      if(!next||next.rev!==(this.rev+1)%65536||next.life===undefined||
+        !['drive','swap','passenger','exit'].includes(m.mode))return
+      if(m.mode==='drive'?next.walking:!next.walking||!next.parked)return
+      this.rev=next.rev;this.bumps.length=0;this.previous=null
+      this.lastWire='';this.lastChecked=-Infinity
+      this.onRide?.({...m,state:next})
+      return
+    }
     if(m.op==='cannon'){
       if(this.peers.has(m.id)&&!this.env.document?.hidden&&cannonVectors(m.origin,m.direction))
         this.onCannon?.(m.origin,m.direction)
@@ -247,20 +275,20 @@ export class Online{
   broadcast(p,playing,now){
     const snapshot=state(p,true)
     if(!snapshot)return
-    snapshot.life=p.life??0
-    snapshot.solid=!!(playing&&!p.demo&&!p.flight&&!p.fall&&!p.wreck&&!p.impact?.launched)
+    snapshot.life=p.life??0;snapshot.rev=this.rev
+    snapshot.solid=!!(playing&&!p.riding&&!p.demo&&!p.flight&&!p.fall&&!p.wreck&&!p.impact?.launched)
     const wire=JSON.stringify({op:'state',state:snapshot})
     this.lastChecked=now
     // A stopped taxi still needs fresh samples to confirm a continuous stop.
     if((wire!==this.lastWire||snapshot.taxi&&now-this.lastSent>=220)&&
       this.send(JSON.stringify({op:'state',state:snapshot,sent:Date.now()}))){
-      this.lastWire=wire;this.lastSent=now
+      this.lastWire=wire;this.lastSent=now;this.lastOutfit=p.outfit
     }
   }
   update(p,dt,playing=true){
     if(!this.id||this.env.document?.hidden)return
     const now=this.env.performance.now()
-    if(playing&&p)for(const {msg,at} of this.bumps){
+    if(playing&&p&&!p.riding)for(const {msg,at} of this.bumps){
       const peer=this.peers.get(msg.peer)
       if(!peer||now-at>=350||msg.peerLife!==undefined&&msg.peerLife!==peer.samples.at(-1)?.s.life)continue
       const cars=!msg.walking&&!msg.otherWalking
@@ -280,7 +308,7 @@ export class Online{
       blend(peer,now)
       if(peer.ready&&peer.patrol&&peer.siren&&!peer.walking&&p)
         this.siren=Math.max(this.siren,1-Math.hypot(peer.x-p.x,peer.z-p.z)/132)
-      if(!solid||!peer.ready||!driving(peer)){peer.previous=null;continue}
+      if(!solid||!peer.ready||peer.riding||!driving(peer)){peer.previous=null;continue}
       const hit=occupiedContact(p,peer,this.previous,peer.previous)
       peer.previous=pose(peer)
       if(hit&&(!first||hit.t<first.hit.t))first={peer,hit}
@@ -298,17 +326,29 @@ export class Online{
       }else holdContact(p,hit)
     }
     this.previous=solid?pose(p):null
+    // The driver is the only source of motion for both seats, even between
+    // packets. A passenger has a separate name and parked vehicle, not a body
+    // that can collide with the car carrying them.
+    for(const peer of this.peers.values()){
+      const host=peer.riding===this.id?p:this.peers.get(peer.riding)
+      if(peer.riding&&host){
+        peer.x=host.x;peer.y=host.y;peer.z=host.z;peer.heading=host.heading;peer.lift=host.lift
+      }
+      if(peer.passenger)peer.passengerOutfit=peer.passenger===this.id?p?.outfit:this.peers.get(peer.passenger)?.outfit
+    }
+    if(p?.passenger)p.passengerOutfit=this.peers.get(p.passenger)?.outfit
+    if(p?.riding&&this.lastOutfit===p.outfit)return
     const interval=this.peers.size?100:p?.taxi?250:1000
     if(now-this.lastChecked+.01>=interval&&p)this.broadcast(p,playing,now)
   }
   draw(actors,camera,player){
     if(!this.id)return
     for(const p of this.peers.values()){
-      if(!p.ready)continue
+      if(!p.ready||player.riding===p.id)continue
       const d=Math.hypot(p.x-player.x,p.z-player.z)
       if(d>360)continue
       if(p.walking){
-        actors.person(p,0,d)
+        if(!p.riding)actors.person(p,0,d)
         if(p.car){
           const range=Math.hypot(p.car.x-player.x,p.car.z-player.z)
           if(range<=360){actors.vehicle(p.car,false,range);drawWreck(actors,p.car,this.env.performance.now()/1000)}

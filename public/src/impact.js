@@ -287,14 +287,34 @@ function personHit(p,v){
   const drift=Math.sign(side||1)*Math.min(4.9,speed*.22)
   const k=Math.min(.8,18/speed)
   const launch=clamp(speed*.34,1.65,8.4)
-  v.impact={age:0,vx:vx*k+drift*c,vz:vz*k+drift*s,vy:launch,flight:launch*2/12.6,
-    tilt:0,air:0,originalHeading:v.heading,side:Math.sign(side||1)}
-  v.jump=0;v.stride=0
-  v.heading=Math.atan2(v.impact.vx,-v.impact.vz)
+  knockBack(v,vx*k+drift*c,vz*k+drift*s,launch,side)
   p.speed*=.955
   p.pursuit?.report('person',speed/11)
   p.shock=Math.max(p.shock,.13)
   if(p.cooldown<=0){p.emit('impact');p.cooldown=.21}
+}
+function knockBack(v,vx,vz,launch,side){
+  v.impact={age:0,vx,vz,vy:launch,flight:launch*2/12.6,
+    tilt:0,air:0,originalHeading:v.heading,side:Math.sign(side||1)}
+  v.jump=0;v.stride=0
+  v.heading=Math.atan2(vx,-vz)
+}
+// Resolve one hit at maximum extension. Online players only see the animation.
+export function strikePedestrian(p,kick){
+  const s=Math.sin(p.heading),c=Math.cos(p.heading)
+  let target,side,nearest=kick?1.34:1.06
+  for(const v of p.traffic?.people||[]){
+    if(v.impact||Math.abs(v.y-p.y)>.65)continue
+    const dx=v.x-p.x,dz=v.z-p.z,d=Math.hypot(dx,dz),across=dx*c+dz*s
+    if(d>=nearest||dx*s-dz*c<.28||Math.abs(across)>.47)continue
+    if(p.w.blocked(p.x+dx*.5,p.z+dz*.5,.12,p.lift))continue
+    target=v;side=across;nearest=d
+  }
+  if(!target)return
+  const force=kick?4.1:2.6
+  knockBack(target,s*force,-c*force,kick?1.7:.92,side)
+  p.emit('bump')
+  p.pursuit?.report('person',.5)
 }
 function tumble(p,v,dt){
   const h=v.impact
