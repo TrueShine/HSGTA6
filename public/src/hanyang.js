@@ -157,8 +157,8 @@ function serviceCore(f,b,sign,base,count,first){
     box(u,3.3,1,3.23,.15,.62,graphite)
     const from=first+2*i
     if(b.number===105){
-      // The two entrances serve three and two unit lines respectively.
-      const lines=nz<-.7?'1·2·3':'4·5'
+      // The north-facing entrance is closest to the west gate.
+      const lines=nz<-.7?'4·5':'1·2·3'
       const granite='#b9b2a9'
       for(const side of [-1,1])box(u+side*2.18,2.09,1.01,.35,4.18,.63,granite)
       box(u,4.15,1.01,4.71,.30,.63,granite)

@@ -29,14 +29,15 @@ test('living-room glazing projects beyond bedroom glazing within the road cleara
   assert.deepEqual(depths,new Set(['living','bedroom']))
 })
 
-test('tower 105 has a separate, outward-facing entrance for each resident line group',()=>{
+test('tower 105 has lines 4·5 on the north-facing entrance and 1·2·3 on the west-facing entrance',()=>{
   const {labels}=draw(105)
   const entries=labels.filter(l=>l.text.includes('라인'))
-  assert.deepEqual(entries.map(l=>l.text).sort(),['105동  1·2·3라인','105동  4·5라인'])
-  const [first,second]=entries
-  assert.ok(Math.hypot(first.a[0]-second.a[0],first.a[2]-second.a[2])>10)
-  assert.ok(Math.abs(first.a[2]-first.b[2])<.2)
-  assert.ok(Math.abs(second.a[0]-second.b[0])<.2)
+  assert.equal(entries.length,2)
+  const north=entries.find(({a,b})=>Math.abs(a[2]-b[2])<.2)
+  const west=entries.find(({a,b})=>Math.abs(a[0]-b[0])<.2)
+  assert.equal(north?.text,'105동  4·5라인')
+  assert.equal(west?.text,'105동  1·2·3라인')
+  assert.ok(north.a[0]<west.a[0]-10)
 })
 
 test('west gatehouse and parking portal are beside the mapped street and preserve its clear width',async()=>{
