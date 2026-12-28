@@ -46,6 +46,10 @@ const btn=(text,action,primary=false)=>'<button class="btn '+(primary?'primary':
 const escapeText=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 const bindings=[['W A S D','주행 · 걷기'],['Shift','부스트 · 달리기'],['Space','핸드브레이크 · 점프'],['조향 + Space','주행 중 드리프트'],['F','승하차'],['R / T','도로 복귀 · 차체 수리'],['드래그','시점 회전'],['C / V','1인칭 등 시점 변경 · 뒤 보기'],['H / N','경적 또는 순찰차 사이렌 · 음향'],['B / P','날씨 · 사진 모드'],['M / J / G','지도 · 미션 · 차고']]
 bindings.push(['O','정차 후 오픈카 지붕 열기 · 닫기'],['X','시연장 근처에서 360° 루프 출발선으로'],['E / Q','이착륙 · 로드스터 킥플립'],['Shift / Space','비행 중 상승 · 하강'],['1 / 2 / 3 / 4','시연 코스 변경'])
+function missionRow(number,title,description,details,action){
+  return '<div class="row"><span class="num">'+number+'</span><h3>'+title+'</h3><p>'+description+'</p>'+
+    '<small>'+details.map(text=>'<span>'+text+'</span>').join('')+'</small>'+action+'</div>'
+}
 function makeDial(){
   const pt=(f,r)=>{const a=(148+244*f)*Math.PI/180;return [125+r*Math.cos(a),122+r*Math.sin(a)].join(' ')}
   let html=''
@@ -187,8 +191,14 @@ export class UI {
       (j.active?'<div class="buttons">'+btn('미션 계속','resume',true)+btn('미션 종료','cancel')+'</div>':'')+
       '<div class="matchChoices"><section><small>온라인 · 2–10명</small><h3>순찰차 술래잡기</h3><p>한양립스 서킷에서 출발합니다. 순찰차와 부딪치면 다음 술래! 3초간 다시 잡히지 않습니다.</p><div>'+btn('술래잡기 참가','joinTag',true)+'</div></section>'+
       '<section><small>3분 · 운행 수입 순위</small><h3>화순 택시 대결</h3><p>광덕로에서 출발해 승객을 목적지까지 데려다주세요. 탈 때와 내릴 때 1초씩 정차하세요.</p><div>'+btn('온라인 대결','joinTaxi',true)+btn('혼자 연습','soloTaxi')+'</div></section></div>'+
-      '<div class="row"><span class="num">↗</span><div><h3>로드스터 시연장</h3><p>한양립스 서킷 옆에서 차량 5대를 뛰어넘고 수직 램프에 도전하세요.</p><small>킥플립　·　수직 램프　·　0–60 mph</small></div>'+btn('시연','show')+'</div>'+
-      j.missions.map((m,i)=>'<div class="row"><span class="num">'+pad(i+1)+'</span><div><h3>'+m.title+'</h3><p>'+m.desc+'</p><small>'+m.kind+'　·　'+m.targets.length+'개 지점　·　목표 '+clockText(m.goal)+(j.records[m.id]?'　·　최고 '+clockText(j.records[m.id]):'')+'</small></div><button class="btn '+(i===0?'primary':'')+'" data-start="'+m.id+'">'+(m===j.active?'다시 시작':'시작')+'</button></div>').join('')
+      missionRow('↗','로드스터 시연장','한양립스 서킷 옆에서 차량 5대를 뛰어넘고 수직 램프에 도전하세요.',
+        ['킥플립','수직 램프','0–60 mph'],btn('시연','show'))+
+      j.missions.map((m,i)=>{
+        const details=[m.kind,m.targets.length+'개 지점','목표 '+clockText(m.goal)]
+        if(j.records[m.id])details.push('최고 '+clockText(j.records[m.id]))
+        const action='<button class="btn '+(i===0?'primary':'')+'" data-start="'+m.id+'">'+(m===j.active?'다시 시작':'시작')+'</button>'
+        return missionRow(pad(i+1),m.title,m.desc,details,action)
+      }).join('')
   }
   result(){
     const r=this.j.result
