@@ -139,7 +139,7 @@ export class Patrol {
     car.path=new Path(pts,false,false);car.at=0;car.goal=locate(target)
   }
   follow(car,player,dt) {
-    if(car.impact)return
+    if(car.impact||car.wreck)return
     if(car.hold>0){car.hold-=dt;car.speed=0;return}
     car.repath-=dt
     const target=this.lastKnown,goalMoved=distance(car.goal,target)

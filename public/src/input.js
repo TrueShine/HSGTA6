@@ -24,6 +24,10 @@ export class Input {
     this.turn=0;this.forward=0;this.stickPointer=null;this.look=null
     this.hudTouches=new Map()
     const keyboard=e=>{
+      if(e.isComposing||e.target?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||e.target?.closest?.('dialog[open]')){
+        if(e.type==='keyup')this.down.delete(e.code)
+        return
+      }
       if(e.type==='keydown'&&e.key==='Enter'&&!e.repeat&&document.getElementById('overlay')?.classList.contains('starting')&&!(e.target instanceof HTMLButtonElement||e.target instanceof HTMLAnchorElement)){
         e.preventDefault();action('depart');return
       }

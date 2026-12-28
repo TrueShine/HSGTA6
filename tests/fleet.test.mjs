@@ -52,8 +52,8 @@ test('front and rear plate faces match, and both axles meet the same plane',()=>
     const spec=car.spec,v={type,x:0,z:0,heading:0,color:paints[2]}
     rollWheels(v,.78)
     actors.vehicle(v,true)
-    const dual=flatbed(type)
-    assert.equal(draws.length,dual?8:isExotic(type)||type==='m4'?10:6)
+    const dual=flatbed(type),display=['cybercab','cybertruck','semi'].includes(type)
+    assert.equal(draws.length,dual||type==='semi'?8:isExotic(type)||type==='m4'?10:6)
     assert.equal(plates.length,2)
     assert.equal(gpu.contacts.length,1)
     for(const [k,plate] of plates.entries()){
@@ -62,14 +62,15 @@ test('front and rear plate faces match, and both axles meet the same plane',()=>
       assert.equal(Math.abs(plate.point[0]),0)
       assert.deepEqual(plate.point.slice(1),[car.plates[k*2],car.plates[k*2+1]+(k?.005:-.005)])
     }
-    const rims=[actors.cache.get('wheel-'+type),actors.cache.get('wheel-'+type+'-rear')]
+    const rims=display?[-1,1].map(s=>actors.cache.get(type+'-wheel-'+s)):
+      [actors.cache.get('wheel-'+type),actors.cache.get('wheel-'+type+'-rear')]
     const wheels=draws.slice(2).filter(o=>rims.includes(o.mesh)).map(o=>o.model)
-    assert.equal(wheels.length,dual?6:4)
+    assert.equal(wheels.length,dual||type==='semi'?6:4)
     for(const model of wheels){
       const rear=model[14]>0
       const r=rear?(spec.rearRadius||spec.radius):spec.radius
       assert.ok(Math.abs(model[13]-r-.045)<1.e-6)
-      assert.ok(Math.abs(Math.hypot(model[5],model[6])*.34-r)<1.e-6)
+      assert.ok(Math.abs(Math.hypot(model[5],model[6])*(display?r:.34)-r)<1.e-6)
     }
     if(dual){
       assert.ok(v.rearWheel>v.wheel)

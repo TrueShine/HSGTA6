@@ -2,7 +2,7 @@ import {Maps} from './map.js'
 import {clockText,formatDistance} from './journey.js'
 import {distance,screenPoint,clamp} from './math.js'
 import {vehicleNames,paintOptions,randomPaint} from './actors.js'
-import {registrationFor} from './registration.js'
+import {registrationFor,normalizePlate,platePreferences} from './registration.js'
 import {SPAWN} from './driver.js'
 import {skies} from './renderer.js'
 import {fleet,electricCar,isExotic} from './fleet.js'
@@ -21,6 +21,9 @@ const garageModels={
 
 export const el=id=>document.getElementById(id)
 const svg={
+  group:'M14.5 21v-2.2A4.8 4.8 0 0 0 9.7 14H6a4.8 4.8 0 0 0-4.8 4.8V21M11.8 7.4a4 4 0 1 1-8 0 4 4 0 0 1 8 0M16 3.7a3.9 3.9 0 0 1 0 7.4M17.6 14.2c3 .3 5 2.1 5 5V21',
+  mic:'M9 5a3 3 0 1 1 6 0v6a3 3 0 1 1-6 0ZM5 10v1a7 7 0 1 0 14 0v-1M12 18v4M9 22h6',
+  siren:'M5 19v-5a7 7 0 1 1 14 0v5M2 20h20M12 2v2M4 4l1.6 1.6M20 4l-1.6 1.6M9 14a3 3 0 0 1 3-3',
   go:'M3 12h17M13 5l7 7-7 7',
   pin:'M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
   sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',
@@ -41,7 +44,7 @@ const pad=n=>String(n).padStart(2,'0')
 const write=(id,value)=>{const e=el(id);if(e.textContent!==value)e.textContent=value}
 const btn=(text,action,primary=false)=>'<button class="btn '+(primary?'primary':'')+'" data-action="'+action+'">'+text+'</button>'
 const escapeText=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
-const bindings=[['W A S D','주행 · 걷기'],['Shift','부스트 · 달리기'],['Space','핸드브레이크 · 점프'],['조향 + Space','주행 중 드리프트'],['F','승하차'],['R / T','도로 복귀 · 차체 수리'],['드래그 / 휠','시점 회전 · 확대'],['C / V','시점 변경 · 뒤 보기'],['H / N','경적 · 음향'],['B / P','날씨 · 사진 모드'],['M / J / G','지도 · 미션 · 차고']]
+const bindings=[['W A S D','주행 · 걷기'],['Shift','부스트 · 달리기'],['Space','핸드브레이크 · 점프'],['조향 + Space','주행 중 드리프트'],['F','승하차'],['R / T','도로 복귀 · 차체 수리'],['드래그 / 휠','시점 회전 · 확대'],['C / V','1인칭 등 시점 변경 · 뒤 보기'],['H / N','경적 또는 순찰차 사이렌 · 음향'],['B / P','날씨 · 사진 모드'],['M / J / G','지도 · 미션 · 차고']]
 bindings.push(['E / Q','로드스터 이착륙 · 킥플립'],['Shift / Space','비행 중 상승 · 하강'],['1 / 2 / 3','시연 코스 변경'])
 function makeDial(){
   const pt=(f,r)=>{const a=(148+244*f)*Math.PI/180;return [125+r*Math.cos(a),122+r*Math.sin(a)].join(' ')}
@@ -203,10 +206,46 @@ export class UI {
       '<div class="choices" id="vehicleList" role="group" aria-label="차량 선택">'+carButtons+'</div></section>'+
       '<section class="vehiclePreview"><div class="turntable"><canvas id="garageScene" tabindex="0" aria-label="차량 미리보기. 좌우로 밀거나 방향키로 회전"></canvas>'+
       '<button data-rotate="-1" aria-label="왼쪽으로 회전">‹</button><button data-rotate="1" aria-label="오른쪽으로 회전">›</button></div>'+
-      '<div class="modelName" aria-live="polite"><div><small id="modelYear"></small><h3 id="modelTitle"></h3></div><b id="modelPlate"></b></div>'+
+      '<div class="modelName" aria-live="polite"><div><small id="modelYear"></small><h3 id="modelTitle"></h3></div><details class="plateEditor"><summary aria-label="번호판 편집"><b id="modelPlate"></b> ✎</summary><div class="plateFields"><label for="plateText">차량번호</label><input id="plateText" autocomplete="off" maxlength="20" aria-describedby="plateHint"><small id="plateHint" role="status"></small><div><button type="button" id="randomPlate">무작위</button><button type="button" id="resetPlate">자동 복원</button><button type="button" id="plateDone">완료</button></div></div></details></div>'+
       '<div class="swatches" id="vehiclePaint" role="group" aria-label="차체 색상"></div>'+
       '<p class="garageNote" id="garageNote"></p>'+
       '<div class="buttons">'+btn('이 차량으로 출발','choose',true)+btn('현재 차량 수리','repair')+btn('시연장으로','show')+'</div></section></div>'
+    const input=/** @type {HTMLInputElement} */(el('plateText'))
+    const applyNumber=value=>{
+      this.number=value
+      if(this.p.type===this.vehicle){
+        this.p.registration=value
+        if(this.p.walking&&this.p.car)this.p.car.registration=value
+      }
+      write('modelPlate',value)
+      this.g.preview=true
+    }
+    const edit=()=>{
+      const number=normalizePlate(this.vehicle,input.value)
+      input.setAttribute('aria-invalid',String(!number))
+      el('plateDone').toggleAttribute('disabled',!number)
+      if(number){
+        platePreferences.set(this.vehicle,number)
+        applyNumber(number)
+      }
+      write('plateHint',number?'앞뒤 번호판에 적용됨':this.vehicle==='bus'?'예시 · 전남 72바 1234 또는 광주 72바 1234':'예시 · 12가 3456 또는 123가 4567')
+      el('pane').querySelector('[data-action="choose"]').toggleAttribute('disabled',!number||!this.g.finds.available(this.vehicle))
+    }
+    input.oninput=e=>{if(!('isComposing' in e&&e.isComposing))edit()}
+    input.addEventListener('compositionend',edit)
+    input.onkeydown=e=>{
+      e.stopPropagation()
+      if(e.key==='Enter'&&!e.isComposing&&normalizePlate(this.vehicle,input.value))input.closest('details').open=false
+    }
+    input.onkeyup=e=>e.stopPropagation()
+    el('plateDone').onclick=()=>{input.closest('details').open=false}
+    el('randomPlate').onclick=()=>{input.value=registrationFor(this.vehicle,'220');edit()}
+    el('resetPlate').onclick=()=>{
+      platePreferences.reset(this.vehicle)
+      const value=registrationFor(this.vehicle,'220',this.vehicle===this.p.type&&this.p.patrol)
+      this.numbers.set(this.vehicle,value);applyNumber(value)
+      this.selectCar(this.vehicle,this.color)
+    }
     const scene=el('garageScene')
     let pointer,last
     scene.onpointerdown=e=>{
@@ -247,7 +286,13 @@ export class UI {
     this.color=paint??this.garagePaints.get(id)??this.g.finds.found.get(id)??randomPaint(id,rare||id==='m4'||rocket?0:Math.random())
     this.garagePaints.set(id,this.color)
     if(!this.numbers.has(id))this.numbers.set(id,registrationFor(id,'220'))
-    this.number=this.numbers.get(id)
+    this.number=platePreferences.get(id)??this.numbers.get(id)
+    const plateInput=/** @type {HTMLInputElement} */(el('plateText'))
+    plateInput.value=this.number
+    plateInput.setAttribute('aria-invalid','false')
+    el('plateDone').removeAttribute('disabled')
+    write('plateHint',id==='bus'?'전남·광주 영업용 번호':'숫자 2~3자리 · 한글 한 글자 · 숫자 4자리')
+    el('modelPlate').classList.toggle('commercial',id==='bus')
     write('modelYear',(info.make==='기타'?'':info.make+' · ')+info.year)
     write('modelTitle',vehicleNames[id]);write('modelPlate',this.number)
     el('modelPlate').classList.toggle('electric',electricCar(id))
@@ -266,7 +311,7 @@ export class UI {
     el('pane').querySelector('button[data-action="repair"]').toggleAttribute('hidden',rocket)
     el('pane').querySelector('button[data-action="show"]').toggleAttribute('hidden',!rocket)
     write('garageNote',rocket?'자유 주행 중 이륙과 킥플립이 가능합니다. 시연장은 한양립스 서킷 옆에 있습니다.':
-      locked?'금색 마름모를 찾으세요. 85m 안에서 H를 누르거나 차량 알림을 누르면 멈춥니다.':'차량을 바꾸면 미션이 끝나고 가까운 도로로 이동합니다.')
+      locked?'지도에서 금색 자동차를 찾으세요. 85m 안에서 H를 누르거나 차량 알림을 누르면 멈춥니다.':'차량을 바꾸면 미션이 끝나고 가까운 도로로 이동합니다.')
     for(const b of el('pane').querySelectorAll('button[data-vehicle],button[data-paint]')){
       const active=b.getAttribute('data-vehicle')===id||b.getAttribute('data-paint')===this.color
       b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))
@@ -310,7 +355,7 @@ export class UI {
     const available=p.walking?p.nearCar():null
     const label=p.walking?(available?'탑승':'내 차'):'하차'
     el('boarding').hidden=!available||available===p.car
-    if(available&&available!==p.car)write('boarding',vehicleNames[available.type]+' · 탑승 가능')
+    if(available&&available!==p.car)write('boarding',(available.patrol?'순찰차':vehicleNames[available.type])+' · 탑승 가능')
     write('enterLabel',label);write('getIn',label)
     if(this.touchWalking===p.walking)return
     // The stick stays under the same thumb. Jump and sprint change roles
@@ -330,9 +375,9 @@ export class UI {
   }
   rocketHUD(){
     const p=this.p,d=p.demo,f=p.flight
-    const free=p.type==='roadster'&&!p.walking&&!d
+    const free=p.type==='roadster'&&!p.walking&&!d&&!p.fall&&!p.wreck
     const flying=free&&!!f
-    const invite=!d&&!this.j.target&&nearRocketPad(p)&&el('rareCar').hidden
+    const invite=!d&&!p.fall&&!p.wreck&&!this.j.target&&nearRocketPad(p)&&el('rareCar').hidden
     if(this.invite!==invite){this.invite=invite;el('showInvite').hidden=!invite}
     const mode=d?d.id:flying?'fly':free?'car':''
     if(mode!==this.rocketMode){
@@ -392,6 +437,9 @@ export class UI {
   }
   update(matrix,time){
     const p=this.p,j=this.j,g=this.g
+    const siren=el('siren')
+    siren.hidden=!p.patrol||p.walking||!!(p.fall||p.wreck)
+    if(!siren.hidden)siren.setAttribute('aria-pressed',String(!!p.siren))
     this.rareCar(matrix)
     this.rocketHUD()
     if(this.frame===undefined)this.frame=0

@@ -1,5 +1,6 @@
 import {clamp,damp,mix,pose,smooth,TAU} from './math.js'
 import {rollWheels,specs} from './actors.js'
+import {roofAt} from './rooftops.js'
 
 // Free flight is an arcade mode. The separately staged wall and kickflip
 // runs use a fixed course, while here all positions live in the regular world.
@@ -15,7 +16,7 @@ function hint(p,message){
 }
 
 export function toggleFlight(p,flip=false){
-  if(p.walking||p.type!=='roadster'||p.demo)return
+  if(p.walking||p.type!=='roadster'||p.demo||p.fall||p.wreck)return
   const f=p.flight
   if(f){
     if(f.flip>0||f.mode==='stunt')return
@@ -30,15 +31,17 @@ export function toggleFlight(p,flip=false){
   }
   const overhead=p.w.viaducts?.nearestDeck(p.x,p.z,2.55,null,-1)
   if(overhead&&overhead.lift>p.lift+1.45){hint(p,'고가 아래입니다 · 트인 곳에서 이륙하세요');return}
-  p.flight={time:0,height:0,vy:16,target:cruise,mode:flip?'stunt':'cruise',flip:0,thrust:1,
+  const target=p.roof?Math.min(ceiling,Math.max(cruise,p.lift+12)):cruise
+  p.flight={time:0,height:0,vy:16,target,mode:flip?'stunt':'cruise',flip:0,thrust:1,
     spin:0,launchY:p.y,turn:0}
+  p.roof=null
   p.drifting=false;p.driftLoad=0;p.driftDirection=0;p.driftAge=2
   p.skid=0;p.offroad=false;p.boosting=false;p.spin=0;p.lateral=0;p.pitch=0;p.roll=0
   p.emit('liftoff')
 }
 
-function landingClear(p,lift,collisions){
-  if(p.hitAt(p.x,p.z,p.heading,lift))return false
+function landingClear(p,lift,collisions,roof){
+  if(!roof&&p.hitAt(p.x,p.z,p.heading,lift))return false
   if(!p.traffic)return true
   const here={x:p.x,z:p.z,lift,heading:p.heading,type:p.type}
   for(const group of [p.traffic.near,p.traffic.parked]){
@@ -46,11 +49,12 @@ function landingClear(p,lift,collisions){
   }
   return !p.traffic.people?.some(v=>Math.abs(lift-(v.lift||0))<2.4&&Math.hypot(p.x-v.x,p.z-v.z)<3.2)
 }
-function touchdown(p,lift){
+function touchdown(p,lift,roof){
+  p.roof=roof
   p.flight=null;p.lift=lift;p.y=p.w.height(p.x,p.z)+lift
   p.roll=0;p.pitch=0;p.steer=0;p.lateral=0;p.spin=0;p.shock=.07
-  p.lastSafe={x:p.x,z:p.z,heading:p.heading,lift}
-  p.emit('touchdown')
+  if(!roof)p.lastSafe={x:p.x,z:p.z,heading:p.heading,lift}
+  p.emit('touchdown',roof?'옥상 착륙 · 정차 후 하차 가능':undefined)
 }
 
 // Sweep both ends of the car. Approaching a tall building or the side of
@@ -61,7 +65,7 @@ function advance(p,f,dt){
   const spec=specs[p.type],radius=spec.width*.51,span=spec.length*.5-radius
   for(const d of [-span,0,span]){
     const a=x+s*d,b=z-c*d
-    const outside=!w.inside(a,b),block=w.hitBuilding(a,b,radius,p.y-.35)
+    const outside=!w.inside(a,b),block=w.hitBuilding(a,b,radius,p.y+.015)
     const rise=surface(w,a,b),ground=w.height(a,b)
     if(!outside&&!block&&(!rise||ground+rise<p.y+1.55))continue
     if(!outside){
@@ -92,7 +96,10 @@ export function fly(p,input,dt,collisions){
   f.turn=damp(f.turn,p.steer*(stunt?.48:1.32)/(1+v*.014),6,dt)
   p.lateral=damp(p.lateral,-p.speed*f.turn*.19,5,dt)
   advance(p,f,dt)
-  const ground=w.height(p.x,p.z),lift=surface(w,p.x,p.z),floor=ground+lift
+  const ground=w.height(p.x,p.z)
+  let roof=landing&&w.homes?roofAt(w,p.x,p.z,p.heading,specs[p.type]):null
+  if(roof&&p.y<roof.y+roof.height-.01)roof=null
+  const lift=roof?roof.y+roof.height-ground:surface(w,p.x,p.z),floor=ground+lift
   let nextY=0,bank=0
   if(stunt){
     const u=Math.min(1,f.time/2.35)
@@ -117,21 +124,22 @@ export function fly(p,input,dt,collisions){
       bank=TAU*smooth(0,1,1-f.flip/1.5)
     }
   }
-  // A closed roof or water below must not turn into a road on touchdown.
-  const roof=w.hitBuilding(p.x,p.z,2.3,Math.min(p.y,nextY)-.45)
-  if(roof&&nextY<roof.y+roof.height+.65){
-    nextY=Math.max(nextY,Math.min(p.y,roof.y+roof.height+.65));f.vy=Math.max(0,f.vy)
+  // A flat, fully supported roof is a landing surface. The sides, gables,
+  // elevated fittings and non-building barriers remain obstructions.
+  const block=w.hitBuilding(p.x,p.z,2.3,Math.min(p.y,nextY)-.45)
+  if(block&&block!==roof&&nextY<block.y+block.height+.65){
+    nextY=Math.max(nextY,Math.min(p.y,block.y+block.height+.65));f.vy=Math.max(0,f.vy)
     if(f.mode==='landing'){
       f.mode='cruise';f.target=Math.min(ceiling,Math.max(clearance,nextY-ground+3))
-      hint(p,'건물 위입니다 · 빈 곳에서 착륙하세요')
+      hint(p,'옥상 가장자리와 구조물을 피해서 착륙하세요')
     }
   }
-  if(f.mode==='landing'&&nextY-floor<3.9&&!landingClear(p,lift,collisions)){
+  if(f.mode==='landing'&&nextY-floor<3.9&&!landingClear(p,lift,collisions,roof)){
     f.mode='cruise';f.target=Math.max(6,lift+6);f.vy=4;nextY=Math.max(nextY,p.y)
     hint(p,'착륙할 공간이 부족합니다 · 위치를 옮겨 주세요')
   }
   if(f.mode==='landing'&&nextY<=floor+.075){
-    touchdown(p,lift);return
+    touchdown(p,lift,roof);return
   }
   // The clearance floor must be lower than the contact threshold. Otherwise
   // the damped descent can hover a few centimetres up forever at high FPS.

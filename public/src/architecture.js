@@ -1,4 +1,7 @@
 import {storefront} from './storefronts.js'
+import {westEntrance,HANYANG} from './hanyang.js'
+import {buildNonghyup} from './nonghyup.js'
+import {buildSsangchung} from './ssangchung.js'
 import {frontageProfile,observedWall} from './shop-corners.js'
 import {apartment} from './apartments.js'
 import {civic} from './civic.js'
@@ -35,7 +38,12 @@ export function roof(mesh,loop,col) {
 
 export function building(mesh,atlas,world,b,detail=true) {
   const sign=atlas.writer(mesh),random=rng(b.i*19687+4328)
-  if(b.type==='apt'&&apartment(mesh,sign,world,b,detail))return
+  if(b.type==='shop'&&buildNonghyup(mesh,world,b,sign,detail))return
+  if(b.type==='shop'&&buildSsangchung(mesh,world,b,sign,detail))return
+  if(b.type==='apt'&&apartment(mesh,sign,world,b,detail)){
+    if(detail&&b.complex===HANYANG&&b.number===105)westEntrance(mesh,sign,world)
+    return
+  }
   if(b.name&&civic(mesh,sign,world,b,detail))return
   if(b.name==='하니움문화스포츠센터'||b.name==='개미산전망대'){
     if(buildLandmark(mesh,sign,b.name,b.x,b.y,b.z))return

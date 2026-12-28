@@ -43,6 +43,12 @@ function contact(a,b,next){
 
 export function dent(v,x,z,nx,nz,strength){
   if(strength<2.25)return
+  // The mesh stores only four dents, so repeat impacts on one already crushed
+  // corner must still count. Parking bumps cannot start a fire.
+  if(strength>5&&!v.wreck){
+    v.crush=(v.crush||0)+Math.min(.66,(strength-5)*.024)
+    if(v.crush>=.63)v.smoking=true
+  }
   const c=Math.cos(v.heading),s=Math.sin(v.heading)
   const spec=specs[v.type],rx=x-v.x,rz=z-v.z
   const a=clamp(c*rx+s*rz,-spec.width/2,spec.width/2)
@@ -223,8 +229,37 @@ function tumble(p,v,dt){
   }
 }
 
+export function restoreBody(v){
+  v.smoking=false;v.crush=0;v.ignition=0;v.wreck=null;v.damage=[]
+}
+
+function combustion(p,v,dt){
+  if(!v.smoking||v.fall||v.flight||v.demo)return
+  if(v.wreck){
+    v.wreck.age+=dt
+    if(v.wreck.age<2.8)return
+    restoreBody(v)
+    if(v===p){
+      p.relocate(p.lastSafe,p.lastSafe?.heading)
+      p.emit('recovered','차량 교체 · 안전한 도로로 복귀했습니다')
+    }else if(p.traffic?.cars?.includes(v))v.done=true
+    return
+  }
+  if(!v.ignition&&v===p)p.emit('hint','차체 손상 · T 또는 차고에서 수리하세요')
+  if(v.crush<1){v.ignition=-1;return}
+  v.ignition=Math.max(v.ignition||0,0)+dt
+  if(v.ignition<1.15)return
+  v.wreck={age:0};v.impact=null;v.speed=0;v.spin=0;v.lateral=0
+  v.throttle=0;v.boosting=false;v.drifting=false;v.skid=0;v.siren=false
+  if(v===p||distance(v,p)<74){
+    p.shock=Math.max(p.shock,v===p?.85:.25)
+    p.emit('explode',v===p?'차량 폭발 · 잠시 후 도로로 복귀합니다':undefined)
+  }
+}
+
 export function tickImpacts(p,dt,overlap){
   p.shock*=Math.exp(-dt*6.7)
+  combustion(p,p.walking?p.car||p:p,dt)
   if(p.shower&&(p.shower.age+=dt)>.72)p.shower=null
   const t=p.traffic
   if(!t)return
@@ -235,7 +270,9 @@ export function tickImpacts(p,dt,overlap){
     const hit=v=>v!==car&&Math.abs(next.lift-(v.lift||0))<2.4&&overlap(next,v,-.07)
     return t.near.some(hit)||t.parked.some(hit)
   }
-  for(const list of [t.near,t.parked])for(const v of list)if(v.impact){
+  for(const list of [t.near,t.parked])for(const v of list){
+    if(v.smoking)combustion(p,v,dt)
+    if(!v.impact||v.wreck)continue
     slide(p,v,dt,blocked)
     v.lift=p.w.viaducts?.surface(v.x,v.z,v.lift??0,v.heading)||0
     v.y=p.w.height(v.x,v.z)+v.lift

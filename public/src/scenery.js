@@ -2,7 +2,7 @@ import {Mesh,tint} from './mesh.js'
 import {building} from './architecture.js'
 import {buildGwangdeok} from './gwangdeok.js'
 import {buildDaeri} from './daeri.js'
-import {buildForecourt} from './parking.js'
+import {buildForecourt,marketGrounds} from './parking.js'
 import {buildPractice} from './practice-scenery.js'
 import {nearCourse} from './practice.js'
 import {distance,len,rng,pick,inRing,pose,closestSegment} from './math.js'
@@ -154,7 +154,7 @@ function street(m,sign,w,s,bounds,rnd) {
     for(let d=a;d<s.d;d+=gap){
       const u=s.ax+d*s.dx,v=s.az+d*s.dz
       const rx=-s.dz*side,rz=s.dx*side,x=u+rx*off,z=v+rz*off
-      if(!inside(x,z)||!w.inside(x,z))continue
+      if(!inside(x,z)||!w.inside(x,z)||marketGrounds(x,z))continue
       if(w.viaducts.surface(u,v,-1,s.angle,s.index)>.15)continue
       if(x>1117&&x<1144&&z>231&&z<367)continue
       if(x>-790&&x<-713&&z>741&&z<769)continue
@@ -193,6 +193,7 @@ function vegetation(m,w,box,rnd,detail) {
   const points=detail?79:25
   for(let i=0;i<points;i++){
     const x=box.x0+rnd()*CHUNK,z=box.z0+rnd()*CHUNK,y=w.height(x,z)
+    if(marketGrounds(x,z))continue
     if(nearCourse(x,z)&&(w.isPracticePavement(x,z)||w.practiceAt(x,z,12,null)))continue
     if((x>1116&&x<1143&&z>233&&z<353)||(x>-182&&x<-137&&z>601&&z<657)||
       (x>-806&&x<-666&&z>731&&z<783)||(x>574&&x<598&&z>-494&&z<-467)||

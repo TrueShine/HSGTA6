@@ -1,8 +1,24 @@
+import {marketPaved} from './parking.js'
 import {Mesh} from './mesh.js'
 
 // Use the same verge allowance for vehicle physics and individual tyre contacts.
 export function offPavement(w,p,near=w.streetAt(p,15)){
-  return !(near&&near.d<=near.s.width/2+.68)&&!w.isPracticePavement?.(p.x,p.z,p.lift)
+  return !marketPaved(p.x,p.z)&&!(near&&near.d<=near.s.width/2+.68)&&!w.isPracticePavement?.(p.x,p.z,p.lift)
+}
+
+// Signed rise/run in the vehicle's forward direction. A centred eight-metre
+// chord averages the individual 4 m terrain faces through crests and junctions.
+export function longitudinalGrade(w,x,z,heading,lift=0){
+  if(!w.height)return 0
+  const reach=4,dx=Math.sin(heading)*reach,dz=-Math.cos(heading)*reach
+  function support(a,b){
+    const rise=w.viaducts?.surface(a,b,lift,heading)??0
+    // At a bridge edge a probe can extend beyond the deck. Extend the last
+    // supported altitude instead of sampling the lower road or river bed.
+    if(lift>1.65&&!rise)return w.height(x,z)+lift
+    return w.height(a,b)+rise
+  }
+  return (support(x+dx,z+dz)-support(x-dx,z-dz))/(2*reach)
 }
 
 const STEP=4, SIDE=12, FAR=STEP*SIDE, AREA=SIDE*SIDE, VERGE=16

@@ -1,0 +1,87 @@
+// One public room. High-rate state travels only between nearby drivers.
+export const LIMIT=10,visibleLimit=LIMIT-1,range=320,idleMs=120000
+const types=new Set('sport sedan compact suv truck x5 countryman rexton morning sportage bus roadster cybercab cybertruck semi m4 avante sonata grandeur santafe sorento carnival ioniq5 ev6 ray casper porter bongo model3 modely ioniq6 ev9 urus revuelto sf90 aventador f40 gt3rs mclaren r8 fordgt nevera phantom continental dbs amggt chiron jesko taycan'.split(' '))
+const modes=new Set(['cruise','landing','stunt','ramp','fall','sink'])
+const bounds={x:[-16000,16000],y:[-1500,4000],z:[-16000,16000],lift:[-500,2000],speed:[-300,300],stride:[0,3],jump:[0,30],steer:[-1,1],wing:[0,1],explosion:[0,1]}
+export const names=['뽕','찌','르','고','팡','화','순','쥐','티','에']
+export function displayName(raw){
+  if(typeof raw!=='string'||raw.length>80)return ''
+  const value=raw.normalize('NFKC').trim()
+  return !/^[\u115f\u1160]+$/u.test(value)&&/^[\p{Script=Hangul}A-Za-z0-9_-]{1,10}$/u.test(value)?value:''
+}
+function signal(m){
+  if(typeof m.to!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(m.to)||
+    (m.description!==undefined)===(m.candidate!==undefined))return null
+  const to=m.to
+  if(m.description){
+    const {type,sdp}=m.description
+    if(!['offer','answer'].includes(type)||typeof sdp!=='string'||sdp.length>16384||!/^v=0\r?\n/.test(sdp)||
+      !/^m=audio /m.test(sdp)||/^m=(?!audio )/m.test(sdp)||
+      /[^\t\r\n\x20-\x7e]/.test(sdp))return null
+    return {op:'signal',to,description:{type,sdp}}
+  }
+  const c=m.candidate
+  if(!c||typeof c.candidate!=='string'||c.candidate.length>2048||/[^\x20-\x7e]/.test(c.candidate))return null
+  const candidate={candidate:c.candidate}
+  for(const key of ['sdpMid','usernameFragment']){
+    const value=c[key]
+    if(value!==undefined){
+      if(value!==null&&(typeof value!=='string'||value.length>256||/[^\x20-\x7e]/.test(value)))return null
+      candidate[key]=value
+    }
+  }
+  const line=c.sdpMLineIndex
+  if(line!==undefined){
+    if(line!==null&&(!Number.isInteger(line)||line<0||line>65535))return null
+    candidate.sdpMLineIndex=line
+  }
+  return {op:'signal',to,candidate}
+}
+export function readMessage(data){
+  if(typeof data!=='string'||data.length>20000)return null
+  let m
+  try{m=JSON.parse(data)}catch{return null}
+  if(m?.op==='signal')return signal(m)
+  if(data.length>1400)return null
+  if(m?.op==='voice')return typeof m.on==='boolean'?{op:'voice',on:m.on}:null
+  if(m?.op==='ping')return {op:'ping'}
+  const v=m?.state
+  if(m?.op!=='state'||!v||typeof v!=='object'||Array.isArray(v))return null
+  const state={}
+  for(const key of ['x','y','z','heading'])if(!Number.isFinite(v[key]))return null
+  for(const [key,[min,max]] of Object.entries(bounds)){
+    if(v[key]===undefined)continue
+    if(!Number.isFinite(v[key])||v[key]<min||v[key]>max)return null
+    state[key]=v[key]
+  }
+  for(const key of ['heading','pitch','roll','phase','wheel']){
+    if(v[key]===undefined)continue
+    if(!Number.isFinite(v[key]))return null
+    state[key]=v[key]%(2*Math.PI)
+  }
+  for(const key of ['walking','braking','patrol','siren','descending','smoking']){
+    if(v[key]===undefined)continue
+    if(typeof v[key]!=='boolean')return null
+    state[key]=v[key]
+  }
+  if(v.type!==undefined&&!types.has(v.type))return null
+  state.type=v.type||'sport'
+  if(v.color!==undefined&&(typeof v.color!=='string'||!/^#[\da-f]{6}$/i.test(v.color)))return null
+  state.color=v.color||'#12161d'
+  if(v.registration&&typeof v.registration==='string'&&/^[가-힣\d ]{1,15}$/.test(v.registration))state.registration=v.registration
+  if(v.flight!=null&&!modes.has(v.flight))return null
+  state.flight=v.flight||null
+  if(v.parked!==undefined){
+    const p=v.parked
+    if(!v.walking||!Array.isArray(p)||p.length!==5||!p.every(Number.isFinite)||
+      Math.abs(p[0])>16000||p[1]<-1500||p[1]>4000||Math.abs(p[2])>16000||p[4]<-500||p[4]>2000)return null
+    state.parked=[p[0],p[1],p[2],p[3]%(2*Math.PI),p[4]]
+  }
+  if(v.damage!==undefined){
+    const d=v.damage
+    if(!Array.isArray(d)||d.length>16||d.length%4||
+      !d.every((n,i)=>Number.isFinite(n)&&Math.abs(n)<=[2.5,8,.67,.67][i%4]))return null
+    state.damage=d
+  }
+  return {op:'state',state}
+}

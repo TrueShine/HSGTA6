@@ -1,0 +1,41 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {Driver,SPAWN} from '../public/src/driver.js'
+import {world} from './fixture.mjs'
+import {onlineNames} from '../public/src/online.js'
+import {driverMarkers} from '../public/src/map.js'
+import {staggerSpawn,tagPoint} from '../public/src/lobby.js'
+
+test('ten drivers selecting the same street together spread over distinct valid starts',()=>{
+  const initial=new Driver(world,null)
+  const peers=new Map(onlineNames.map(name=>[name,{...initial,name,ready:true}]))
+  const starts=[]
+  for(const name of onlineNames){
+    const p=new Driver(world,null)
+    const o={name,names:onlineNames,peers}
+    assert.equal(staggerSpawn(p,o),name!==onlineNames[0])
+    assert.equal(p.hitAt(p.x,p.z,p.heading,p.lift),'')
+    assert.ok(starts.every(other=>Math.hypot(p.x-other.x,p.z-other.z)>6))
+    starts.push(p)
+  }
+  const p=new Driver(world,null)
+  p.speed=5
+  assert.equal(staggerSpawn(p,{name:onlineNames[1],names:onlineNames,peers}),false)
+  assert.equal(p.x,SPAWN.x)
+})
+test('radar prefers the live position and includes distant drivers without the local driver',()=>{
+  const online={id:'me',peers:new Map([['a',{x:5,z:0,name:'찌',ready:true}]]),
+    dots:new Map([['me',{x:0,z:0}],['a',{x:1,z:1}],['b',{x:40,z:5,name:'뽕'}]])}
+  const v={s:1,cx:50,cy:50,h:100,w:100,x:0,z:0,cos:1,sin:0}
+  assert.deepEqual(driverMarkers(online,v),[{id:'a',x:55,y:50,name:'찌'},{id:'b',x:90,y:55,name:'뽕'}])
+  online.id=''
+  assert.deepEqual(driverMarkers(online,v),[])
+})
+test('walking labels rise on jump and vehicle labels follow roof height and clip behind the eye',()=>{
+  const m=[1,0,0,0,0,1,0,0,0,0,0,-1,0,0,0,0]
+  const p={x:0,y:0,z:-10,type:'sport',walking:true,jump:0}
+  const ground=tagPoint(p,m).y
+  assert.ok(tagPoint({...p,jump:1},m).y>ground)
+  assert.ok(tagPoint({...p,walking:false,type:'semi'},m).y>ground)
+  assert.equal(tagPoint({...p,z:1},m),null)
+})

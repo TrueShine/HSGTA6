@@ -1,16 +1,20 @@
 import {bays} from './parking.js'
+import {yieldToRear,mergeRoom} from './yield.js'
 import {placePedestrian} from './terrain.js'
 import {rng,pick,clamp,distance,wrap,closestSegment,len,mix,lerpAngle,inRing} from './math.js'
 import {specs,randomPaint,rollWheels} from './actors.js'
 import {collisions} from './driver.js'
 import {regularFleet} from './fleet.js'
-import {rocketBay,onRocketPad} from './rocket-pad.js'
+import {rocketBay,onRocketPad,lineup,policeBay} from './rocket-pad.js'
 
 const models=['sedan','morning','sport','truck','suv','sportage','rexton','compact',
   'sport','sportage','truck','morning','countryman','x5',...Object.keys(regularFleet),
   'avante','sonata','grandeur','avante','santafe','sorento','carnival']
 const crossingSteps=[0,3,6,10,15,21,28,36]
 const busCrossingSteps=[0,1,2,3,4,5,6,7,8,9,10,13,15,21,28,36]
+const ordinaryLimit=26
+const showCars=()=>[...lineup,policeBay].map(b=>({...b,display:true,showSlot:b===policeBay?'police':b.type}))
+const majorRoad=s=>s.kind>=4||s.lanes>=4
 const at=(a,b,t)=>({x:mix(a.x,b.x,t),z:mix(a.z,b.z,t)})
 const heading=(a,b)=>Math.atan2(b.x-a.x,a.z-b.z)
 function laneOffset(s, inner=false) {
@@ -213,10 +217,21 @@ export class Traffic {
     this.paths=w.data.lines.map(l=>busPath(w,l))
     this.buses=[];this.patrolCars=[]
     this.cars=[]
+    // Eight BIS services share the university hospital stops. Stagger their
+    // initial arrivals in both directions, including the 1003 at its terminus.
+    const hospitalLines=this.paths.filter(path=>path.stops.some(stop=>stop.name==='화순전남대병원'))
     for(const path of this.paths) {
-      const count=Math.max(1,Math.ceil(path.length/2450))
+      const hospital=path.stops.find(stop=>stop.name==='화순전남대병원')
+      const count=Math.max(1,Math.ceil(path.length/(hospital?5600:2450)))
       for(let j=0;j<count;j++) {
         let at=(j+.27+this.rnd()*.42)*path.length/count
+        if(hospital){
+          const gap=path.length/count,slot=hospitalLines.indexOf(path)
+          at=(hospital.at-25-gap*slot/hospitalLines.length+j*gap+path.length)%path.length
+          // Some inbound lines double back near the stop. Measure map distance
+          // as well so a second bus does not start on the adjacent approach.
+          if(slot||j)for(let k=0;k<8&&distance(path.sample(at),hospital)<175;k++)at=(at+90)%path.length
+        }
         for(let k=0;k<45&&this.buses.some(v=>distance(v,path.sample(at))<18);k++) at=(at+21)%path.length
         this.buses.push(locate(w,vehicle(path,at,'bus','',8,10.8+this.rnd()*2.6)))
       }
@@ -224,19 +239,25 @@ export class Traffic {
     this.cars=[];this.people=[];this.near=[]
     this.pool=[];this.lastRef={x:Infinity,z:Infinity}
     this.parked=[];this.userParked=[]
+    this.exhibits=showCars()
     this.paintOffset=Math.random()
     this.forecourt=bays.filter(b=>b.type).map(b=>({...b,color:randomPaint(b.type),speed:0}))
     this.timer=0
     this.nearBus=0
-    this.serial=0;this.reservations=new Map()
+    this.serial=0;this.majorArrivals=0;this.reservations=new Map()
   }
   reset(pos) {
     this.finds?.clear()
     this.display=null
+    if(pos.demo)this.exhibits=showCars()
     this.cars=[];this.people=[];this.near=[];this.parked=[]
     this.refresh(pos)
     for(const v of this.buses)if(!v.impact)locate(this.w,v,-1)
-    for(let i=0;i<26;i++)this.addCar(pos,true)
+    for(let i=0;i<ordinaryLimit;i++)this.addCar(pos,true)
+    // Seed the usual distribution first, including its spacing checks. Keep
+    // every second major-road arrival and all vehicles assigned to small roads.
+    this.majorArrivals=0
+    this.cars=this.cars.filter(v=>!v.majorSpawn||this.majorArrivals++%2===0)
     for(let i=0;i<26;i++)this.addPerson(pos,true)
     this.parking(pos)
     this.near=[...this.buses,...this.cars].filter(a=>distance(a,pos)<280)
@@ -268,9 +289,18 @@ export class Traffic {
   }
   addCar(pos,initial=false) {
     if(!this.pool.length)return
+    // A retained arterial car represents two of the original traffic slots.
+    // Scheduled buses and rare encounters use independent dispatchers.
+    let room=ordinaryLimit
+    if(!initial)for(const v of this.cars){
+      if(v.majorSpawn!==undefined)room-=v.majorSpawn?2:1
+    }
+    if(room<=0)return
     const rnd=this.rnd
     for(let i=0;i<14;i++){
       const e=pick(this.pool,rnd),f=rnd()
+      const arterial=majorRoad(e.s)
+      if(arterial&&room<2)continue
       const p=at(e.from,e.to,f),d=distance(pos,p)
       if(d<(initial?18:103)||d>(initial?232:320))continue
 
@@ -282,7 +312,8 @@ export class Traffic {
       locate(this.w,v,-1,e.s.index)
       if(this.w.hitBuilding(v.x,v.z,1)||!this.w.inside(v.x,v.z)||
         [...this.cars,...this.buses,...this.userParked,pos].some(a=>sameLevel(v,a)&&distance(v,a)<17))continue
-      this.cars.push(v)
+      if(!initial&&arterial&&this.majorArrivals++%2)return
+      this.cars.push({...v,majorSpawn:arterial})
       return
     }
   }
@@ -393,6 +424,11 @@ export class Traffic {
     this.parked=pos.demo?this.userParked.filter(v=>!onRocketPad(v.x,v.z)):this.userParked.slice()
     const rare=this.finds?.active
     if(rare&&!rare.path&&distance(pos,rare)<205)this.parked.push(rare)
+    if(distance(pos,rocketBay)<235)for(const v of this.exhibits){
+      if(pos.demo&&v.showSlot==='police')continue
+      if(!pos.demo&&(pos.showSlot===v.showSlot||this.userParked.some(c=>c.showSlot===v.showSlot||distance(v,c)<2.6)))continue
+      this.parked.push(v)
+    }
     if(pos.type!=='roadster'&&distance(pos,rocketBay)<225&&!this.userParked.some(v=>distance(v,rocketBay)<5)){
       this.display??={...rocketBay,display:true,length:specs[rocketBay.type].length}
       this.parked.push(this.display)
@@ -556,7 +592,7 @@ export class Traffic {
       {service,route:service.route,destination:'운행 종료',deadhead:true})
   }
   move(v,dt,time,pos,close){
-    if(v.impact)return
+    if(v.impact||v.wreck)return
     const bus=v.type==='bus',path=v.path
     if(v.hold>0){
       v.hold-=dt;v.braking=true;v.speed=0
@@ -578,6 +614,12 @@ export class Traffic {
     if(close){
       this.tryPassing(v,pos.walking?pos.car:pos,neighbors)
       for(const parked of this.userParked)if(!v.pass)this.tryPassing(v,parked,neighbors)
+      yieldToRear(this,v,pos,neighbors,time,roadPose)
+    }
+    if(v.pass?.yieldTo){
+      const room=mergeRoom(v,pos,neighbors)
+      goal=Math.min(goal*.88,Math.sqrt(8*room))
+      limitAdvance=Math.min(limitAdvance,room)
     }
     if(close&&sameLevel(v,pos)&&pos.walking&&v.speed<4.4){
       const x=pos.x-v.x,z=pos.z-v.z
@@ -659,14 +701,15 @@ export class Traffic {
     const candidate=locate(this.w,{...p,type:v.type,heading:h},v.lift??-1)
     const occupied=other=>{
       if(!sameLevel(candidate,other)||other===v||other.done||Math.abs(other.x-p.x)>12||Math.abs(other.z-p.z)>12)return false
-      if(other.walking){
+      if(other.walking||!other.type){
         const dx=other.x-p.x,dz=other.z-p.z,fx=Math.sin(h),fz=-Math.cos(h)
         return Math.abs(dx*fx+dz*fz)<own.length/2+.28 && Math.abs(dx*fz-dz*fx)<own.width/2+.28
       }
       return collisions(candidate,other,.025)
     }
     if(this.w.viaducts?.collision(p.x,p.z,own.width*.40,v.lift)||this.w.wet(p.x,p.z,candidate.lift)||
-      neighbors.some(occupied)||(close&&(occupied(pos)||(pos.walking&&pos.car&&occupied(pos.car))))){
+      neighbors.some(occupied)||(v.pass?.yieldTo&&this.people.some(occupied))||
+      (close&&(occupied(pos)||(pos.walking&&pos.car&&occupied(pos.car))))){
       v.speed=0;v.braking=true;v.stuck+=dt
       return
     }
@@ -732,7 +775,7 @@ export class Traffic {
     if(this.timer>.18){
       this.finds?.update(this,pos,this.timer)
       this.timer=0
-      if(this.cars.length<26)this.addCar(pos)
+      this.addCar(pos)
       if(this.people.length<24)this.addPerson(pos)
     }
   }

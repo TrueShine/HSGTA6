@@ -1,3 +1,4 @@
+import {isExotic} from './fleet.js'
 import {paintCourseMap} from './practice-paint.js'
 // Both maps use the same local metric projection as the simulation. The scenery
 // is cached separately from route guidance, labels and the moving driver.
@@ -14,6 +15,8 @@ const symbols={
   drift:'M4.2-2.3A4.8 4.8 0 1 0 4 2.7M4.2-5V-2H1.2M1 0A1 1 0 1 1-1 0A1 1 0 1 1 1 0',
   hanyang:'M-4 5V-3H0V5M0 5V-5H4V5M-5 5H5M-3 0H-1M1-2H3M1 1H3',
   nanum:'M0-5V5M-3.5-1.8H3.5',
+  lips105:'M-4 5V-5H4V5M-1.4 5V1H1.4V5M-2-2H-1M1-2H2',
+  nonghyup:'M-5-4H-3L-2 2H4L5-2H-2M-1 4H0M3 4H4',
   flyover:'M-5 3V0Q0-5 5 0V3M-3 3V-1M3 3V-1M-5-3H5',
   underpass:'M-5-2H5M-3 2V-2M3 2V-2M0-1V4M-1 2L0 4L1 2',
   ramp:'M-2 5V-5M-4.5-2L-2-5L.5-2M4 5C4 1-2 2-2-2',
@@ -60,26 +63,78 @@ function label(g,text,x,y,size,color,align='left',weight=650){
   g.lineWidth=3.5;g.strokeStyle='#19242a';g.lineJoin='round';g.strokeText(text,x,y);
   g.fillStyle=color;g.fillText(text,x,y);
 }
+export function driverMarkers(online,v){
+  if(!online?.id)return []
+  const positions=new Map(online.dots)
+  for(const [id,p] of online.peers)if(p.ready)positions.set(id,p)
+  const result=[]
+  for(const [id,p] of positions){
+    if(id===online.id)continue
+    const [x,y]=project(p.x,p.z,v)
+    if(x>=0&&y>=0&&x<=v.w&&y<=v.h)result.push({id,x,y,name:p.name})
+  }
+  return result
+}
+function paintDrivers(g,v,online,mini){
+  for(const {x,y,name} of driverMarkers(online,v)){
+    g.beginPath();g.arc(x,y,mini?4.7:6,0,Math.PI*2);g.fillStyle='#57ebff';g.fill()
+    g.strokeStyle='#0d2838';g.lineWidth=2;g.stroke()
+    if(!mini&&name)label(g,name,x,y-15,13,'#87f3fe','center',800)
+  }
+}
 function playerArrow(g,px,py,angle,size){
   g.save();g.translate(px,py);g.rotate(angle);g.scale(size,size);
   g.beginPath();g.moveTo(0,-9);g.lineTo(6.6,6.3);g.lineTo(0,3.6);g.lineTo(-6.6,6.3);g.closePath();
   g.shadowColor='#09151c';g.shadowBlur=4;g.lineJoin='round';g.lineWidth=2.5;
   g.strokeStyle='#17272b';g.stroke();g.fillStyle=paper;g.fill();g.restore();
 }
-function rareMarker(g,v,player,small){
-  const car=player?.traffic?.finds?.active
-  if(!car||car.done||car.impact)return
-  let [x,y]=project(car.x,car.z,v)
-  if(small){
+export function rareCarMarkers(v,player,small){
+  const traffic=player?.traffic
+  if(!traffic)return []
+  const active=traffic.finds?.active,markers=[],seen=new Set()
+  function add(car){
+    if(!car||car===player.car||car.done||!isExotic(car.type)||seen.has(car))return
+    seen.add(car)
+    let [x,y]=project(car.x,car.z,v)
+    if(!Number.isFinite(x+y))return
     const dx=x-v.cx,dy=y-v.cy,d=Math.hypot(dx,dy)
-    if(d<13){x=v.cx+dx*13/(d||1);y=v.cy+dy*13/(d||1)}
-    x=clamp(x,9,v.w-9);y=clamp(y,9,v.h-9)
+    const edge=x<13||y<13||x>v.w-13||y>v.h-13
+    if(edge){
+      if(!small||car!==active)return
+      const tx=dx===0?Infinity:((dx>0?v.w-13:13)-v.cx)/dx
+      const ty=dy===0?Infinity:((dy>0?v.h-13:13)-v.cy)/dy
+      const t=Math.min(tx,ty)
+      x=v.cx+dx*t;y=v.cy+dy*t
+    }else if(small&&d<17){
+      x=v.cx+(d?dx/d:1)*17;y=v.cy+(d?dy/d:0)*17
+    }
+    markers.push({x,y,edge,angle:Math.atan2(dy,dx),range:Math.round(Math.hypot(car.x-player.x,car.z-player.z)),active:car===active})
   }
-  g.save();g.translate(x,y);g.rotate(Math.PI/4)
-  const r=small?4.7:6.5
-  g.fillStyle='#ffcc62';g.lineWidth=2;g.strokeStyle='#2b241a'
-  g.fillRect(-r,-r,r*2,r*2);g.strokeRect(-r,-r,2*r,2*r);g.fillStyle='#312311'
-  g.fillRect(-r*.33,-r*.33,r*.66,r*.66);g.restore()
+  for(const list of [traffic.parked,traffic.near,traffic.cars]){
+    if(list)for(const car of list)if(car!==active)add(car)
+  }
+  add(active)
+  return markers
+}
+function paintRareCars(g,v,markers,small,compassX,compassY){
+  for(const m of markers){
+    g.save();g.translate(m.x,m.y)
+    if(m.edge){
+      g.save();g.rotate(m.angle);g.beginPath();g.moveTo(12,0);g.lineTo(6,-4);g.lineTo(6,4);g.closePath()
+      g.lineWidth=2;g.strokeStyle='#30291b';g.stroke();g.fillStyle='#ffd16a';g.fill();g.restore()
+    }
+    g.beginPath();g.arc(0,0,m.active?7.5:6.5,0,Math.PI*2)
+    g.fillStyle='#ffd16a';g.fill();g.lineWidth=1.6;g.strokeStyle='#352d1e';g.stroke()
+    g.fillStyle='#342e24';g.beginPath();g.moveTo(-5,1);g.lineTo(-4,-1)
+    g.lineTo(-2,-3);g.lineTo(2,-3);g.lineTo(4,-.8);g.lineTo(5,0);g.lineTo(5,2);g.lineTo(-5,2);g.fill()
+    for(const x of [-3,3]){g.beginPath();g.arc(x,2,1.4,0,Math.PI*2);g.fill()}
+    g.restore()
+    if(small&&m.active&&m.edge&&v.w>=130&&v.h>=80){
+      const lx=clamp(m.x,28,v.w-28),ly=m.y<v.h*.5?m.y+15:m.y-15
+      if(Math.hypot(lx-compassX,ly-compassY)>31&&Math.hypot(lx-v.cx,ly-v.cy)>28)
+        label(g,m.range>=1000?(m.range/1000).toFixed(1)+' km':m.range+' m',lx,ly,9,paper,'center')
+    }
+  }
 }
 function poi(g,p,x,y,selected,small){
   const r=small?6.7:9.1;g.save();g.translate(x,y);
@@ -93,6 +148,7 @@ function poi(g,p,x,y,selected,small){
 
 export class Maps {
   constructor(world,journey,miniCanvas,fullCanvas,onPick,invalid=()=>{}){
+    this.online=null
     this.invalid=invalid;this.starting=false
     this.w=world;this.j=journey;this.small=miniCanvas;this.full=fullCanvas;this.onPick=onPick;
     this.miniCtx=miniCanvas.getContext('2d');this.fullCtx=fullCanvas.getContext('2d');
@@ -217,12 +273,16 @@ export class Maps {
     for(const car of player.pursuit?.cars||[])dot(car,'#ff6158',4.4)
     if(player.walking){
       if(player.car)dot(player.car,'#d6fb55',4)
-      for(const car of player.traffic?.parked||[])dot(car,'#b3d5ea',2.9)
-      for(const car of player.traffic?.near||[])if(!car.patrol&&car.speed<=1.35&&!car.impact)dot(car,'#b3d5ea',2.8)
+      for(const car of player.traffic?.parked||[])if(!isExotic(car.type))dot(car,'#b3d5ea',2.9)
+      for(const car of player.traffic?.near||[])if(!isExotic(car.type)&&!car.patrol&&car.speed<=1.35&&!car.impact)dot(car,'#b3d5ea',2.8)
     }
-    rareMarker(g,v,player,true)
+    const markers=rareCarMarkers(v,player,true)
+    const corners=[[w-15,15],[15,15],[w-15,h-15],[15,h-15]]
+    const [cx,cy]=corners.find(([x,y])=>markers.every(m=>Math.hypot(m.x-x,m.y-y)>22))||corners[0]
+    paintRareCars(g,v,markers,true,cx,cy)
+    paintDrivers(g,v,this.online,true)
     playerArrow(g,v.cx,v.cy,player.heading-yaw,1);
-    const cx=w-15,cy=15;g.save();g.translate(cx,cy);
+    g.save();g.translate(cx,cy);
     g.beginPath();g.arc(0,0,10,0,Math.PI*2);g.fillStyle='rgba(21,31,35,.88)';g.fill();
     g.rotate(-yaw);g.beginPath();g.moveTo(0,-7);g.lineTo(3,-1);g.lineTo(-3,-1);g.closePath();g.fillStyle=lime;g.fill();
     g.restore();label(g,'북',cx,cy+4,7.2,paper,'center',700);
@@ -318,7 +378,7 @@ export class Maps {
       g.rotate(this.selected.heading||0);g.fillStyle='#172623'
       g.beginPath();g.moveTo(0,-9);g.lineTo(7,7);g.lineTo(0,4);g.lineTo(-7,7);g.closePath();g.fill()
       g.restore()
-    }else if(this.player){const [x,y]=project(this.player.x,this.player.z,v);playerArrow(g,x,y,this.player.heading||0,1.2);rareMarker(g,v,this.player,false)}
+    }else if(this.player){const [x,y]=project(this.player.x,this.player.z,v);paintRareCars(g,v,rareCarMarkers(v,this.player,false),false,0,0);paintDrivers(g,v,this.online,false);playerArrow(g,x,y,this.player.heading||0,1.2)}
     const meters=[25,50,100,250,500,1000,2000].find(n=>n*v.s>=40)||2000;
     const length=meters*v.s;g.strokeStyle=paper;g.lineWidth=1.5;g.beginPath();g.moveTo(w-17-length,h-18);
     g.lineTo(w-17-length,h-14);g.lineTo(w-17,h-14);g.lineTo(w-17,h-18);g.stroke();

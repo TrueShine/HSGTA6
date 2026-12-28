@@ -46,3 +46,45 @@ export function buildPlates(m,atlas,type,registration) {
     atlas.plate(m,registration,point,electricCar(type))
   }
 }
+
+const privatePlate=new RegExp('^(\\d{2,3})(['+privateLetters+'])(\\d{4})$')
+const busPlate=/^(전남|광주)(7\d)([바사아자])(\d{4})$/
+
+export function normalizePlate(type,value){
+  if(typeof value!=='string')return
+  const text=value.normalize('NFC').replace(/\s/g,'')
+  if(type==='bus'){
+    const m=text.match(busPlate)
+    if(m)return m[1]+' '+m[2]+m[3]+' '+m[4]
+  }else{
+    const m=text.match(privatePlate)
+    if(m)return m[1]+m[2]+' '+m[3]
+  }
+}
+
+export class PlatePreferences{
+  constructor(storage=undefined){
+    this.values=new Map()
+    try{
+      this.storage=storage===undefined?globalThis.window?.localStorage:storage
+      const saved=JSON.parse(this.storage?.getItem('hs-custom-plates-v1')||'{}')
+      for(const [type,value] of Object.entries(saved)){
+        const normalized=normalizePlate(type,value)
+        if(normalized)this.values.set(type,normalized)
+      }
+    }catch{}
+  }
+  get(type){return this.values.get(type)}
+  set(type,value){
+    const normalized=normalizePlate(type,value)
+    if(!normalized)return false
+    this.values.set(type,normalized)
+    this.persist()
+    return true
+  }
+  reset(type){this.values.delete(type);this.persist()}
+  persist(){
+    try{this.storage?.setItem('hs-custom-plates-v1',JSON.stringify(Object.fromEntries(this.values)))}catch{}
+  }
+}
+export const platePreferences=new PlatePreferences()

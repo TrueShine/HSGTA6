@@ -12,6 +12,9 @@ import {registrationFor,buildPlates} from './registration.js'
 import {vehicleField,flatbed,isExotic} from './fleet.js'
 import {finishNormals} from './finish.js'
 import {buildRoadsterWing} from './roadster.js'
+import {buildPoliceCar} from './police-car.js'
+import {showCars,buildShowWheel} from './show-cars.js'
+import {buildCockpit} from './cockpit.js'
 
 export const specs={...carSpec,x5:x5Spec,countryman:countrymanSpec,rexton:rextonSpec,
   morning:morningSpec,sportage:sportageSpec,bus:busSpec,...vehicleField('spec')}
@@ -103,6 +106,18 @@ function groundPose(w,x,z,heading,lift,spec){
   return model
 }
 
+// Share the same wheel contact frame with the interior camera. Vertical stunts
+// rotate around the body centre, with all axles following the shell.
+export function vehicleFrame(w,v){
+  const {x,z,heading,type,lift}=v,spec=specs[type]
+  if(v.roof)return pose(x,v.roof.y+v.roof.height+.045,z,heading)
+  if(!v.flight&&!v.fall)return groundPose(w,x,z,heading,lift||0,spec)
+  const model=pose(x,v.y+.045,z,heading,v.pitch,v.roll)
+  const pivot=(spec.height??(type==='bus'?3.4:1.5))*.5
+  model[12]-=model[4]*pivot;model[13]+=(1-model[5])*pivot;model[14]-=model[6]*pivot
+  return model
+}
+
 export class Actors {
   constructor(r,world,atlas){
     this.r=r;this.w=world;this.atlas=atlas
@@ -118,6 +133,21 @@ export class Actors {
       this.cache.set(key,result)
     }
     return this.cache.get(key)
+  }
+  cockpit(v,seat){
+    const key=v.type+v.color
+    if(this.interior?.key!==key){
+      if(this.interior)for(const part of this.interior.parts)this.r.dispose(part)
+      const h=specs[v.type].height||1.5
+      const kind=v.type==='bus'||v.type==='semi'?'bus':h<1.39?'sport':h>1.61?'suv':'car'
+      const {cabin,wheel,needle,wheelPivot,needlePivot}=buildCockpit(kind,v.color)
+      this.interior={key,wheelPivot,needlePivot,parts:[cabin,wheel,needle].map(m=>this.r.upload(m))}
+    }
+    const {parts,wheelPivot,needlePivot}=this.interior
+    const rotate=(p,a)=>multiply(seat,pose(p[0],p[1],p[2],0,0,a))
+    this.r.push(parts[0],seat,false)
+    this.r.push(parts[1],rotate(wheelPivot,-v.steer*2.38),false)
+    this.r.push(parts[2],rotate(needlePivot,2.27-4.54*clamp(Math.abs(v.speed)*3.6/260,0,1)),false)
   }
   shadow(model,w,l,spec=undefined) {
     const m=this.geometry('shade'+w+'x'+l+'@'+(spec?.axleFront||0),m=>{
@@ -144,31 +174,13 @@ export class Actors {
       }
     }
     const mesh=this.geometry(key,m=>{
-      if(isBus)buildBus(m,v.route||'220',v.destination||'주도리',this.atlas.writer(m,true))
+      if(police)buildPoliceCar(m,this.atlas.writer(m))
+      else if(isBus)buildBus(m,v.route||'220',v.destination||'주도리',this.atlas.writer(m,true))
       else if(bodies[type])bodies[type](m,color)
       else buildCar(m,color,type)
-      if(police){
-        const sign=this.atlas.writer(m)
-        m.box(0,1.524,-.05,1.14,.073,.34,'#232c34')
-        for(const s of [-1,1]){
-          const a=s*.922
-          m.box(s*.39,1.603,-.05,.43,.105,.29,s>0?'#2661cf':'#ed4339',s>0?37:36)
-          m.box(a,.716,.03,.026,.30,1.99,'#1a5392')
-          m.box(a,.893,.03,.027,.045,1.99,'#f3c246')
-          const p=(z,h)=>[a+s*.016,h,-s*z]
-          sign(p(-.60,.58),p(.60,.58),p(.60,.855),p(-.60,.855),'경 찰','#1a5392','#ffffff')
-        }
-        m.box(0,1.6,-.05,.36,.097,.287,'#d3e5ed')
-      }
     },police?'patrol':type)
-    // Rotate the complete car about its centre, including axles, number plates
-    // and nozzles. Tyres must not stay glued to the road during a barrel roll.
-    const flying=!!v.flight
-    const model=flying?pose(x,v.y+.045,z,heading,v.pitch,v.roll):groundPose(this.w,x,z,heading,v.lift||0,spec)
-    if(flying){
-      const pivot=(spec.height??(isBus?3.4:1.5))*.5
-      model[12]-=model[4]*pivot;model[13]+=(1-model[5])*pivot;model[14]-=model[6]*pivot
-    }
+    const flying=!!(v.flight||v.fall)
+    const model=vehicleFrame(this.w,v)
     const body=!flying&&(hero||v.impact)?multiply(model,pose(0,0,0,0,v.pitch||0,v.roll||0)):model
     this.r.push(mesh,body,dist<100,v.braking?1:0,v.damage)
     if(type==='roadster'&&v.wing>.02){
@@ -177,7 +189,8 @@ export class Actors {
     }
     if(hero||dist<40){
       const number=v.registration??=registrationFor(type,v.route,police)
-      let plate=this.plates.get(number)
+      const plateId=type+'|'+number
+      let plate=this.plates.get(plateId)
       if(!plate){
         const m=new Mesh()
         buildPlates(m,this.atlas,type,number)
@@ -189,14 +202,25 @@ export class Actors {
           this.r.dispose(this.plates.get(oldest))
           this.plates.delete(oldest)
         }
-      }else this.plates.delete(number)
-      this.plates.set(number,plate)
+      }else this.plates.delete(plateId)
+      this.plates.set(plateId,plate)
       this.r.push(plate,body,false,0,v.damage)
     }
     if(dist<100&&!flying)this.shadow(model,spec.width,spec.length,spec)
-    if(flying&&v.flight.height<5&&v.flight.mode!=='ramp'){
+    if(v.flight&&v.flight.height<5&&v.flight.mode!=='ramp'){
       const under=groundPose(this.w,x,z,heading,Math.max(0,v.lift-v.flight.height),spec)
       this.shadow(under,spec.width,spec.length)
+    }
+    if(Object.hasOwn(showCars,type)){
+      for(const side of [-1,1]){
+        const id=type+'-wheel-'+side
+        const wheel=this.geometry(id,m=>buildShowWheel(m,type,side),id)
+        for(const z of [-spec.axleFront,spec.axleRear,...(spec.extraRearAxles||[])]){
+          const turn=z<0?(v.steer||0)*.37:0
+          this.r.push(wheel,multiply(model,pose(side*spec.track*.5,spec.radius,z,turn,-(v.wheel||0))),dist<65)
+        }
+      }
+      return body
     }
     const detail=hero||dist<16
     const rim=isBus?'buswheel':detail?'wheel-'+type:'trafficwheel'

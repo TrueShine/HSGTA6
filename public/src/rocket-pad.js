@@ -3,6 +3,7 @@
 export const pad={x0:-184,x1:-46,z0:964,z1:1023,start:-58,flip:976,wall:996,sprint:1015}
 export const ramp={x:-113,z:996,radius:10,lip:5,width:7.8,apron:2}
 export const rocketBay={x:-71.8,z:959.25,heading:-Math.PI/2,type:'roadster',color:'#eeefeb',speed:0,lift:0}
+export const policeBay={x:-59,z:968,heading:Math.PI/2,type:'sedan',patrol:true,color:'#f1f3ef',speed:0,lift:0}
 export const lineup=[
   ['cybercab',-110,1.90,4.49,1.46,'#deb046'],
   ['model3',-113.2,1.85,4.72,1.44,'#b51928'],
@@ -12,7 +13,6 @@ export const lineup=[
 ].map(([type,x,width,length,height,color])=>({type:String(type),x:Number(x),z:pad.flip,width:Number(width),
   length:Number(length),height:Number(height),color:String(color),heading:0,lift:0,speed:0}))
 export const padSolids=[
-  ...lineup.map(p=>[p.x,p.z,p.width,p.length,p.height]),
   // Keep the backs and the two side trusses solid. The open end is a road.
   [ramp.x-11.25,ramp.z,15.5,11.8,2*ramp.radius+1.2],
   ...[-1,1].map(side=>[ramp.x-1.75,ramp.z+side*(ramp.width/2+1),3.5,2,2*ramp.radius+1.2]),

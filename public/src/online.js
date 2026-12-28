@@ -1,0 +1,228 @@
+import {specs} from './actors.js'
+import {clamp,lerpAngle,mix,wrap} from './math.js'
+import {drawWreck} from './wreck-effects.js'
+
+export const onlineNames=[...'뽕찌르고팡화순쥐티에']
+export function onlineNickname(raw){
+  const value=typeof raw==='string'&&raw.length<=80?raw.normalize('NFKC').trim():''
+  return !/^[\u115f\u1160]+$/u.test(value)&&/^[\p{Script=Hangul}A-Za-z0-9_-]{1,10}$/u.test(value)?value:''
+}
+const angles=['heading','pitch','roll','phase','wheel']
+const limits={x:16000,y:4000,z:16000,lift:2000,speed:300,stride:3,jump:30,steer:1,wing:1}
+const modes=new Set(['cruise','landing','stunt','ramp','fall','sink'])
+const validId=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(v)
+const finite=(v,n)=>Number.isFinite(v)&&Math.abs(v)<=n
+const quant=(v,n)=>Math.round(v*n)/n
+function state(v,local=false){
+  if(!v||!finite(v.x,16000)||!finite(v.y,4000)||!finite(v.z,16000)||!Number.isFinite(v.heading))return null
+  const car=local&&v.walking&&v.car||v
+  const s={type:typeof car.type==='string'&&Object.hasOwn(specs,car.type)?car.type:'sport',color:typeof car.color==='string'&&/^#[0-9a-f]{6}$/i.test(car.color)?car.color:'#12161d'}
+  for(const [k,n] of Object.entries(limits))s[k]=quant(finite(v[k],n)?v[k]:0,100)
+  for(const k of angles)s[k]=quant(wrap(Number.isFinite(v[k])?v[k]:0),1000)
+  for(const k of ['walking','braking','descending'])s[k]=v[k]===true
+  s.patrol=car.patrol===true;s.smoking=car.smoking===true
+  if(s.patrol&&car.siren===true)s.siren=true
+  if(typeof car.registration==='string'&&/^[가-힣\d ]{1,15}$/.test(car.registration))s.registration=car.registration
+  if(Array.isArray(car.damage)&&car.damage.length>0&&car.damage.length<=16&&car.damage.length%4===0&&
+    car.damage.every((n,i)=>finite(n,[2.5,8,.67,.67][i%4])))s.damage=car.damage.map(n=>quant(n,100))
+  if(v.walking){
+    const deck=car.lift||0
+    const parked=local&&car!==v?[car.x,car.y??(v.w?.height(car.x,car.z)??v.y-deck)+deck,car.z,car.heading,deck]:v.parked
+    if(Array.isArray(parked)&&parked.length===5&&parked.every((n,i)=>finite(n,[16000,4000,16000,10000,2000][i])))
+      s.parked=parked.map((n,i)=>i===3?quant(wrap(n),1000):quant(n,100))
+  }
+  const mode=local?(v.fall?(v.fall.mode==='sinking'?'sink':'fall'):v.flight?.mode):v.flight
+  s.flight=modes.has(mode)?mode:null
+  const age=local?(car.wreck?car.wreck.age/2.8:NaN):v.explosion
+  if(Number.isFinite(age))s.explosion=quant(clamp(age,0,1),100)
+  return s
+}
+function blend(p,now){
+  const h=p.samples;if(!h.length)return
+  const target=now-100
+  let a=h[0],b=a
+  for(let i=1;i<h.length;i++){a=b;b=h[i];if(b.t>=target)break}
+  const k=b.t>a.t?clamp((target-a.t)/(b.t-a.t),0,1):1,s=k<.5?a.s:b.s
+  Object.assign(p,s)
+  for(const key of Object.keys(limits))p[key]=mix(a.s[key],b.s[key],k)
+  for(const key of angles)p[key]=lerpAngle(a.s[key],b.s[key],k)
+  if(b!==a&&target>b.t&&(Math.abs(b.s.speed)>.1||b.s.stride||b.s.flight)){
+    const dt=Math.min(150,target-b.t)/1000,span=Math.max(.035,(b.t-a.t)/1000)
+    for(const key of ['x','y','z'])p[key]+=clamp((b.s[key]-a.s[key])/span,-120,120)*dt
+  }
+  p.flight=s.flight&&!['fall','sink'].includes(s.flight)?{mode:s.flight,height:p.lift}:null
+  p.fall=s.flight==='fall'||s.flight==='sink'?{mode:s.flight==='fall'?'air':'sinking'}:null
+  const observed=s===a.s?a.t:b.t
+  p.wreck=s.explosion!=null?{age:Math.min(2.8,s.explosion*2.8+Math.max(0,target-observed)/1000)}:null
+  p.damage=s.damage;p.siren=s.siren===true
+  if(s.walking&&s.parked){
+    const [x,y,z,heading,lift]=s.parked
+    p.car??={}
+    Object.assign(p.car,{x,y,z,heading,lift,type:s.type,color:s.color,patrol:s.patrol,siren:p.siren,
+      speed:0,pitch:0,roll:0,damage:s.damage,smoking:s.smoking,wreck:p.wreck})
+    if(s.registration)p.car.registration=s.registration
+  }else p.car=null
+  p.rearWheel=p.wheel;p.ready=true
+}
+function sample(p,s,now){
+  const prev=p.samples.at(-1)
+  if(prev&&(prev.s.walking!==s.walking||prev.s.type!==s.type||Math.hypot(prev.s.x-s.x,prev.s.y-s.y,prev.s.z-s.z)>40))p.samples.length=0
+  if(p.samples.at(-1)?.t===now)p.samples.pop()
+  p.samples.push({s,t:now});if(p.samples.length>5)p.samples.shift()
+  if(p.samples.length===1)blend(p,now)
+}
+
+export class Online{
+  constructor(onStatus=(_s)=>{},env=globalThis){
+    this.env=env;this.onStatus=onStatus;this.state='offline';this.name='';this.id=''
+    this.voice=null;this.limit=10;this.count=0;this.names=[];this.peers=new Map();this.dots=new Map()
+    this.wanted=false;this.socket=null;this.retry=null;this.watch=null;this.heartbeat=null;this.failures=0
+    this.visible=()=>{
+      if(this.env.document?.hidden)return
+      this.lastWire='';this.lastChecked=-Infinity
+      if(this.wanted&&!this.socket&&!this.retry)this.open()
+    }
+  }
+  notify(state=this.state){
+    this.state=state;this.onStatus({state,count:this.count,limit:this.limit,id:this.id,name:this.name,names:[...this.names]})
+  }
+  connect(nickname){
+    this.disconnect()
+    nickname=onlineNickname(nickname)
+    if(!nickname){this.notify('invalid');return}
+    this.nickname=nickname;this.wanted=true;this.failures=0
+    this.env.document?.addEventListener('visibilitychange',this.visible);this.open()
+  }
+  disconnect(){
+    this.wanted=false;this.env.document?.removeEventListener('visibilitychange',this.visible)
+    this.close();this.env.clearTimeout(this.retry);this.retry=null;this.names=[]
+    this.clear();this.notify('offline')
+  }
+  close(){
+    this.voice?.leave(false)
+    this.env.clearTimeout(this.watch);this.env.clearTimeout(this.heartbeat)
+    const s=this.socket;this.socket=null
+    if(s){s.onopen=s.onclose=s.onmessage=s.onerror=null;try{s.close()}catch{}}
+  }
+  clear(){this.peers.clear();this.dots.clear();this.id='';this.name='';this.count=0}
+  schedule(full=false){
+    this.close();this.clear()
+    if(!this.wanted)return
+    if(full)this.count=this.limit
+    this.notify(full?'full':'reconnecting')
+    const wait=full?32000:Math.min(30000,1000*2**Math.min(5,this.failures++))
+    this.env.clearTimeout(this.retry)
+    this.retry=this.env.setTimeout(()=>{
+      this.retry=null
+      if(this.wanted&&!this.env.document?.hidden)this.open()
+    },Math.round(wait*(1+Math.random()*.12)))
+  }
+  open(){
+    if(!this.env.WebSocket){this.notify('unavailable');return}
+    this.notify(this.failures?'reconnecting':'connecting')
+    let s
+    try{
+      const url=new URL('/online/ws',this.env.location.href);url.protocol=url.protocol==='https:'?'wss:':'ws:'
+      url.searchParams.set('name',this.nickname)
+      s=new this.env.WebSocket(url.href)
+    }catch{this.schedule();return}
+    this.socket=s;this.lastWire='';this.lastChecked=-Infinity;this.lastHeard=this.env.performance.now()
+    const beat=()=>{
+      if(this.socket!==s)return
+      if(!this.env.document?.hidden){
+        if(this.env.performance.now()-this.lastHeard>75000){this.schedule();return}
+        this.send('{"op":"ping"}')
+      }
+      this.heartbeat=this.env.setTimeout(beat,25000)
+    }
+    s.onopen=()=>{if(this.socket===s)this.heartbeat=this.env.setTimeout(beat,25000)}
+    s.onmessage=e=>{
+      if(this.socket!==s||typeof e.data!=='string'||e.data.length>32000)return
+      let m
+      try{m=JSON.parse(e.data)}catch{return}
+      if(!m||typeof m!=='object')return
+      this.lastHeard=this.env.performance.now();this.receive(m)
+    }
+    s.onerror=()=>{if(this.socket===s)this.schedule()}
+    s.onclose=e=>{if(this.socket===s)this.schedule(e.code===1013)}
+    this.watch=this.env.setTimeout(()=>{if(this.socket===s&&!this.id)this.schedule()},12000)
+  }
+  send(wire){
+    const s=this.socket
+    if(!s||s.readyState!==1||s.bufferedAmount>32768)return false
+    try{s.send(wire);return true}catch{this.schedule();return false}
+  }
+  population(m){
+    if(Number.isInteger(m.count)&&m.count>=0&&m.count<=this.limit)this.count=m.count
+    if(Array.isArray(m.names))this.names=[...new Set(m.names.slice(0,10).map(onlineNickname).filter(Boolean))]
+  }
+  add(entry){
+    if(!entry||!validId(entry.id)||entry.id===this.id)return
+    let p=this.peers.get(entry.id)
+    if(!p){
+      if(this.peers.size>=9)return
+      p={id:entry.id,name:'운전자',ready:false,samples:[]};this.peers.set(entry.id,p)
+    }
+    p.name=onlineNickname(entry.name)||p.name
+    const s=state(entry.state);if(s)sample(p,s,this.env.performance.now())
+  }
+  receive(m){
+    if(m.op==='taken'||m.op==='invalid'){
+      this.wanted=false;this.close();this.clear()
+      this.env.document?.removeEventListener('visibilitychange',this.visible)
+      this.population(m);this.count=this.names.length;this.notify(m.op);return
+    }
+    if(m.op==='full'){this.population(m);this.schedule(true);return}
+    if(m.op==='hello'&&validId(m.id)&&!this.id){
+      this.env.clearTimeout(this.watch)
+      this.id=m.id;this.name=onlineNickname(m.name)||this.nickname;this.failures=0
+      this.population(m)
+      if(Array.isArray(m.peers))for(const p of m.peers.slice(0,9))this.add(p)
+      this.notify('online');return
+    }
+    if(!this.id)return
+    if(m.op==='voice'||m.op==='signal'){this.voice?.receive(m);return}
+    if(m.op==='count'){this.population(m);this.notify()}
+    else if(m.op==='join')this.add(m)
+    else if(m.op==='leave'){this.peers.delete(m.id);this.dots.delete(m.id)}
+    else if(m.op==='state'){
+      const p=this.peers.get(m.id),s=state(m.state)
+      if(p&&s)sample(p,s,this.env.performance.now())
+    }else if(m.op==='dots'&&Array.isArray(m.dots)){
+      this.dots.clear()
+      for(const [i,row] of m.dots.slice(0,10).entries()){
+        if(!Array.isArray(row))continue
+        const [id,x,z]=row
+        if(validId(id)&&id!==this.id&&finite(x,16000)&&finite(z,16000))this.dots.set(id,{id,x,z,name:onlineNickname(m.names?.[i])})
+      }
+    }
+  }
+  update(p,dt){
+    if(!this.id||this.env.document?.hidden)return
+    const now=this.env.performance.now()
+    for(const peer of this.peers.values())blend(peer,now)
+    const interval=this.peers.size?100:1000
+    if(now-this.lastChecked+.01<interval||!p)return
+    this.lastChecked=now
+    const snapshot=state(p,true)
+    if(!snapshot)return
+    const wire=JSON.stringify({op:'state',state:snapshot})
+    if(wire!==this.lastWire&&this.send(wire))this.lastWire=wire
+  }
+  draw(actors,camera,player){
+    if(!this.id)return
+    for(const p of this.peers.values()){
+      if(!p.ready)continue
+      const d=Math.hypot(p.x-player.x,p.z-player.z)
+      if(d>360)continue
+      if(p.walking){
+        actors.person(p,0,d)
+        if(p.car){
+          const range=Math.hypot(p.car.x-player.x,p.car.z-player.z)
+          if(range<=360){actors.vehicle(p.car,false,range);drawWreck(actors,p.car,this.env.performance.now()/1000)}
+        }
+      }
+      else{actors.vehicle(p,false,d);drawWreck(actors,p,this.env.performance.now()/1000)}
+    }
+  }
+}

@@ -110,5 +110,6 @@ test('the driver can report incidents while only police sedans get a light bar a
   const police=draws[0]
   assert.notEqual(police,own)
   assert.ok(lights(police).includes(36)&&lights(police).includes(37))
-  assert.deepEqual(labels,['경 찰','경 찰'])
+  for(const name of ['경찰','POLICE'])assert.equal(labels.filter(x=>x===name).length,2)
+  assert.ok(labels.includes('112'))
 })

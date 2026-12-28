@@ -2,6 +2,8 @@ import {SPAWN} from './driver.js'
 import {distance,closestSegment,mix,wrap} from './math.js'
 import {practiceStart,driftStart,courseMission} from './practice.js'
 
+const storeEntrance={x:-216,z:822,heading:0,lift:0}
+const westGate={x:-182.76,z:731.2,heading:0,lift:0}
 const PLACES=[
   ['gwang','광덕로',126.99239,35.05685,3],
   ['hanyang','화순 한양립스',126.979663,35.052943,1],
@@ -26,7 +28,7 @@ const PLACES=[
   ['east','수만리 양떼목장',127.012589,35.094433,1]
 ]
 
-export const landmarkViews={hanyang:{x:-47,z:757},nanum:{x:-159,z:633},office:{x:585,z:-493}}
+export const landmarkViews={nonghyup:{x:-215,z:797},lips105:{x:-156,z:705},hanyang:{x:-47,z:757},nanum:{x:-159,z:633},office:{x:585,z:-493}}
 const sameLevel=(a,b)=>Math.abs((a.lift||0)-(b.lift||0))<2.6
 export const formatDistance=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km'
 export function clockText(s){
@@ -42,10 +44,11 @@ function destinations(w){
     const lift=w.viaducts.surface(p.x,p.z,-1,p.s.angle,p.s.index)
     return {id,name,real,x:p.x,z:p.z,heading:p.s.angle,road:p.s.name,roadIndex:p.s.index,lift}
   })
-  places.splice(2,0,
+  return [...places.slice(0,2),
     {...practiceStart,real:practiceStart,id:'practice',name:'한양립스 운전연습장',road:'강변 연습 서킷'},
-    {...driftStart,real:driftStart,id:'drift',name:'원형 드리프트장',road:'한양립스 운전연습장'})
-  return places
+    {...driftStart,real:driftStart,id:'drift',name:'원형 드리프트장',road:'한양립스 운전연습장'},
+    {...westGate,real:westGate,id:'lips105',name:'한양립스 105동',road:'서쪽 출입구',roadIndex:635},
+    {...storeEntrance,real:storeEntrance,id:'nonghyup',name:'화순농협 서부지점',road:'서양로 41',driveway:true},...places.slice(2)]
 }
 function roadPoint(w,x,z,name,road){
   const p=w.nearest(x,z,80,s=>s.name===road&&s.kind>=2)||w.navPoint(x,z)
@@ -132,6 +135,8 @@ export class Journey {
   refresh(){
     const player=this.player
     this.route=this.w.route(player,this.target)
+    // The paved customer entrance extends beyond the end of the public road.
+    if(this.target.driveway&&this.route.length)this.route.push({x:this.target.x,z:this.target.z})
     this.lastRoute={x:player.x,z:player.z};this.nextRoute=.75
     this.measure()
   }
@@ -176,7 +181,7 @@ export class Journey {
     this.visitTime-=dt
     if(this.visitTime<=0){
       this.visitTime=.5
-      for(const p of this.places)if(!this.visited.has(p.id)&&distance(p,player)<38&&sameLevel(p,player)){
+      for(const p of this.places)if(!this.visited.has(p.id)&&distance(p,player)<(p.id==='nonghyup'||p.id==='seoyang'?12:38)&&sameLevel(p,player)){
         this.visited.add(p.id);this.save()
         if(!this.target&&p.id!=='gwang')this.emit('visit',p.name+' · '+this.visited.size+' / '+this.places.length+' 방문')
       }
@@ -188,7 +193,7 @@ export class Journey {
     else this.measure()
     const active=this.active
     const circuit=active?.id==='practice'
-    const near=distance(player,this.target)<(circuit?9:active?.stop?13:active?17:21)&&sameLevel(player,this.target)
+    const near=distance(player,this.target)<(circuit?9:this.target.driveway?8:active?.stop?13:active?17:21)&&sameLevel(player,this.target)
     if(!near){this.wait=0;return}
     if(circuit){
       if(player.walking||!this.w.isPracticePavement(player.x,player.z,player.lift))return

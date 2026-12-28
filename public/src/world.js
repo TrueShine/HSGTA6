@@ -8,6 +8,8 @@ import {buildPracticeGraph,onSkidpad,outsidePracticeLots} from './practice-nav.j
 import {practiceBridge} from './practice-bridge.js'
 import {onRocketPad,padSolids} from './rocket-pad.js'
 import {nanumFloor} from './nanum.js'
+import {westEntrySolids} from './hanyang.js'
+import {ssangchungProfile} from './ssangchung.js'
 import {clamp, mix, len, distance, closestSegment, polyBounds, inRing, ringsDistance} from './math.js'
 
 const key=(x,z)=>x*32768+z
@@ -32,9 +34,9 @@ class Grid {
   }
 }
 
-function smoothGrid(src,w,h) {
+function smoothGrid(src,w,h,passes=4) {
   let a=Float32Array.from(src),b=new Float32Array(a.length)
-  for(let pass=0;pass<4;pass++){
+  for(let pass=0;pass<passes;pass++){
     const stride=pass%2?w:1
     for(let y=0;y<h;y++)for(let x=0;x<w;x++){
       const i=y*w+x
@@ -55,12 +57,17 @@ export class Elevation {
     this.dx=meta.stepDegrees*data.scale[0];this.dz=meta.stepDegrees*data.scale[1]
     const raw=new Int16Array(buffer)
     if(raw.length!==this.w*this.h)throw new Error('지형 파일 크기가 올바르지 않습니다.')
-    let heights=smoothGrid(raw,this.w,this.h)
+    const highlands=smoothGrid(raw,this.w,this.h,2)
+    const heights=smoothGrid(highlands,this.w,this.h,2)
     const town=smoothGrid(smoothGrid(smoothGrid(heights,this.w,this.h),this.w,this.h),this.w,this.h)
     for(let i=0;i<heights.length;i++){
       const x=this.x0+i%this.w*this.dx,z=this.z0+Math.floor(i/this.w)*this.dz
       const urban=clamp((1130-Math.abs(z))/310,0,1)*clamp((2380-Math.abs(x))/520,0,1)
-      heights[i]=mix(heights[i],town[i],urban*.91)
+      // In the hills, one pass per axis removes isolated DSM peaks while
+      // retaining ridge crests and valley floors. Keep the gentler valley
+      // floor and town filter where trees and roofs contaminate street level.
+      const upland=clamp((heights[i]-85)/65,0,1)*(1-urban)
+      heights[i]=mix(mix(heights[i],highlands[i],upland),town[i],urban*.91)
     }
     this.grid=heights
     this.beds=gradeRoads(this,segments)
@@ -191,6 +198,9 @@ export class World {
       if(type==='apt')Object.assign(b,towerProfile(b))
       const store=data.storefronts?.[i]
       if(store)Object.assign(b,{address:store[0],shops:store[1]})
+      if(b.i===852&&store?.[0]==='서양로 41')Object.assign(b,{name:'화순농협 서부지점',floors:1,height:6.35})
+      const streetShop=ssangchungProfile(b)
+      if(streetShop){b.floors=streetShop.floors;b.height=streetShop.height}
       this.homes.insert(b,5);this.buildings.push(b)
       if(name==='나눔의교회')this.nanum=b
       if(name==='개미산전망대'){
@@ -204,7 +214,7 @@ export class World {
     }
     this.practiceWalls=practiceWalls(this)
     for(const wall of this.practiceWalls)solid(wall.ring,.85)
-    for(const [x,z,w,d,h] of [...forecourtSolids,...practicePillars,...padSolids,[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
+    for(const [x,z,w,d,h] of [...forecourtSolids,...westEntrySolids,...practicePillars,...padSolids,[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
       [-36.15,764.2,.95,1.94,5.55],[-51.92,766.92,4.32,3.43,3.08],[-45.76,764.31,.71,3.72,1.32]]){
       solid([x-w/2,z-d/2,x+w/2,z-d/2,x+w/2,z+d/2,x-w/2,z+d/2],h)
     }

@@ -4,7 +4,8 @@ import {Atlas} from './atlas.js'
 import {Scenery} from './scenery.js'
 import {Ground} from './ground.js'
 import {Actors,specs,randomPaint} from './actors.js'
-import {registrationFor} from './registration.js'
+import {registrationFor,platePreferences} from './registration.js'
+import {Lobby} from './lobby.js'
 import {Patrol} from './patrol.js'
 import {Traffic} from './traffic.js'
 import {Discoveries} from './discoveries.js'
@@ -18,6 +19,8 @@ import {drawRocketStage} from './rocket-display.js'
 import {enterShow,fireShow,shows} from './rocket-show.js'
 import {rocketBay,nearRocketPad} from './rocket-pad.js'
 import {toggleFlight} from './flight.js'
+import {drawSplash} from './splash.js'
+import {drawWreck} from './wreck-effects.js'
 
 class Game {
   constructor(world) {
@@ -29,7 +32,7 @@ class Game {
     this.finds=new Discoveries()
     this.traffic=new Traffic(world,this.finds)
     this.player=new Driver(world,this.traffic,emit)
-    this.player.registration=registrationFor('sport')
+    this.player.registration=platePreferences.get('sport')??registrationFor('sport')
     this.patrol=new Patrol(world,this.traffic,emit)
     this.player.pursuit=this.patrol
     try{this.patrol.enabled=localStorage.getItem('hs-drive-patrol')!=='off'}catch{}
@@ -40,6 +43,9 @@ class Game {
     this.ground=new Ground(world,this.ren)
     this.scenery=new Scenery(world,this.ren,this.atlas)
     this.ui=new UI(this)
+    this.lobby=new Lobby(this)
+    this.online=this.lobby.online
+    this.ui.maps.online=this.online
     this.input=new Input(this.canvas,a=>this.action(a),
       (dx,dy)=>{if(!this.paused)this.cam.drag(dx,dy,this.player.walking)},
       dy=>{this.cam.zoom=clamp(this.cam.zoom+dy*.0012,.73,1.82)})
@@ -51,24 +57,27 @@ class Game {
     const params=new URLSearchParams(location.search)
     const entry=this.journey.places.find(p=>p.id===params.get('place'))
     const car=params.get('car')
-    if(entry&&car&&car!=='sport'&&Object.hasOwn(specs,car)&&this.finds.available(car)){
+    if(entry&&car==='police'){
+      Object.assign(this.player,{type:'sedan',color:'#f1f3ef',patrol:true,registration:registrationFor('sedan','',true)})
+    }else if(entry&&car&&car!=='sport'&&Object.hasOwn(specs,car)&&this.finds.available(car)){
       this.player.type=car
       this.player.color=randomPaint(car,0)
-      this.player.registration=registrationFor(car,this.player.route)
+      this.player.registration=platePreferences.get(car)??registrationFor(car,this.player.route)
     }
     const show=params.get('show')
     if(shows.includes(show))this.startShow(show)
     else if(entry&&entry.id!=='gwang')this.journey.travel(entry)
     this.last=performance.now();this.frame=this.frame.bind(this)
     if(entry||this.player.demo)this.draw(1/60)
-    else {this.ui.open('start');this.previewScene()}
+    else {this.ui.open('start');this.previewScene();this.lobby.check()}
     el('loading').hidden=true
+    if(params.get('online')==='1')this.lobby.open()
     requestAnimationFrame(this.frame)
   }
   event(event,text){
     if(!this.ui)return
     const p=this.player
-    if(['reset','travel','start','change','door'].includes(event)){
+    if(['reset','travel','start','change','door','recovered'].includes(event)){
       this.cam.snap(p);this.warp=true
       if(event==='door')this.ui.updateControls()
     }
@@ -98,6 +107,7 @@ class Game {
     }
     this.journey.clear();this.patrol.reset();u.close()
     enterShow(p,id)
+    p.registration=platePreferences.get('roadster')??p.registration
     this.cam.mode=0;this.cam.zoom=1;this.cam.snap(p);this.warp=true
     u.updateControls();u.rocketHUD()
     el('toast').classList.remove('visible')
@@ -114,6 +124,9 @@ class Game {
   }
   action(a){
     const u=this.ui,p=this.player,j=this.journey
+    if(a==='room'){this.lobby.open();return}
+    if(a==='mic'){this.lobby.quick();return}
+    if(this.lobby.dialog.open)return
     if(a==='show'&&!this.photo&&(u.tab==='start'||u.tab==='garage'||u.tab==='missions'||!u.tab&&nearRocketPad(p)&&!j.active)){
       this.startShow('kickflip');return
     }
@@ -169,6 +182,9 @@ class Game {
     if(a==='zoomin'||a==='zoomout'){u.maps.zoom(a==='zoomin'?1.5:1/1.5);return}
     if(a==='choose'){
       if(u.tab!=='garage'||!this.finds.available(u.vehicle))return
+      if(!p.walking&&p.patrol&&u.vehicle===p.type&&u.color===p.color){
+        p.registration=u.number;u.close();return
+      }
       j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color);p.registration=u.number;u.close();return
     }
     if(a==='reset'&&p.demo){this.startShow(p.demo.id);return}
@@ -187,8 +203,7 @@ class Game {
       }
     }else if(a==='flight'||a==='flip'){toggleFlight(p,a==='flip');return}
     if(a==='camera'){
-      this.cam.mode=(this.cam.mode+1)%(p.walking?2:3);this.cam.snap(p)
-      u.toast(['추적 시점','높은 시점','전방 시점'][this.cam.mode])
+      u.toast(this.cam.cycle(p))
     }
     if(a==='interact'){
       if(p.walking&&!p.nearCar()){
@@ -199,6 +214,12 @@ class Game {
       p.interact()
     }
     if(a==='jump')p.leap()
+    if(a==='horn'&&p.patrol&&!p.walking){
+      p.siren=!p.siren
+      if(p.siren&&!this.sound.enabled)this.sound.setEnabled(true).then(()=>u.weather())
+      u.toast(p.siren?'순찰차 사이렌 켜짐':'순찰차 사이렌 꺼짐')
+      return
+    }
     if(a==='hail'&&p.walking&&this.finds.active&&p.nearCar()===this.finds.active){p.interact();return}
     if(a==='hail'||a==='horn'){
       const requested=this.finds.hail(p)
@@ -217,8 +238,8 @@ class Game {
     const canvas=/** @type {HTMLCanvasElement} */(el(start?'startScene':'garageScene'))
     if(!canvas?.clientWidth||!canvas.clientHeight)return
     const p=start?{...u.spawn,type:base.type,color:base.color,registration:base.registration}:
-      {...(base.walking?base.car:base),type:u.vehicle,color:u.color,registration:u.number,route:'220',destination:'주도리',damage:[]}
-    if(!start&&(base.flight||base.demo))Object.assign(p,base.demo?rocketBay:base.lastSafe,
+      {...(base.walking?base.car:base),type:u.vehicle,color:u.color,registration:u.number,route:'220',destination:'주도리',damage:[],patrol:!base.walking&&base.patrol&&u.vehicle===base.type&&u.color===base.color,smoking:false,roof:null,fall:null,wreck:null}
+    if(!start&&(base.flight||base.demo||base.fall))Object.assign(p,base.demo?rocketBay:base.lastSafe,
       {type:u.vehicle,color:u.color,flight:null,demo:null,wing:0})
     p.y=this.world.height(p.x,p.z)+(p.lift||0)
     const aspect=canvas.clientWidth/canvas.clientHeight
@@ -264,18 +285,26 @@ class Game {
     this.scenery.waterShow(p,this.time)
     drawRocketStage(this.actors,p)
     this.traffic.draw(this.actors,c,p)
+    this.online.draw(this.actors,c,p)
     if(p.shower)this.actors.sparks(p.shower)
+    drawSplash(this.actors,p)
+    drawWreck(this.actors,p.walking?p.car:p,this.time)
+    for(const list of [this.traffic.near,this.traffic.parked])for(const v of list){
+      if(v.smoking&&distance(p,v)<140)drawWreck(this.actors,v,this.time)
+    }
     let model=null
     if(p.walking){
       if(distance(p,p.car)<300)this.actors.vehicle(p.car,true)
-      this.actors.person(p)
-    }else if(c.mode!==2)model=this.actors.vehicle(p,true)
+      if(c.mode!==3)this.actors.person(p)
+    }else if(c.seat){
+      if(!c.rear)this.actors.cockpit(p,c.seat)
+    }else if(c.mode!==2||p.fall||p.wreck)model=this.actors.vehicle(p,true)
     r.thrusters.update(p,model,this.time,this.warp)
     r.skidmarks.update(this.world,p,this.time,this.warp)
     r.dust.update(this.world,p,this.time,this.warp)
     const matrix=r.render(c,p,this.time,this.weather,dt)
     this.warp=false
-    if(!this.photo)this.ui.update(matrix,this.time)
+    if(!this.photo){this.ui.update(matrix,this.time);this.lobby.draw(matrix)}
     if(this.capture){
       this.capture=false
       this.canvas.toBlob(blob=>{
@@ -301,9 +330,10 @@ class Game {
       }
       this.journey.update(dt)
     }
+    this.lobby.update(p,dt)
     this.sound.update({speed:p.speed,throttle:p.throttle,skid:p.skid,walking:p.walking,rain:this.weather===3?1:0,
       type:p.type,flight:p.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
-      siren:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),0)},dt)
+      siren:p.siren?1:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),0)},dt)
     if(!this.paused)this.draw(dt)
     else if(this.preview)this.previewScene()
     requestAnimationFrame(this.frame)

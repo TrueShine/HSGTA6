@@ -437,6 +437,26 @@ export class Sound {
         this.burst('sine',now,.17,.22,87,34);
         this.burst('bandpass',now+.014,.13,.17,2190,530,.95);
         break;
+      case 'splash': {
+        const strength=.62+.38*limit(Math.abs(speed)/22,0,1);
+        this.burst('lowpass',now,.22,.42*strength,890,115,.62);
+        this.burst('bandpass',now+.018,.54,.30*strength,2850,590,.64);
+        this.burst('highpass',now+.19,.39,.14*strength,3040,1350,.68);
+        this.burst('lowpass',now+.38,.42,.13*strength,640,158,.91);
+        break;
+      }
+      case 'fallLand':
+        this.burst('lowpass',now,.16,.34,780,92,.72);
+        this.burst('sine',now,.19,.19,106,36);
+        this.burst('bandpass',now+.045,.14,.13,1420,440,.8);
+        break;
+      case 'explode':
+        this.burst('bandpass',now,.085,.34,2450,560,.77);
+        this.burst('lowpass',now+.006,.52,.52,1540,85,.68);
+        this.burst('sine',now+.008,.38,.27,112,33,.72);
+        this.burst('highpass',now+.086,.24,.15,2670,970,.60);
+        this.burst('lowpass',now+.19,.48,.21,680,105,.82);
+        break;
       case 'door':
         this.burst('bandpass',now,.048,.21,1790,590,1.0);
         this.burst('lowpass',now+.050,.14,.27,450,98);

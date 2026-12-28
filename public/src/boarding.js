@@ -25,12 +25,12 @@ function distanceToDoor(driver,car) {
 }
 
 function available(driver,v) {
-  if(!v||!driver.walking||driver.impact||v.impact)return false
+  if(!v||!driver.walking||driver.impact||v.impact||v.wreck)return false
   if(v===driver.car || driver.traffic?.parked?.includes(v))return true
   const t=driver.traffic
   if(!t?.near?.includes(v))return false
   if(!Array.isArray(t.cars)&&!Array.isArray(t.buses))return true
-  return Boolean(t.cars?.includes(v)||t.buses?.includes(v))
+  return Boolean(t.cars?.includes(v)||t.buses?.includes(v)||t.patrolCars?.includes(v))
 }
 
 export function nearestVehicle(driver) {
@@ -69,17 +69,19 @@ export function boardVehicle(driver,target) {
   if(!available(driver,target)||distanceToDoor(driver,target)>2.4)return false
   const old=driver.car,t=driver.traffic
   if(t) {
-    for(const list of [t.parked,t.forecourt,t.userParked,t.cars,t.buses,t.near])remove(list,target)
+    for(const list of [t.parked,t.forecourt,t.userParked,t.cars,t.buses,t.near,t.patrolCars])remove(list,target)
     if(old&&old!==target)keepPrevious(t,old)
   }
   const {x,z}=target,heading=target.heading||0
   Object.assign(driver,{
-    x,z,heading,lift:target.lift||0,y:driver.w.height(x,z)+(target.lift||0),type:target.type,registration:target.registration,
+    x,z,heading,roof:target.roof||null,lift:target.lift||0,y:driver.w.height(x,z)+(target.lift||0),type:target.type,registration:target.registration,
+    showSlot:target.showSlot,patrol:!!target.patrol,siren:false,
+    smoking:!!target.smoking,crush:target.crush||0,ignition:target.ignition||0,wreck:null,
     color:target.color??paints[0],route:target.route??(target.type==='bus'?'220':''),
     destination:target.destination??'',damage:Array.from(target.damage||[]).slice(-16),
     wheel:target.wheel||0,rearWheel:target.rearWheel||0,boost:target.boost??1,car:null,walking:false,
     speed:0,lateral:0,roll:0,pitch:0,steer:0,jump:0,vy:0,skid:0,stride:0,
-    throttle:0,braking:false,boosting:false,impact:null,lastSafe:{x,z,heading,lift:target.lift||0}
+    throttle:0,braking:false,boosting:false,impact:null,lastSafe:target.roof?driver.lastSafe:{x,z,heading,lift:target.lift||0}
   })
   return true
 }

@@ -102,10 +102,10 @@ function skin(m,id,cfg){
   }
 }
 
-function wheel(m,id,cfg,side,z){
+function wheel(m,id,cfg,side,z,local=false){
   const {r,wheelX}=cfg,hw=id==='semi'?.157:id==='cybertruck'?.145:.106
   const count=24,tau=Math.PI*2
-  const point=(a,rad,offset)=>[side*(wheelX+offset),r+Math.cos(a)*rad,z+Math.sin(a)*rad]
+  const point=(a,rad,offset)=>[side*((local?0:wheelX)+offset),(local?0:r)+Math.cos(a)*rad,z+Math.sin(a)*rad]
   const ring=(rad1,x1,rad2,x2,color,mat)=>{
     for(let j=0;j<count;j++){
       const a=j*tau/count,b=(j+1)*tau/count
@@ -118,7 +118,10 @@ function wheel(m,id,cfg,side,z){
       point((j+1)*tau/count,rad,x)],[side,0,0],color,mat)
   }
   ring(r,-hw,r,hw*.68,'#292d31',19)
-  for(let j=0;j<12;j++){
+  if(local){
+    for(let j=0;j<count;j++)face(m,[point(0,0,-hw),point(j*tau/count,r,-hw),
+      point((j+1)*tau/count,r,-hw)],[-side,0,0],'#24282c',19)
+  }else for(let j=0;j<12;j++){
     const angle=k=>(k/12-.5)*Math.PI
     face(m,[point(0,0,-hw-.08),point(angle(j),r*1.12,-hw-.08),point(angle(j+1),r*1.12,-hw-.08)],
       [side,0,0],'#191d20',19)
@@ -178,8 +181,17 @@ function semiHardware(m){
 export function buildProp(m,type){
   const cfg=props[type]
   if(!cfg)throw new RangeError('Unknown display vehicle '+type)
-  skin(m,type,cfg)
+  buildShowBody(m,type,cfg.paint)
   for(const s of [-1,1])for(const z of cfg.axles)wheel(m,type,cfg,s,z)
+}
+
+export function buildShowWheel(m,type,side){
+  wheel(m,type,props[type],side,0,true)
+}
+
+export function buildShowBody(m,type,color){
+  const cfg={...props[type],paint:color??props[type].paint}
+  skin(m,type,cfg)
   if(type==='semi'){semiHardware(m);return}
   const truck=type==='cybertruck',nose=truck?-2.855:-2.249,tail=-nose
   lamps(m,nose,truck?.973:.579,truck?1.89:1.40)

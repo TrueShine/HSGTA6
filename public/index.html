@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#141c22">
-  <meta name="description" content="화순읍의 실제 도로에서 자동차와 농어촌버스를 운전하고, 화순천과 만연사를 둘러보는 3D 오픈월드 웹 게임.">
+  <meta name="description" content="화순읍의 실제 도로에서 자동차와 농어촌버스를 운전하는 3D 웹 게임. 혼자 또는 최대 10명이 함께 화순을 달려 보세요.">
   <title>화순 드라이브 · HWASUN DRIVE</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/Pretendard-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
@@ -15,15 +15,22 @@
 <div id="rain"></div>
 <div id="hud">
   <div class="shade"></div>
+  <div id="nameTags" aria-hidden="true"></div>
   <div id="location">
     <span class="brand" aria-hidden="true"><svg viewBox="0 0 54 39"><path d="M0 33 20 2h11L11 33zm19 0L35 9h10L29 33zm16 0 11-17 7 17Z"/></svg></span>
     <div><div class="eyebrow" id="village">화순읍 · 광덕리</div><strong id="road">광덕로</strong></div>
   </div>
   <div class="toolbar">
+    <button id="roomButton" data-action="room" title="온라인 · 음성 대화" aria-label="온라인 · 음성 대화"><span data-icon="group"></span><b id="roomCount" hidden></b></button>
     <button id="weather" data-action="weather" title="시간과 날씨 변경 (B)" aria-label="시간과 날씨 변경"><span data-icon="sun"></span><b id="clock">15:40</b></button>
     <button id="sound" data-action="sound" title="소리 켜기 (N)" aria-label="소리 켜기"><span data-icon="mute"></span></button>
     <button data-action="camera" title="시점 변경 (C)" aria-label="시점 변경"><span data-icon="camera"></span></button>
     <button data-action="pause" title="일시정지 (Esc)" aria-label="일시정지"><span data-icon="pause"></span></button>
+  </div>
+  <div id="comms">
+    <span id="selfName" hidden></span>
+    <button id="micQuick" data-action="mic" hidden><span data-icon="mic"></span><b id="micLabel">음성 대화</b></button>
+    <button id="siren" data-action="horn" hidden><span data-icon="siren"></span>사이렌</button>
   </div>
   <button id="missions" data-action="missions" aria-label="미션 선택"><span data-icon="flag"></span><span id="missionTitle">미션 선택</span><kbd>J</kbd></button>
   <button id="showInvite" data-action="show" hidden><span data-icon="bolt"></span>로드스터 시연장<kbd>Z</kbd></button>
@@ -122,12 +129,43 @@
         <div id="selected" aria-live="polite"></div>
         <div class="startOnly launchCaption"><strong>주요 지점</strong><span id="placeCount"></span></div>
         <div id="placeList"></div>
-        <div class="startOnly launchControls"><button id="startDrive" data-action="depart"><span>여기서 출발</span><span data-icon="go"></span></button></div>
+        <div class="startOnly launchControls">
+          <button id="startDrive" data-action="depart">혼자 출발</button>
+          <button id="startOnline" data-action="room"><span data-icon="group"></span>온라인 출발 <small id="launchCount">최대 10명</small></button>
+        </div>
       </div>
     </div>
   </section>
 </div>
 <div id="loading"><div><div class="wordmark">HWASUN <em>DRIVE</em></div><div class="loadbar"></div><p id="message">화순읍을 불러오는 중입니다</p><button data-action="reload" hidden>다시 열기</button></div></div>
+<dialog id="room" aria-labelledby="roomTitle">
+  <div class="roomHead">
+    <div><div class="roomMeta"><i></i>HWASUN ONLINE <b id="occupancy">최대 10명</b></div>
+    <h2 id="roomTitle">닉네임을 정해 주세요</h2></div>
+    <button id="roomClose" aria-label="닫기"><span data-icon="close"></span></button>
+  </div>
+  <form id="joinRoom">
+    <label for="nickname">닉네임 <small>한글, 영문, 숫자, _ 또는 -</small></label>
+    <div class="nameEntry"><input name="nickname" id="nickname" placeholder="직접 입력" aria-describedby="nameInfo" maxlength="10" autocomplete="off" spellcheck="false" autocapitalize="off" enterkeyhint="go"><span id="nameLength">0 / 10</span></div>
+    <div class="roomCaption">추천 닉네임</div>
+    <div id="presets" role="group" aria-label="추천 닉네임"></div>
+    <p id="nameInfo" role="status"></p>
+    <button class="roomPrimary" id="joinButton" type="submit">함께 달리기 <span data-icon="go"></span></button>
+  </form>
+  <div id="inRoom" hidden>
+    <div class="roomLine"><strong>음성 대화</strong><span id="voiceState" role="status"></span></div>
+    <p id="voiceHelp">마이크를 켜면 참여자끼리 직접 연결되며 서로의 IP 주소가 노출될 수 있습니다. 게임 서버는 음성을 녹음하지 않습니다.</p>
+    <div class="roomActions">
+      <button id="voiceJoin" class="roomPrimary">마이크 켜고 참여</button>
+      <button id="voiceMute" hidden>마이크 끄기</button>
+      <button id="voiceLeave" hidden>음성 나가기</button>
+    </div>
+    <button id="voiceResume" hidden>대화 소리 재생</button>
+    <div class="roomCaption">함께 달리는 사람</div>
+    <div id="driverList"></div>
+    <div class="roomFoot"><button id="leaveRoom">온라인 나가기</button><button id="backToGame">주행하기 <span data-icon="go"></span></button></div>
+  </div>
+</dialog>
 <noscript>이 게임은 JavaScript와 WebGL 2가 필요합니다.</noscript>
 <script type="module" src="/src/main.js"></script>
 </body>

@@ -58,11 +58,14 @@ export function nanum(m,sign,world,b,faces,detail){
     for(let k=1;k<13;k++)east(k*1.55,5.75,.017,10.95,joint,.064)
   }
   // Ochre relief with a recessed auditorium window and the two top cut-outs.
-  box(W+.215,8.61,10.06,.44,4.85,5.67,rust)
+  const frame=(z,y,width,height)=>box(W+.215,y,z,.44,height,width,rust)
+  frame(10.06,7.04,5.67,1.71)
+  frame(10.06,10.26,5.67,1.55)
+  for(const z of [7.82,12.30])frame(z,8.69,1.19,1.59)
   box(W+.215,13.02,10.06,.44,.62,5.67,rust)
   for(const [a,c] of [[7.22,7.83],[10.14,11.14],[12.19,12.9]])
     box(W+.215,11.82,(a+c)/2,.44,1.82,c-a,rust)
-  windowAt(east,10.05,8.68,3.27,1.58,.458)
+  windowAt(east,10.06,8.69,3.35,1.64,.085)
   for(const [u,w] of [[5,2.05],[14.9,1.75],[18.1,2.63]])windowAt(east,u,8.61,w,1.73,.085)
   windowAt(east,4.99,4.94,2.04,1.42,.085)
   for(let j=0;j<7;j++)windowAt(east,7.63+j*1.76,4.87,j%2?.55:.8,j%2?.98:.56,.084)
@@ -71,13 +74,22 @@ export function nanum(m,sign,world,b,faces,detail){
   box(W-.98,6.9,1.57,2.43,13.8,3.18,stone)
   east(1.56,7.05,2.19,11.75,black,.265)
   for(let j=0;j<8;j++)for(const k of [-1,1])
-    east(1.56+k*.54,1.92+j*1.454,1.022,1.401,j%3===1?'#1c456b':blue,.305,detail?2:0)
+    east(1.56+k*.54,1.92+j*1.454,1.022,1.401,
+      ['#102b52','#193d71','#203e65','#152e4e'][(j+(k>0?1:0))%4],.305,detail?2:0)
   if(detail){
     for(const z of [.46,1.56,2.66])east(z,7.02,.042,11.71,'#344957',.341,6)
     for(let j=0;j<=8;j++)east(1.56,1.196+j*1.454,2.22,.045,'#3e505e',.343,6)
-    for(let j=0;j<5;j++)east(10.06,6.65+j*.85,5.65,.014,'#783c31',.449)
+    // Top-hung casements stand proud of the fixed cobalt glazing.
+    for(const [z,y] of [[1.02,4.828],[2.10,9.19]]){
+      const sill=y-.65,hinge=y+.65
+      const corners=[[W+.35,hinge,z-.49],[W+.35,hinge,z+.49],
+        [W+.61,sill,z+.49],[W+.61,sill,z-.49]]
+      m.quad(pt(...corners[0]),pt(...corners[1]),pt(...corners[2]),pt(...corners[3]),'#284f78',2)
+      for(let i=0;i<4;i++)beam(corners[i],corners[(i+1)%4],.021,'#374858')
+    }
+    for(const y of [6.65,7.5,9.98,10.83])east(10.06,y,5.65,.014,'#783c31',.449)
     for(const z of [7.93,9.41,10.90,12.39])
-      east(z,8.55,.012,4.72,'#7f3e32',.450)
+      for(const [y,h] of [[7.04,1.67],[10.26,1.50]])east(z,y,.012,h,'#7f3e32',.450)
   }
   box(W-1.28,13.91,1.55,4.52,.145,4.22,'#b1babf',6)
   // Glass vestibule below raised gold letters.
@@ -136,17 +148,41 @@ export function nanum(m,sign,world,b,faces,detail){
   box(10.1,15.49,1.57,5.02,.18,3.43,stone)
   box(10.53,17.28,1.05,.29,3.65,.30,'#bb2633',4)
   box(10.53,17.89,1.05,2.22,.28,.30,'#cf2636',4)
-  north(14.1,6.87,1.55,9.85,grey,.083)
-  north(14.1,6.87,1.34,9.62,'#eaede8',.122)
+  // Exposed paired conduits turn along the north return in the parking-lot view.
+  for(const [x,y] of [[14.88,4.24],[14.62,4.47]]){
+    const path=[[x,12.94,-.12],[x,y+.18,-.12],[x-.18,y,-.12],[13.21,y,-.12]]
+    for(let i=1;i<path.length;i++)beam(path[i-1],path[i],.043,'#9ea8a9')
+    if(detail)for(const h of [5.38,8.19,11.0])north(x,h,.16,.054,'#798486',.12,6)
+  }
+  if(detail){
+    north(13.21,4.56,.28,.46,'#626d70',.115)
+    north(13.21,4.57,.23,.35,'#abb2ae',.145)
+  }
   for(const y of [5.05,8.02]){
     windowAt(north,4.43,y,1.84,1.74)
     windowAt(north,2.40,y-.23,.78,.70)
   }
   for(const y of [1.17,5.11,9.18])windowAt(north,12.03,y,.63,.77)
   north(2.12,3.48,.49,.49,black)
-  box(3.38,1.61,-.84,5.66,3.22,1.75,'#74877b',2)
+  box(3.38,1.61,-.84,5.66,3.22,1.75,'#48615a',2)
   box(3.38,3.19,-.91,5.93,.64,2.03,'#b6a169',6)
   for(let j=0;j<5;j++)north(1.12+j*1.12,1.47,.065,2.77,'#bea170',1.742,6)
+  if(detail){
+    for(let j=0;j<4;j++){
+      const x=1.68+j*1.12
+      north(x,1.19,1.035,1.95,j===1||j===2?'#475c56':'#5d746b',1.72,2)
+      north(x,2.57,1.035,.50,'#70847a',1.72,2)
+    }
+    north(3.38,2.25,5.65,.072,'#a58d59',1.746,6)
+    north(3.38,.19,5.65,.085,'#8a805d',1.746,6)
+    for(const x of [3.23,3.53])north(x,1.10,.033,.53,'#ded0ab',1.79,6)
+    for(const x of [.53,6.23]){
+      box(x,2.25,-.84,.043,.072,1.73,'#a58d59',6)
+      box(x,1.53,-.93,.043,2.77,.062,'#ab9565',6)
+    }
+    box(3.38,2.855,-.93,5.85,.045,1.91,'#655d4c')
+    box(3.38,3.535,-.91,5.96,.055,2.06,'#d6c490',6)
+  }
   label(false,3.38,2.99,3.53,.45,1.942,'나눔의교회','#b6a169','#354f52')
   label(false,5.52,9.66,7.78,1.38,.11,'나눔의교회',wall,'#315673')
   north(10.07,10.41,.69,1.38,'#4382a7',.103)

@@ -14,7 +14,7 @@ const files=dir=>readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{
   return entry.isDirectory()?files(path):[path]
 })
 const deployed=files(pub)
-const modules=[...deployed,...files(join(root,'tools')),...files(join(root,'tests'))].filter(file=>/\.m?js$/.test(file))
+const modules=[...deployed,...files(join(root,'worker')),...files(join(root,'tools')),...files(join(root,'tests'))].filter(file=>/\.m?js$/.test(file))
 for(const path of modules){
   execFileSync(process.execPath,['--check',path])
   for(const [,name] of read(path).matchAll(/^import\s+.*?\bfrom\s*['"]([^'"]+)/gm)){

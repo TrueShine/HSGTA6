@@ -1,4 +1,4 @@
-import {paintParking} from './parking.js'
+import {paintParking,paintMarket} from './parking.js'
 import {paintDaeri} from './daeri.js'
 import {paintCourse} from './practice-paint.js'
 import {backgroundTerrain,terrainTile} from './terrain.js'
@@ -273,6 +273,7 @@ function observedRoads(g,x,z,r,detail){
 }
 
 function roadArt(g,world,x,z,r,detail){
+  paintMarket(g,x,z,r,detail)
   if(detail)paintParking(g,x,z,r)
   const segments=world.roads.near(x,z,r+21).flatMap(s=>world.viaducts?.groundSections.get(s)??s)
   const items=[...new Map(segments.map(s=>[s.path,s])).values()].sort((a,b)=>a.kind-b.kind)

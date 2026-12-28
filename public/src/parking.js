@@ -1,5 +1,29 @@
 // Game parking bays outside the carriageways. The church register lists eight spaces.
+// Game parking measures follow the visible rows, with the driveway kept clear.
+export const marketPosts=[-218.5,-212.5,-208.1]
+const paving=[
+  [-264,774,-239,821],[-248,797,-189,814.5],[-201.45,782,-188,799],
+  [-220,812,-212,836]
+]
+export const marketPaved=(x,z)=>x>=-264&&x<=-188&&z>=774&&z<=836&&
+  paving.some(([l,n,r,s])=>x>=l&&x<=r&&z>=n&&z<=s)
+export const marketGrounds=(x,z)=>x>=-266&&x<=-185&&z>=772&&z<=835
+
+export function paintMarket(g,x,z,r,detail){
+  if(Math.abs(x+226)>r+39||Math.abs(z-805)>r+32)return
+  g.fillStyle='#8b9f6c'
+  g.fillRect(-239,814.5,43,11)
+  g.fillStyle='#818483'
+  for(const [a,n,c,s] of paving)g.fillRect(a,n,c-a,s-n)
+  if(!detail)return
+  g.fillStyle='#ebe8d9'
+  g.fillRect(-216.19,819.4,.38,3.56)
+  g.beginPath();g.moveTo(-216,817.7);g.lineTo(-217.09,820.0);g.lineTo(-214.91,820.0);g.closePath();g.fill()
+}
+
 export const bays=[
+  ...Array.from({length:8},(_,i)=>({x:-262+i*2.75,z:816,heading:0,
+    type:i===2?'morning':i===5?'sonata':null,length:5.3})),
   {x:1119.4,z:330.25,heading:Math.PI,type:'suv',length:6.4},
   {x:1119.4,z:323.6,heading:Math.PI,type:'morning',length:6.4},
   ...[{x:-108,type:null},{x:-99,type:'countryman'},{x:-82,type:'sportage'},{x:-75,type:'rexton'},
@@ -19,6 +43,7 @@ export const bays=[
 const posts=[611.55,617.15,622.75]
 const poles=[[-149.4,585.7],[-156.4,611.3],[-148.2,642.4]]
 export const forecourtSolids=[
+  ...marketPosts.map(x=>[x,798.45,.22,.22,.83]),
   [-178.45,617.15,.11,11.42,2.37],[-180.42,614.15,3.42,4.92,2.57],
   ...posts.map(z=>[-172.36,z,.12,.12,2.8]),
   ...poles.map(([x,z])=>[x,z,.26,.26,9.35])
