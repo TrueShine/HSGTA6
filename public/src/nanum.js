@@ -237,8 +237,23 @@ export function nanum(m,sign,world,b,faces,detail){
       m.beam(a,e,.025,'#b4b9bc',6);m.beam(a,c,.023,'#b4b9bc',6)
     }
   }
-  for(let i=0;i<4;i++){
-    box(.02,1.76,2.9+i*4.5,.13,1.22,1.57,blue,2)
-    box(1.91+i*3.44,6.4,D,.96,1.97,.1,blue,2)
+  // Rail-trail elevation in the supplied photo. The high windows are
+  // recessed behind a long sunshade and an open balustrade.
+  for(let i=0;i<4;i++)box(.02,1.76,2.9+i*4.5,.13,1.22,1.57,blue,2)
+  box(W/2,9.64,D+.03,W-1.28,2.29,.09,'#30383d',2)
+  box(W/2,8.63,D+.28,W-.56,.29,.62,stone)
+  box(W/2,10.82,D+.59,W+.27,.13,1.22,'#454941',6)
+  for(let i=0;i<=9;i++){
+    const x=.67+i*(W-1.34)/9
+    box(x,9.73,D+.12,.12,2.10,.14,'#a3a099')
+    if(detail)box(x,9.15,D+.5,.045,.86,.048,grey,6)
+  }
+  box(W/2,9.52,D+.5,W-1.2,.063,.063,grey,6)
+  box(5.15,11.68,D+.09,9.98,1.34,.19,'#262d32')
+  sign(pt(.27,11.08,D+.196),pt(10.02,11.08,D+.196),pt(10.02,12.27,D+.196),pt(.27,12.27,D+.196),'나눔의교회','#24282b','#eee8d6')
+  for(const x of [.18,W-.18])box(x,6.07,D+.075,.13,12.18,.16,'#bab6ad')
+  if(detail){
+    for(let i=0;i<4;i++)box(-.018,9.1,11.3+i*2.28,.058,1.24,1.57,'#404949',2)
+    for(let i=1;i<=5;i++)box(i*W/6,4.34,D+.014,.025,8.23,.036,'#d4d2c9')
   }
 }

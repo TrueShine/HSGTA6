@@ -5,6 +5,8 @@ import {buildDaeri} from './daeri.js'
 import {buildForecourt,marketGrounds,marketSign,buildMarketSign} from './parking.js'
 import {buildPractice} from './practice-scenery.js'
 import {nearCourse} from './practice.js'
+import {buildStones,buildTrailEdge,stones} from './hanyang-path.js'
+import {onField} from './airfield.js'
 import {distance,len,rng,pick,inRing,pose,closestSegment} from './math.js'
 
 const greens=['#61913e','#739941','#487b39','#6d9939','#7d9f46','#577e34','#468063','#65944b']
@@ -159,7 +161,7 @@ function street(m,sign,w,s,bounds,rnd) {
       if(x>1117&&x<1144&&z>231&&z<367)continue
       if(x>-790&&x<-713&&z>741&&z<769)continue
       if(x>-135&&x<61&&z>763&&z<787)continue
-      if(nearCourse(x,z)&&w.practiceAt(x,z,10,null))continue
+      if(onField(x,z,3)||nearCourse(x,z)&&w.practiceAt(x,z,10,null))continue
       if(w.props.at(x,z).some(o=>o.type==='junction'?distance(o,{x,z})<(o.rad||3)+4:(o.type==='stop'||o.type==='signal'||o.type==='cross')&&distance(o,{x,z})<6.2))continue
       const nearby=w.nearest(x,z,13,r=>r.index!==s.index&&r.kind>=1)
       if(nearby&&nearby.d<nearby.s.width/2+.55)continue
@@ -193,7 +195,7 @@ function vegetation(m,w,box,rnd,detail) {
   const points=detail?79:25
   for(let i=0;i<points;i++){
     const x=box.x0+rnd()*CHUNK,z=box.z0+rnd()*CHUNK,y=w.height(x,z)
-    if(marketGrounds(x,z))continue
+    if(marketGrounds(x,z)||onField(x,z,4)||Math.abs(x+182)<7&&Math.abs(z-676)<10)continue
     if(nearCourse(x,z)&&(w.isPracticePavement(x,z)||w.practiceAt(x,z,12,null)))continue
     if((x>1116&&x<1143&&z>233&&z<353)||(x>-182&&x<-137&&z>601&&z<657)||
       (x>-806&&x<-666&&z>731&&z<783)||(x>574&&x<598&&z>-494&&z<-467)||
@@ -277,6 +279,14 @@ export class Scenery {
     const rnd=rng(i*1337+j*8923+4872)
     w.viaducts.build(m,box,detail)
     buildPractice(m,w,sign,box,detail)
+    if(inside(stones[0]))buildStones(m,w)
+    if(inside(stones[0])&&detail){
+      buildTrailEdge(m,w)
+      const trailRng=rng(105)
+      for(const [x,z,h] of [[-169.2,649.5,5.3],[-168,650,4.9],[-176.7,684,5.9],[-176.7,692,6.4],[-176.7,701,5.6]]){
+        tree(m,x,w.height(x,z),z,h,trailRng,true)
+      }
+    }
     for(const b of w.homes.near(x,z,CHUNK*.5))if(inside(b))building(m,this.atlas,w,b,detail)
     if(detail){
       if(inside({x:1130,z:298}))buildGwangdeok(m,w,sign)

@@ -4,6 +4,7 @@ import {specs,rollWheels} from './actors.js'
 import {placePedestrian} from './terrain.js'
 import {bumpPedestrian,shoveWalker} from './walker-bump.js'
 import {vehicleField} from './fleet.js'
+import {touchesStone} from './hanyang-path.js'
 import {clamp,closestSegment,distance,lerpAngle,smooth} from './math.js'
 
 export const mass={compact:1010,sedan:1480,sport:1460,suv:1940,truck:2320,bus:11000,
@@ -355,6 +356,11 @@ function combustion(p,v,dt){
   if(v.crush<1){v.ignition=-1;return}
   v.ignition=Math.max(v.ignition||0,0)+dt
   if(v.ignition<1.15)return
+  explodeVehicle(p,v)
+}
+export function explodeVehicle(p,v){
+  if(v.wreck)return
+  v.smoking=true;v.crush=Math.max(1,v.crush||0)
   v.wreck={age:0};v.impact=null;v.speed=0;v.spin=0;v.lateral=0
   v.throttle=0;v.boosting=false;v.drifting=false;v.skid=0;v.siren=false
   if(v===p||distance(v,p)<74){
@@ -377,6 +383,8 @@ export function tickImpacts(p,dt,overlap){
     return t.near.some(hit)||t.parked.some(hit)
   }
   for(const list of [t.near,t.parked])for(const v of list){
+    if(!v.wreck&&Math.abs(v.x+182)<12&&Math.abs(v.z-676)<11&&
+      touchesStone(v.x,v.z,v.heading,v.lift||0,specs[v.type].width,specs[v.type].length))explodeVehicle(p,v)
     if(v.smoking)combustion(p,v,dt)
     if(!v.impact||v.wreck)continue
     slide(p,v,dt,blocked)

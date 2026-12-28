@@ -826,3 +826,22 @@ body:has(#hud.riding) #menu nav :is([data-tab="garage"],[data-tab="missions"]){d
 @media(max-width:630px) and (orientation:portrait){
   #hud.riding #boarding{top:calc(111px + env(safe-area-inset-top))}
 }
+
+/* Active flight or target practice occupies the mission slot. */
+#hud:has(#training:not([hidden])) #missions{display:none}
+#training{position:absolute;top:calc(var(--pad) + 65px + env(safe-area-inset-top));left:calc(var(--pad) + env(safe-area-inset-left));display:flex;align-items:center;gap:13px;background:var(--glass);border:1px solid var(--border);border-radius:13px;backdrop-filter:blur(12px);padding:9px 9px 9px 13px}
+#training>div{display:grid;gap:4px;white-space:nowrap}
+#trainingCount{font-size:16px;color:var(--lime);font-variant-numeric:tabular-nums}
+#trainingInfo{color:#e5eced;font-size:12px;font-variant-numeric:tabular-nums}
+#trainingReset{display:grid;place-items:center;width:36px;height:36px;background:#ffffff16;border-radius:10px}
+#trainingReset:active{background:#ffffff35}
+@media(max-width:1020px),(max-height:540px){
+  #training{top:calc(62px + env(safe-area-inset-top));padding:6px 7px 6px 9px;gap:7px;border-radius:10px}
+  #trainingCount{font-size:13px}
+  #trainingInfo{font-size:11px}
+  #trainingReset{width:32px;height:34px;border-radius:8px}
+}
+@media(max-width:375px){
+  #training{gap:4px;padding:5px 4px 5px 6px}
+  #trainingInfo{font-size:10px}
+}

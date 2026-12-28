@@ -1,6 +1,8 @@
 import {nearestVehicle,boardVehicle} from './boarding.js'
 import {offPavement,placePedestrian,longitudinalGrade} from './terrain.js'
-import {restoreBody,strikeVehicle,strikeWall,strikePedestrian,tickImpacts} from './impact.js'
+import {restoreBody,strikeVehicle,strikeWall,strikePedestrian,tickImpacts,explodeVehicle} from './impact.js'
+import {stoneStart,touchesStone} from './hanyang-path.js'
+import {onField,fieldPlaces,targetPad} from './airfield.js'
 import {specs,paints,vehicleNames,garageCar,garageId,rollWheels,vehicleFrame} from './actors.js'
 import {vehicleField,flatbed,isSpecial,isConvertible,isAircraft,canLoop,specialFleet} from './fleet.js'
 import {clamp,damp,distance,lerpAngle,len,mix,smooth,wrap,pose,multiply} from './math.js'
@@ -56,6 +58,7 @@ export class Driver {
     this.siren=false
     this.walking=false;this.car=null;this.spin=0;this.shock=0;this.shower=null;this.strike=0
     this.x=p.x;this.z=p.z;this.heading=p.heading??0
+    this.trainingBase=onField(p.x,p.z)?fieldPlaces.find(v=>v.vehicle===this.type):null
     this.speed=0;this.lateral=0;this.steer=0;this.jump=0;this.boosting=false;this.offroad=false
     this.driftDistance=0;this.driftAge=2
     this.drifting=false;this.driftLoad=0;this.driftDirection=0
@@ -105,7 +108,7 @@ export class Driver {
   }
   reset(){
     if(this.walking&&this.car&&!this.roof)this.teleport(this.car)
-    else if(isAircraft(this.type)){this.teleport(airStart(this.type));this.emit('reset','활주로로 복귀했습니다');return}
+    else if(isAircraft(this.type)){this.teleport(this.trainingBase||airStart(this.type));this.emit('reset',this.type==='plane'?'활주로로 복귀했습니다':'헬기 이륙장으로 복귀했습니다');return}
     else this.relocate(this.lastSafe||this)
     this.emit('reset','도로로 복귀했습니다')
   }
@@ -117,7 +120,9 @@ export class Driver {
     this.taxi=false
     Object.assign(this,choice)
     this.damage=[];this.showSlot=null
-    if(isAircraft(type))this.teleport(airStart(type))
+    const base=onField(source.x,source.z)?fieldPlaces.find(v=>v.vehicle===this.type):null
+    if(base)this.teleport(base)
+    else if(isAircraft(type))this.teleport(airStart(type))
     else this.relocate(source,source.heading)
     this.emit('change',type==='plane'?'가속을 유지하세요 · 76 km/h에서 이륙':type==='helicopter'?'E 또는 이륙 버튼으로 수직 이륙':vehicleNames[type]+' 탑승')
   }
@@ -137,6 +142,7 @@ export class Driver {
   }
   nearCar(){return nearestVehicle(this)}
   canStand(x,z,peers=null){
+    if(this.jump<.65&&touchesStone(x,z,0,this.lift,.4,.4))return false
     if(this.roof){
       if(roofSupport(this.w,this.roof,x,z,this.heading,null)!=='clear')return false
     }else if(this.w.viaducts?.collision(x,z,.28,this.lift)||this.w.blocked(x,z,.28,this.lift))return false
@@ -166,6 +172,7 @@ export class Driver {
         return
       }
       this.spin=0;this.shock=0;this.life=(this.life+1)%65536
+      this.trainingBase=onField(this.x,this.z)?fieldPlaces.find(v=>v.vehicle===this.type):null
       if(other)this.pursuit?.report('take')
       const added=other&&this.traffic?.finds?.collect(target)
       this.emit('door',this.patrol?'순찰차 탑승 · 경적으로 사이렌 전환':vehicleNames[this.type]+(added?' · 희귀 차량으로 차고에 등록했습니다':' 탑승'))
@@ -284,6 +291,7 @@ export class Driver {
   }
   hitAt(x,z,angle,lift=this.lift){
     const spec=specs[this.type]
+    if(touchesStone(x,z,angle,lift,spec.width,spec.length))return 'stone'
     const r=spec.width*.44,step=(spec.length*.5-r)/(this.type==='bus'?3:1)
     const fx=Math.sin(angle)*step,fz=-Math.cos(angle)*step,k=this.type==='bus'?3:1
     for(let i=-k;i<=k;i++){
@@ -313,13 +321,20 @@ export class Driver {
       if(this.walking){
         if(!this.canStand(x,z))break
       }else{
-        if(this.roof?roofSupport(this.w,this.roof,x,z,this.heading,specs[this.type],true)!=='clear':
-          this.hitAt(x,z,this.heading))break
+        const block=this.roof?roofSupport(this.w,this.roof,x,z,this.heading,specs[this.type],true)!=='clear':
+          this.hitAt(x,z,this.heading)
+        if(block==='stone')this.hitStone()
+        if(block)break
         if(this.trafficAt(x,z))break
       }
       this.x=x;this.z=z;gap-=step
       this.setHeight()
     }
+  }
+  hitStone(){
+    // Keep the recovery point out of the contact zone even at walking speed.
+    this.lastSafe={...stoneStart}
+    explodeVehicle(this,this)
   }
   drive(input,dt,wet){
     const grip=tuning[this.type][2]
@@ -352,7 +367,13 @@ export class Driver {
     // Locked rear tyres rotate the body ahead of its path. Opposite lock
     // reduces this rotation while the rear still carries its sideways speed.
     const slideYaw=(this.driftDirection*.78+this.steer*1.05)*grip*Math.min(1,3/wheelbase)
-    const yaw=this.type==='tank'?mix(this.steer*1.18,roadYaw,clamp(v/6,0,1)):mix(roadYaw,slideYaw,this.driftLoad)
+    let yaw=mix(roadYaw,slideYaw,this.driftLoad)
+    if(this.type==='tank'){
+      // On the firing pad a short tap should nudge the sight and stop on release.
+      const aiming=v<.2&&distance(this,targetPad)<17
+      const pivot=aiming?(input.turn||0)*(.10+.43*Math.abs(this.steer)):this.steer*1.18
+      yaw=mix(pivot,roadYaw,clamp(v/6,0,1))
+    }
     this.heading+=(yaw+this.spin)*dt
     this.spin*=Math.exp(-dt*2.95)
     const slip=Math.abs(yaw)*v
@@ -369,6 +390,7 @@ export class Driver {
     const p=coord(this,this.speed*dt,this.lateral*dt)
     const roof=this.roof&&roofSupport(this.w,this.roof,p.x,p.z,this.heading,specs[this.type],true)
     let block=roof?(roof==='clear'?'':'building'):this.hitAt(p.x,p.z,this.heading)
+    if(block==='stone'){this.hitStone();return}
     const other=!block&&this.trafficAt(p.x,p.z)
     if(other)block='traffic'
     if((!roof||roof==='edge')&&tryFall(this,p,dt,block,roof==='edge')){

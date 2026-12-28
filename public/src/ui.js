@@ -10,6 +10,7 @@ import {skies} from './renderer.js'
 import {fleet,specialFleet,isSpecial,isAircraft,isConvertible,canLoop,electricCar,isExotic} from './fleet.js'
 import {collectionSize,fullName} from './discoveries.js'
 import {onSkidpad} from './practice-nav.js'
+import {onField} from './airfield.js'
 import {onRocketPad,nearRocketPad,loopLine} from './rocket-pad.js'
 import {showNames,shows} from './rocket-show.js'
 
@@ -156,10 +157,14 @@ export class UI {
       if(!spawn){write('pickHint','차량을 놓을 수 있는 다른 도로를 골라 주세요');return false}
       this.pick=p;this.spawn=spawn
       this.maps.selected={...p,...spawn}
+      write('startVehicle',p.vehicle?vehicleNames[p.vehicle]:'2021 K5')
       const ri=this.g.world.village(spawn.x,spawn.z)
       const desc=p.road&&p.road!==p.name?' · '+escapeText(p.road):''
       const driftHint=matchMedia('(pointer:coarse)').matches?'조향하며 드리프트 버튼을 길게 누르세요':'조향하며 Space를 길게 누르세요'
-      write('pickHint',p.id==='practice'?'고가를 건너면 한양립스 앞 연습 코스로 이어집니다':
+      write('pickHint',p.vehicle==='plane'?'경비행기로 출발 · 시속 76km까지 가속한 뒤 공중 링 4개를 통과하세요':
+        p.vehicle==='helicopter'?'헬기로 출발 · 수직으로 이륙한 뒤 앞쪽의 링을 따라가세요':
+        p.vehicle==='tank'?'탱크로 출발 · 좌우로 조준해 표적 5개를 맞히세요':
+        p.id==='practice'?'고가를 건너면 한양립스 앞 연습 코스로 이어집니다':
         p.id==='drift'?'시속 25km 이상에서 '+driftHint:
         p.id==='loop'?'직접 조향하며 가속하세요. 속도가 부족하면 트랙에서 떨어집니다':
         p.offset>5?'가까운 도로로 '+formatDistance(p.offset)+' 이동했습니다':'지도에서 원하는 출발 지점을 눌러 보세요')
@@ -177,7 +182,8 @@ export class UI {
       return true
     }
     this.pick=p;this.maps.selected=p
-    el('selected').innerHTML='<div><div class="kicker">HWASUN-EUP</div><h2>'+escapeText(p.name)+'</h2><p>'+formatDistance(distance(this.p,p))+' · '+this.j.visited.size+'/'+this.j.places.length+'곳 방문</p></div><div class="buttons">'+btn('길 안내','navigate',true)+btn('바로 이동','travel')+'</div>'
+    const launch=p.vehicle?vehicleNames[p.vehicle]+' 탑승':'바로 이동'
+    el('selected').innerHTML='<div><div class="kicker">HWASUN-EUP</div><h2>'+escapeText(p.name)+'</h2><p>'+formatDistance(distance(this.p,p))+' · '+this.j.visited.size+'/'+this.j.places.length+'곳 방문</p></div><div class="buttons">'+btn('길 안내','navigate',!p.vehicle)+btn(launch,'travel',!!p.vehicle)+'</div>'
     const scroll=el('placeList').scrollTop
     el('placeList').innerHTML=(this.j.target?btn('경로 해제','cancel'):'')+this.j.places.map(q=>'<button data-place="'+q.id+'" class="'+(q===p?'active':'')+'"><span>'+(this.j.visited.has(q.id)?'✓ ':'')+escapeText(q.name)+'</span><small>'+formatDistance(distance(this.p,q))+'</small></button>').join('')
     el('placeList').scrollTop=scroll
@@ -495,8 +501,24 @@ export class UI {
     sight.hidden=!pos||cam.rear||pos.w<.1||Math.abs(pos.x)>.97||Math.abs(pos.y)>.95
     if(!sight.hidden){
       sight.style.left=(50+50*pos.x)+'%';sight.style.top=(50-50*pos.y)+'%'
-      sight.classList.toggle('target',aim.vehicle)
+      sight.classList.toggle('target',aim.vehicle||aim.target)
       sight.classList.toggle('loading',reload>0)
+    }
+  }
+  trainingHUD(){
+    const {school,cannon,games}=this.g,p=this.p,range=cannon?.range
+    const tank=p.type==='tank'&&range?.near(p)
+    const panel=el('training')
+    panel.hidden=!!(p.walking||p.fall||p.wreck||games.mode||this.j.active||this.j.target||!tank&&!school?.active)
+    if(panel.hidden)return
+    if(tank){
+      write('trainingCount','명중 '+range.hits+'/'+range.total+' · '+range.score+'점')
+      write('trainingInfo',range.shots?range.shots+'발 · '+range.elapsed.toFixed(1)+'초':document.documentElement.classList.contains('touchControls')?'좌우 조준 · 주포 발사':'A/D 조준 · Q 발사')
+    }else{
+      const next=school.gates[school.hits]
+      write('trainingCount',school.complete?'통과 완료':'공중 링 '+school.hits+'/'+school.gates.length)
+      write('trainingInfo',school.complete?school.elapsed.toFixed(1)+'초':!p.flight?(p.type==='plane'?'76 km/h 이륙':'수직 이륙'):
+        next.up?'18 m 상승':Math.round(distance(p,next))+' m · '+school.elapsed.toFixed(1)+'초')
     }
   }
   update(matrix,time){
@@ -509,13 +531,15 @@ export class UI {
     this.rocketHUD()
     if(this.frame===undefined)this.frame=0
     if(this.frame++%3===0){
+      this.trainingHUD()
       const r=g.world.streetAt(p,25,true)
       const ri=g.world.village(p.x,p.z)
       write('village','화순읍 · '+ri)
       const church=Math.hypot(p.x+159,p.z-633)<37
       const office=Math.hypot(p.x-585,p.z+493)<37
       write('road',p.flight?.mode==='loop'||p.fall?.loop?'360° 루프':p.demo?'로드스터 시연장':p.flight?.mode==='ramp'?'수직 램프':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
-        church?'나눔의교회':office?'화순군청':onSkidpad(p.x,p.z)?'드리프트 연습장':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
+        church?'나눔의교회':office?'화순군청':onField(p.x,p.z)?p.type==='tank'&&g.cannon.range.near(p)?'탱크 표적장':'산악 비행장':
+        onSkidpad(p.x,p.z)?'드리프트 연습장':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
       const now=[940,1125,1275,1015][g.weather]+Math.floor(time/12)%30
       write('clock',pad(Math.floor(now/60))+':'+pad(now%60))
       write('missionTitle',j.active?j.active.title:'미션 선택')

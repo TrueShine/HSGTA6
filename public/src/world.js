@@ -9,6 +9,8 @@ import {practiceBridge} from './practice-bridge.js'
 import {onRocketPad,padSolids} from './rocket-pad.js'
 import {nanumFloor} from './nanum.js'
 import {westEntrySolids} from './hanyang.js'
+import {trailFence} from './hanyang-path.js'
+import {fieldStructures,onField} from './airfield.js'
 import {ssangchungProfile} from './ssangchung.js'
 import {clamp, mix, len, distance, closestSegment, polyBounds, inRing, ringsDistance} from './math.js'
 
@@ -142,6 +144,9 @@ export class World {
     this.practice=buildPracticeGraph(this.practiceRoads,addLine)
     const gate=this.practice.gate
     this.practice.streetGate=this.nearest(gate.x,gate.z,4,s=>s.index===634)
+    this.field=buildPracticeGraph(this.practiceRoads,addLine,'airfield')
+    const entry=this.field.gate
+    this.field.streetGate=this.nearest(entry.x,entry.z,4,s=>s.index===1297)
   }
   initRoads(data){
     const node=(x,z)=>{
@@ -213,8 +218,9 @@ export class World {
       this.barriers.insert({...bounds,ring,height,y:this.height(bounds.x,bounds.z)},4)
     }
     this.practiceWalls=practiceWalls(this)
+    for(const object of fieldStructures)solid(object.ring,object.height)
     for(const wall of this.practiceWalls)solid(wall.ring,.85)
-    for(const [x,z,w,d,h] of [...forecourtSolids,...westEntrySolids,...practicePillars,...padSolids,[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
+    for(const [x,z,w,d,h] of [...forecourtSolids,...westEntrySolids,trailFence,...practicePillars,...padSolids,[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
       [-36.15,764.2,.95,1.94,5.55],[-51.92,766.92,4.32,3.43,3.08],[-45.76,764.31,.71,3.72,1.32]]){
       solid([x-w/2,z-d/2,x+w/2,z-d/2,x+w/2,z+d/2,x-w/2,z+d/2],h)
     }
@@ -295,12 +301,12 @@ export class World {
     },r)
   }
   isPracticePavement(x,z,lift=0){
-    if(lift<1.65&&(onSkidpad(x,z)||onRocketPad(x,z)))return true
+    if(lift<1.65&&(onSkidpad(x,z)||onRocketPad(x,z)||onField(x,z)))return true
     // At a merge the nearer centreline can belong to the narrower lane.
     return !!this.practiceAt(x,z,12,lift,null,true)
   }
   pickPractice(x,z,r,lift,street){
-    const pad=onSkidpad(x,z)
+    const pad=onSkidpad(x,z)||onField(x,z)
     let p=this.practiceAt(x,z,Math.min(r,pad?100:14),lift)
     if(p&&!pad&&p.d>p.s.width/2+.7)p=this.practiceAt(x,z,Math.min(r,12),lift,null,true)
     if(!p)return street
@@ -330,7 +336,7 @@ export class World {
     return this.streetAt(p,Math.min(30,r),false,minKind,true,publicOnly)||this.navPoint(p.x,p.z,r,minKind,publicOnly)
   }
   navPoint(x,z,r=1000,minKind=1,publicOnly=false) {
-    if(!publicOnly&&minKind<=2&&onSkidpad(x,z)){
+    if(!publicOnly&&minKind<=2&&(onSkidpad(x,z)||onField(x,z))){
       const pad=this.practiceAt(x,z,Math.min(r,100))
       if(pad)return pad
     }
@@ -388,12 +394,15 @@ export class World {
   route(from,to,publicOnly=false){
     const a=this.roadFor(from,1000,1,publicOnly),b=this.roadFor(to,1000,1,publicOnly)
     if(!a||!b)return []
-    if(!!a.s.practice===!!b.s.practice)return this.graphRoute(a,b,a.s.practice?this.practice.graph:this.graph)
-    const {gate,streetGate,graph}=this.practice
-    if(!streetGate)return []
-    const first=a.s.practice?this.graphRoute(a,gate,graph):this.graphRoute(a,streetGate,this.graph)
-    const second=b.s.practice?this.graphRoute(gate,b,graph):this.graphRoute(streetGate,b,this.graph)
-    return first.length&&second.length?first.concat(second.slice(1)):[]
+    const network=q=>q.s.field?this.field:q.s.practice?this.practice:null
+    const start=network(a),end=network(b)
+    if(start===end)return this.graphRoute(a,b,start?.graph??this.graph)
+    if(start&&!start.streetGate||end&&!end.streetGate)return []
+    const legs=[]
+    if(start)legs.push(this.graphRoute(a,start.gate,start.graph))
+    legs.push(this.graphRoute(start?.streetGate??a,end?.streetGate??b,this.graph))
+    if(end)legs.push(this.graphRoute(end.gate,b,end.graph))
+    return legs.every(leg=>leg.length)?legs.flatMap((leg,i)=>i?leg.slice(1):leg):[]
   }
   graphRoute(a,b,graph){
     if(a.s===b.s&&(!a.s.one||a.t<=b.t))return [a,b]

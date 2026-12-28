@@ -30,7 +30,7 @@ export function staggerSpawn(player,online,returning=false){
   const offsets=gate?[-7,7,14,21,28,35,42,49,56]:[-8,8,-16,16,-24,24,-32,32,-40,40,-50,50]
   for(let i=0;i<offsets.length;i++){
     const d=offsets[((returning?0:me-1)+i)%offsets.length]
-    const target={x:player.x+Math.sin(player.heading)*d,z:player.z-Math.cos(player.heading)*d,lift:player.lift,driveway:gate}
+    const target={x:player.x+Math.sin(player.heading)*d,z:player.z-Math.cos(player.heading)*d,lift:player.lift,driveway:gate||!!player.trainingBase}
     const site=player.roadSpot(target,player.heading,true)
     if(!site||distance(site,target)>4||Math.abs(site.lift-player.lift)>1.8||near.some(p=>distance(p,site)<gap(p)))continue
     player.teleport(site)

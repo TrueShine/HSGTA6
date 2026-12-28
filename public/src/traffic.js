@@ -6,6 +6,7 @@ import {specs,randomPaint,rollWheels} from './actors.js'
 import {collisions} from './driver.js'
 import {regularFleet} from './fleet.js'
 import {rocketBay,onRocketPad,lineup,policeBay} from './rocket-pad.js'
+import {field,fieldPlaces,onField} from './airfield.js'
 
 const models=['sedan','morning','sport','truck','suv','sportage','rexton','compact',
   'sport','sportage','truck','morning','countryman','x5',...Object.keys(regularFleet),
@@ -240,6 +241,9 @@ export class Traffic {
     this.pool=[];this.lastRef={x:Infinity,z:Infinity}
     this.parked=[];this.userParked=[];this.peers=null
     this.exhibits=showCars()
+    this.trainingCars=fieldPlaces.map(({x,z,heading,vehicle:type,color})=>({
+      x,z,heading,type,color,speed:0,lift:0,display:true,showSlot:type,wheel:0
+    }))
     this.paintOffset=Math.random()
     this.forecourt=bays.filter(b=>b.type).map(b=>({...b,color:randomPaint(b.type),speed:0}))
     this.timer=0
@@ -423,16 +427,18 @@ export class Traffic {
     }
   }
   syncExhibits(pos){
-    if(distance(pos,rocketBay)>=235)return
-    for(const v of this.exhibits){
+    const airfield=distance(pos,field)<265
+    if(!airfield&&distance(pos,rocketBay)>=235)return
+    for(const v of airfield?this.trainingCars:this.exhibits){
       let taken=pos.demo?v.showSlot==='police':
         pos.showSlot===v.showSlot||this.userParked.some(c=>c.showSlot===v.showSlot||distance(v,c)<2.6)
+      if(airfield&&v.type===pos.type)taken=true
       if(!pos.demo&&this.peers)for(const peer of this.peers.values()){
-        if(peer.ready&&peer.showSlot===v.showSlot){taken=true;break}
+        if(peer.ready&&(peer.showSlot===v.showSlot||airfield&&peer.type===v.type&&distance(peer,field)<400)){taken=true;break}
       }
       const index=this.parked.indexOf(v)
       if(taken&&index>=0)this.parked.splice(index,1)
-      else if(!taken&&index<0){
+      else if(!taken&&index<0&&(!airfield||distance(v,pos.walking?pos.car||pos:pos)>2.6)){
         this.parked.push(locate(this.w,v,0))
       }
     }
@@ -455,7 +461,7 @@ export class Traffic {
       for(let i=-1;i<=1;i++){
         if(this.parked.length>=14)break
         const x=p.x+i*2.8,z=p.z,s=this.w.nearest(x,z,16)
-        if(this.w.blocked(x,z,2.5)||s&&s.d<s.s.width*.5+1||distance(pos,{x,z})<7||
+        if(onField(x,z,5)||this.w.blocked(x,z,2.5)||s&&s.d<s.s.width*.5+1||distance(pos,{x,z})<7||
           this.userParked.some(v=>distance(v,{x,z})<6)||rare&&!rare.path&&distance(rare,{x,z})<6)continue
         const type=pick(models,this.rnd)
         const color=randomPaint(type,(this.rnd()+this.paintOffset)%1)

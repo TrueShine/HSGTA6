@@ -27,6 +27,10 @@ import {drawWreck} from './wreck-effects.js'
 import {Cannon} from './cannon.js'
 import {outfits} from './people.js'
 import {previewOutfit} from './wardrobe.js'
+import {stoneStart} from './hanyang-path.js'
+import {fieldPlaces,targetPad} from './airfield.js'
+import {drawField,FlightPractice} from './flight-practice.js'
+import {TargetRange} from './target-range.js'
 import {SharedRides} from './rides.js'
 
 class Game {
@@ -57,7 +61,8 @@ class Game {
     this.lobby=new Lobby(this)
     this.online=this.lobby.online
     this.rides=new SharedRides(this)
-    this.cannon=new Cannon()
+    this.cannon=new Cannon(new TargetRange(world,targetPad))
+    this.school=new FlightPractice(world)
     this.online.onCannon=(origin,direction)=>{
       if(this.paused||this.photo)return
       this.cannon.launch(origin,direction)
@@ -84,7 +89,13 @@ class Game {
       this.player.color=randomPaint(car,0)
       this.player.registration=platePreferences.get(car)??registrationFor(car,this.player.route)
     }
-    if(shows.includes(show))this.startShow(show)
+    if(entry&&'vehicle' in entry){
+      const base=entry.id==='airfield'&&car==='helicopter'?fieldPlaces.find(p=>p.vehicle===car):entry
+      this.visit(base)
+    }else if(entry?.id==='lips105'&&params.get('view')==='stones'){
+      this.player.teleport(stoneStart);this.cam.snap(this.player)
+      this.cam.yaw=.24;this.cam.dragTime=Infinity
+    }else if(shows.includes(show))this.startShow(show)
     else if(isAircraft(this.player.type)){this.player.teleport(airStart(car));this.cam.snap(this.player)}
     else if(entry?.id==='loop'&&canLoop(this.player.type))this.startLoop(params.get('reverse')==='1')
     else if(entry&&entry.id!=='gwang')this.journey.travel(entry)
@@ -120,9 +131,28 @@ class Game {
     if(event==='finish'){
       this.sound.play('finish')
       this.ui.open('result')
-    }else if(['waypoint','visit','arrive','nav'].includes(event))this.sound.play('waypoint')
+    }else if(event==='finishFlight')this.sound.play('finish')
+    else if(['waypoint','visit','arrive','nav','targetHit'].includes(event))this.sound.play('waypoint')
     else this.sound.play(event,p.speed)
     if(text)this.ui.toast(text)
+  }
+  visit(place,spot=null){
+    const p=this.player
+    if(place.vehicle){
+      Object.assign(p,garageCar(place.vehicle,place.color),{taxi:false,registration:undefined,showSlot:null})
+      restoreBody(p)
+      this.cam.mode=0
+      if(place.vehicle==='tank'){
+        this.cannon.range.reset()
+        this.cannon.reload=0;this.cannon.sight=null
+      }
+    }
+    this.journey.travel(place,spot)
+    if(place.vehicle){
+      if(this.online.id)staggerSpawn(p,this.online,true)
+      this.cam.snap(p);this.lobby.staggerUntil=performance.now()+2300
+      this.ui.updateControls();this.ui.rocketHUD()
+    }
   }
   startLoop(fromWest=false){
     const p=this.player,u=this.ui
@@ -202,7 +232,7 @@ class Game {
     }
     if(u.tab==='start'){
       if(a==='depart'){
-        if(u.pick.id!=='gwang')j.travel(u.pick,u.spawn)
+        if(u.pick.id!=='gwang')this.visit(u.pick,u.spawn)
         u.close();this.warp=true;this.draw(1/60)
         return
       }
@@ -245,7 +275,7 @@ class Game {
       if(p.demo)this.leaveShow()
       j.goTo(u.pick);u.close();return
     }
-    if(a==='travel'){j.travel(u.pick);u.close();return}
+    if(a==='travel'){this.visit(u.pick);u.close();return}
     if(a==='cancel'){j.clear();u.close();u.toast('자유 주행');return}
     if(a==='fit'){u.maps.overview();return}
     if(a==='center'){u.maps.center(u.tab==='start'?u.spawn:p);return}
@@ -256,6 +286,10 @@ class Game {
         p.registration=u.number;u.close();return
       }
       j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color);p.registration=u.number;u.close();return
+    }
+    if(a==='reset'&&!this.games.mode&&!p.walking&&!p.wreck&&
+      (this.school.active&&isAircraft(p.type)&&p.trainingBase||p.type==='tank'&&this.cannon.range.near(p))){
+      u.close();this.visit(fieldPlaces.find(v=>v.vehicle===p.type));return
     }
     if(a==='reset'&&(p.flight?.mode==='loop'||p.fall?.loop)){
       this.startLoop((p.flight?.ride||p.fall).fromWest);return
@@ -333,6 +367,7 @@ class Game {
     const p=start?{...u.spawn,type:base.type,patrol:base.patrol,color:base.color,registration:base.registration}:
       {...(base.walking?base.car:base),...garageCar(u.vehicle,u.color),registration:u.number,route:'220',destination:'주도리',damage:[],smoking:false,roof:null,fall:null,wreck:null,taxi:false,canopy:u.vehicle===base.type?base.canopy:0}
     p.outfit=base.outfit
+    if(start&&u.pick.vehicle)Object.assign(p,garageCar(u.pick.vehicle,u.pick.color))
     if(p.type!==base.type)p.passenger=''
     if(!start&&(base.flight||base.demo||base.fall))Object.assign(p,base.demo?rocketBay:base.lastSafe,
       {...garageCar(u.vehicle,u.color),flight:null,demo:null,wing:0})
@@ -343,11 +378,13 @@ class Game {
     const special=start?u.pick.id:''
     const convertible=isConvertible(p.type)
     const target=landmarkViews[special]
-    const road=['flyover','underpass','ramp','exit','seoyang','gyori','practice','loop'].includes(special)
+    const baseView=start&&!!u.pick.vehicle
+    const road=baseView||['flyover','underpass','ramp','exit','seoyang','gyori','practice','loop'].includes(special)
     let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+(convertible?-.92:.75)
     const length=specialFleet[p.type]?.span??(p.type==='tank'?9.8:specs[p.type].length)
     const height=specs[p.type].height||({bus:3.23,truck:2.06,suv:1.74}[p.type]||1.50)
-    const distanceToCar=target?8.4:road?8.7:Math.max(5.4,1.47*length)
+    const distanceToCar=baseView?1.42*length:target?8.4:road?8.7:Math.max(5.4,1.47*length)
+    if(baseView)yaw+=p.type==='helicopter'?.47:.18
     for(const offset of [0,-1.5,-.75,Math.PI]){
       const x=p.x-Math.sin(yaw+offset)*distanceToCar,z=p.z+Math.cos(yaw+offset)*distanceToCar
       if(!this.world.hitBuilding(x,z,.4,p.y+2)){yaw+=offset;break}
@@ -361,7 +398,7 @@ class Game {
     }
     const fx=Math.sin(yaw),fz=-Math.cos(yaw),d=distanceToCar
     const aim=!start?height*.43+.045:special==='bu5'?3.6:target?2.9:road?1.8:p.type==='bus'?1.54:.93
-    const high=!start?aim+length*(convertible?.285:.152):target?1.98:road?3.15:p.type==='bus'?3.25:2.08
+    const high=!start?aim+length*(convertible?.285:.152):baseView?6.2:target?1.98:road?3.15:p.type==='bus'?3.25:2.08
     const garageFov=2*Math.atan(Math.max(height*.82,length*.206,length*.655/aspect)/d)
     const c={fx,fz,eye:[p.x-fx*d,p.y+high,p.z-fz*d],target:[p.x,p.y+aim,p.z],
       fov:!start?garageFov:target?1.06:road?.89:Math.max(.40,2*Math.atan(1.32*length/(2*aspect*d)))}
@@ -369,6 +406,8 @@ class Game {
     this.ground.draw(c)
     this.scenery.update(c,p,true)
     drawRocketStage(this.actors,p)
+    drawField(this.actors,p)
+    if(baseView&&p.type==='tank')this.cannon.range.draw(this.actors,p)
     this.actors.vehicle(p,true,0,convertible)
     this.ren.render(c,p,this.time,this.weather,1/60,canvas)
     canvas.getContext('2d').drawImage(this.canvas,0,0)
@@ -381,6 +420,8 @@ class Game {
     this.scenery.update(c,p,this.warp)
     this.scenery.waterShow(p,this.time)
     drawRocketStage(this.actors,p)
+    drawField(this.actors,p)
+    this.school.draw(this.actors)
     this.traffic.draw(this.actors,c,p)
     this.online.draw(this.actors,c,me)
     this.games.draw()
@@ -432,6 +473,7 @@ class Game {
         this.journey.update(dt)
       }
       this.cannon.update(p,dt)
+      this.school.update(p,dt)
     }
     this.lobby.update(p,dt)
     this.rides.follow()

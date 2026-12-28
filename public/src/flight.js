@@ -154,7 +154,10 @@ export function fly(p,input,dt,collisions){
   }
   // The clearance floor must be lower than the contact threshold. Otherwise
   // the damped descent can hover a few centimetres up forever at high FPS.
-  p.y=Math.max(nextY,floor+.025)
+  // A rising mountain can overtake a fast aircraft's climb rate. Preserve
+  // clearance once airborne, without snapping up on takeoff or on approach.
+  const minimum=(plane||heli)&&!landing?Math.min(clearance,f.height):0
+  p.y=Math.max(nextY,floor+Math.max(.025,minimum))
   p.lift=p.y-ground;f.height=p.y-floor
   f.spin=damp(f.spin,-f.turn*clamp(v*.024,.15,.53),6,dt)
   p.roll=bank+f.spin
