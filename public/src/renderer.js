@@ -3,6 +3,7 @@ import * as src from './shaders.js'
 import {Reflections,captureVS,captureFS} from './reflections.js'
 import {specs} from './actors.js'
 import {Skidmarks} from './skidmarks.js'
+import {TyreDust} from './dust.js'
 
 // Program-local uniform state. Shared, undamaged meshes require no uploads until
 // the previous body in this pass actually had contact data.
@@ -87,6 +88,7 @@ export class Renderer {
     this.inkTile=new Float32Array(4);this.roadTexture=undefined
     this.objects=[];this.contacts=[]
     this.skidmarks=new Skidmarks(gl,program,()=>this.quality>0)
+    this.dust=new TyreDust(gl,program)
     this.shadowSize=gl.getParameter(gl.MAX_TEXTURE_SIZE)>=2048?2048:1024
     this.makeShadow()
     this.light={...skies[0]}
@@ -279,6 +281,8 @@ export class Renderer {
     if(markTriangles){this.draws++;this.triangles+=markTriangles}
     const smokeTriangles=preview?0:this.skidmarks.drawSmoke(matrix,view,time,light.night)
     if(smokeTriangles){this.draws++;this.triangles+=smokeTriangles}
+    const dustTriangles=preview?0:this.dust.draw(matrix,view,time,light,this.quality)
+    if(dustTriangles){this.draws++;this.triangles+=dustTriangles}
     gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null)
     this.objects.length=this.contacts.length=0
     return matrix

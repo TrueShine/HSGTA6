@@ -102,7 +102,7 @@ export class Skidmarks {
   update(w,p,time,warp=false){
     if(warp)this.previous=null
     if(warp||!this.highQuality())this.clearSmoke()
-    if(p.walking||!p.drifting||p.skid<.15){this.previous=null;return}
+    if(p.walking||p.offroad||!p.drifting||p.skid<.15){this.previous=null;return}
     const last=this.previous,d=last?Math.hypot(p.x-last.x,p.z-last.z):0
     if(last&&time-last.time<.25&&d<.45)return
     const points=tyreEdges(w,p)

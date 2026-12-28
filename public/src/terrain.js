@@ -1,5 +1,10 @@
 import {Mesh} from './mesh.js'
 
+// Use the same verge allowance for vehicle physics and individual tyre contacts.
+export function offPavement(w,p,near=w.streetAt(p,15)){
+  return !(near&&near.d<=near.s.width/2+.68)&&!w.isPracticePavement?.(p.x,p.z,p.lift)
+}
+
 const STEP=4, SIDE=12, FAR=STEP*SIDE, AREA=SIDE*SIDE, VERGE=16
 const key=(i,j)=>i*32768+j
 const WEIGHT=AREA, GROUND=2*AREA, BUFFER=3*AREA

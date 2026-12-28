@@ -1,5 +1,5 @@
 import {nearestVehicle,boardVehicle} from './boarding.js'
-import {placePedestrian} from './terrain.js'
+import {offPavement,placePedestrian} from './terrain.js'
 import {strikeVehicle,strikeWall,tickImpacts} from './impact.js'
 import {specs,paints,vehicleNames,rollWheels} from './actors.js'
 import {vehicleField,flatbed} from './fleet.js'
@@ -47,7 +47,7 @@ export class Driver {
   teleport(p){
     this.walking=false;this.car=null;this.spin=0;this.shock=0;this.shower=null
     this.x=p.x;this.z=p.z;this.heading=p.heading??0
-    this.speed=0;this.lateral=0;this.steer=0;this.jump=0;this.boosting=false
+    this.speed=0;this.lateral=0;this.steer=0;this.jump=0;this.boosting=false;this.offroad=false
     this.driftDistance=0;this.driftAge=2
     this.drifting=false;this.driftLoad=0;this.driftDirection=0
     this.roll=0;this.pitch=0;this.skid=0;this.throttle=0;this.braking=false
@@ -216,9 +216,8 @@ export class Driver {
     const [limit,accel,grip]=tuning[this.type]
     const v=Math.abs(this.speed)
     const near=this.w.streetAt(this,15)
-    const onStreet=near&&near.d<=near.s.width/2+.68
-    const offroad=!onStreet&&!this.w.isPracticePavement?.(this.x,this.z,this.lift)
-    const cap=offroad?limit*.70:limit
+    this.offroad=offPavement(this.w,this,near)
+    const cap=this.offroad?limit*.70:limit
     const target=input.footBrake?0:input.forward
     const sliding=input.brake&&!input.footBrake&&target>=0&&Math.abs(input.turn)>.15&&
       this.speed>(this.driftDirection?3.8:6)
@@ -228,7 +227,7 @@ export class Driver {
     this.throttle=Math.abs(target)
     this.braking=input.footBrake||input.brake||this.speed*target<-.08
     this.steer=damp(this.steer,input.turn,Math.abs(input.turn)>.04?8.1:11.5,dt)
-    this.boosting=!input.brake&&input.sprint&&target>.2&&this.speed>2&&this.boost>.018&&!offroad&&this.type!=='bus'
+    this.boosting=!input.brake&&input.sprint&&target>.2&&this.speed>2&&this.boost>.018&&!this.offroad&&this.type!=='bus'
     this.boost=clamp(this.boost+dt*(this.boosting?-.235:input.sprint?0:.078),0,1)
     if(input.footBrake)this.speed=approach(this.speed,0,dt*13.3)
     else if(sliding){
@@ -239,7 +238,7 @@ export class Driver {
       const drag=1-Math.min(.92,v/limit)*.76
       const rate=this.braking?13.3:(target<0?4.5:accel*drag)*(this.boosting?1.85:1)
       this.speed=approach(this.speed,target>0?cap:-Math.min(10,cap),rate*Math.abs(target)*dt)
-    }else this.speed=approach(this.speed,0,(1.15+v*(offroad?.09:.024)+v*v*.0015)*dt)
+    }else this.speed=approach(this.speed,0,(1.15+v*(this.offroad?.09:.024)+v*v*.0015)*dt)
     // Bleed off excess speed on entry. Rolling resistance applies while
     // coasting so even a low-powered car can reach its own dirt limit.
     if(Math.abs(this.speed)>cap)this.speed=approach(this.speed,Math.sign(this.speed)*cap,dt*12)

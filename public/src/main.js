@@ -221,6 +221,7 @@ class Game {
       this.actors.person(p)
     }else if(c.mode!==2)this.actors.vehicle(p,true)
     r.skidmarks.update(this.world,p,this.time,this.warp)
+    r.dust.update(this.world,p,this.time,this.warp)
     const matrix=r.render(c,p,this.time,this.weather,dt)
     this.warp=false
     if(!this.photo)this.ui.update(matrix,this.time)

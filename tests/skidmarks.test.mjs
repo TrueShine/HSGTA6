@@ -103,3 +103,15 @@ test('smoke skips low speed or low slip, and relocation clears every airborne pu
   p.z=100;marks.update(pavement,p,1.25,true)
   assert.equal(marks.puffSlots,0)
 })
+
+test('a dirt slide creates neither asphalt streaks nor white rubber smoke',()=>{
+  const {marks,gl}=harness(),p={...driver(),speed:17,offroad:true}
+  for(let i=0;i<30;i++){p.z--;marks.update(pavement,p,i*.04)}
+  assert.equal(marks.puffSlots,0)
+  assert.equal(gl.uploads.length,0)
+  p.offroad=false
+  marks.update(pavement,p,1.25)
+  p.z--;marks.update(pavement,p,1.33)
+  assert.equal(marks.puffSlots,2)
+  assert.equal(gl.uploads.length,1)
+})
