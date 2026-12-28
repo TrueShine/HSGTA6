@@ -13,6 +13,8 @@ const limits={x:16000,y:4000,z:16000,lift:2000,speed:300,lateral:100,lean:1.6,st
 const modes=new Set(['cruise','landing','stunt','ramp','loop','fall','sink'])
 const validId=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(v)
 const finite=(v,n)=>Number.isFinite(v)&&Math.abs(v)<=n
+const cannonVectors=(origin,direction)=>[origin,direction].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))&&
+  Math.abs(Math.hypot(...direction)-1)<=.01
 const quant=(v,n)=>Math.round(v*n)/n
 function state(v,local=false){
   if(!v||!finite(v.x,16000)||!finite(v.y,4000)||!finite(v.z,16000)||!Number.isFinite(v.heading))return null
@@ -97,7 +99,7 @@ function markHit(peer,p,now,hard){
 export class Online{
   constructor(onStatus=(_s)=>{},env=globalThis){
     this.env=env;this.onStatus=onStatus;this.state='offline';this.name='';this.id=''
-    this.tag=null;this.onGames=null;this.voice=null;this.limit=10;this.count=0;this.names=[];this.peers=new Map();this.dots=new Map()
+    this.tag=null;this.onGames=null;this.onCannon=null;this.voice=null;this.limit=10;this.count=0;this.names=[];this.peers=new Map();this.dots=new Map()
     this.wanted=false;this.socket=null;this.retry=null;this.watch=null;this.heartbeat=null;this.failures=0
     this.bumps=[]
     this.visible=()=>{
@@ -182,6 +184,10 @@ export class Online{
     if(!s||s.readyState!==1||s.bufferedAmount>32768)return false
     try{s.send(wire);return true}catch{this.schedule();return false}
   }
+  sendCannon(origin,direction){
+    return !!this.id&&!this.env.document?.hidden&&cannonVectors(origin,direction)&&
+      this.send(JSON.stringify({op:'cannon',origin,direction}))
+  }
   population(m){
     if(Number.isInteger(m.count)&&m.count>=0&&m.count<=this.limit)this.count=m.count
     if(Array.isArray(m.names))this.names=[...new Set(m.names.slice(0,10).map(onlineNickname).filter(Boolean))]
@@ -211,6 +217,11 @@ export class Online{
       this.notify('online');return
     }
     if(!this.id)return
+    if(m.op==='cannon'){
+      if(this.peers.has(m.id)&&!this.env.document?.hidden&&cannonVectors(m.origin,m.direction))
+        this.onCannon?.(m.origin,m.direction)
+      return
+    }
     if(m.op==='games'){this.onGames?.(m);return}
     if(m.op==='voice'||m.op==='signal'){this.voice?.receive(m);return}
     if(m.op==='bump'){

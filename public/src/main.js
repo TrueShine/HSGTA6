@@ -24,6 +24,7 @@ import {isAircraft,canLoop,specialFleet} from './fleet.js'
 import {restoreBody} from './impact.js'
 import {drawSplash} from './splash.js'
 import {drawWreck} from './wreck-effects.js'
+import {Cannon} from './cannon.js'
 
 class Game {
   constructor(world) {
@@ -48,6 +49,12 @@ class Game {
     this.ui=new UI(this)
     this.lobby=new Lobby(this)
     this.online=this.lobby.online
+    this.cannon=new Cannon()
+    this.online.onCannon=(origin,direction)=>{
+      if(this.paused||this.photo)return
+      this.cannon.launch(origin,direction)
+      if(Math.hypot(origin[0]-this.player.x,origin[2]-this.player.z)<115)this.sound.play('cannon')
+    }
     this.ui.maps.online=this.online
     this.games=new Challenges(this)
     this.input=new Input(this.canvas,a=>this.action(a),
@@ -233,6 +240,15 @@ class Game {
     if(a==='reset'){u.close();p.reset();return}
     if(a==='repair'){u.close();p.repair();return}
     if(this.paused)return
+    if(a==='cannon'||a==='flip'&&p.type==='tank'){
+      if(this.games.mode)return
+      const shot=this.cannon.fire(p)
+      if(shot&&this.online.id){
+        this.online.broadcast(p,true,performance.now())
+        this.online.sendCannon(shot.origin,shot.direction)
+      }
+      return
+    }
     if(a==='canopy'){p.toggleCanopy();return}
     if(p.demo){
       if(shows.includes(a)){this.startShow(a);return}
@@ -333,6 +349,7 @@ class Game {
     this.traffic.draw(this.actors,c,p)
     this.online.draw(this.actors,c,p)
     this.games.draw()
+    this.cannon.draw(this.actors)
     if(p.shower)this.actors.sparks(p.shower)
     drawSplash(this.actors,p)
     drawWreck(this.actors,p.walking?p.car:p,this.time)
@@ -376,6 +393,7 @@ class Game {
         const h=Math.min(1/60,left)
         p.update(input,h,this.cam.yaw,this.weather===3?1:0);left-=h
       }
+      this.cannon.update(p,dt)
       this.journey.update(dt)
     }
     this.lobby.update(p,dt)

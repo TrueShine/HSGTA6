@@ -1,4 +1,5 @@
 import {Maps} from './map.js'
+import {reloadTime} from './cannon.js'
 import {clockText,formatDistance} from './journey.js'
 import {distance,screenPoint,clamp} from './math.js'
 import {vehicleNames,paintOptions,randomPaint,garageId,garageCar} from './actors.js'
@@ -45,7 +46,7 @@ const write=(id,value)=>{const e=el(id);if(e.textContent!==value)e.textContent=v
 const btn=(text,action,primary=false)=>'<button class="btn '+(primary?'primary':'')+'" data-action="'+action+'">'+text+'</button>'
 const escapeText=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 const bindings=[['W A S D','주행 · 걷기'],['Shift','부스트 · 달리기'],['Space','핸드브레이크 · 점프'],['조향 + Space','주행 중 드리프트'],['F','승하차'],['R / T','도로 복귀 · 차체 수리'],['드래그','시점 회전'],['C / V','1인칭 등 시점 변경 · 뒤 보기'],['H / N','경적 또는 순찰차 사이렌 · 음향'],['B / P','날씨 · 사진 모드'],['M / J / G','지도 · 미션 · 차고']]
-bindings.push(['O','정차 후 오픈카 지붕 열기 · 닫기'],['X','시연장 근처에서 360° 루프 출발선으로'],['E / Q','이착륙 · 로드스터 킥플립'],['Shift / Space','비행 중 상승 · 하강'],['1 / 2 / 3 / 4','시연 코스 변경'])
+bindings.push(['O','정차 후 오픈카 지붕 열기 · 닫기'],['X','360° 루프 출발선 이동 · 정차 후 방향 전환'],['E / Q','이착륙 · 로드스터 킥플립'],['Q','탱크 주포 발사'],['Shift / Space','비행 중 상승 · 하강'],['1 / 2 / 3 / 4','시연 코스 변경'])
 function missionRow(number,title,description,details,action){
   return '<div class="row"><span class="num">'+number+'</span><h3>'+title+'</h3><p>'+description+'</p>'+
     '<small>'+details.map(text=>'<span>'+text+'</span>').join('')+'</small>'+action+'</div>'
@@ -337,7 +338,7 @@ export class UI {
     loop.toggleAttribute('hidden',locked||!canLoop(id));loop.toggleAttribute('disabled',locked||!canLoop(id))
     write('garageNote',id==='plane'?'활주로에서 가속을 유지하면 76 km/h에 이륙합니다. E 또는 착륙 버튼으로 내려오세요.':
       id==='helicopter'?'E 또는 이륙 버튼으로 출발하세요. 비행 중에는 부스트로 상승, 드리프트로 하강합니다.':
-      id==='tank'?'정차한 상태에서도 좌우로 조향하면 제자리에서 회전합니다.':
+      id==='tank'?'좌우로 차체를 돌려 조준하고 Q 또는 주포 발사 버튼을 누르세요.':
       isConvertible(id)?'정차 후 O 키나 지붕 버튼으로 지붕을 열고 닫을 수 있습니다.':id==='police'?'H 키나 모바일 사이렌 버튼으로 사이렌을 켜고 끌 수 있습니다.':rocket?'자유 주행 중 이륙과 킥플립이 가능합니다. 시연장은 한양립스 서킷 옆에 있습니다.':
       locked?'지도에서 금색 자동차를 찾으세요. 85m 안에서 H를 누르거나 차량 알림을 누르면 멈춥니다.':'차량을 바꾸면 미션이 끝나고 가까운 도로로 이동합니다.')
     for(const b of el('pane').querySelectorAll('button[data-vehicle],button[data-paint]')){
@@ -471,8 +472,26 @@ export class UI {
     write('fireLabel',done?'한 번 더':ready?'자동 시연':d.armed||d.phase==='brake'?'시연 중':hold?'분사':launch?'자동 가속':'분사 예약')
     el('showFire').toggleAttribute('disabled',!!d.armed||d.phase==='brake'||d.phase==='air')
   }
+  cannonHUD(matrix){
+    const {cannon,cam,games}=this.g
+    const button=el('tankFire'),sight=el('tankSight')
+    button.hidden=!cannon.enabled(this.p)||!!games.mode
+    if(button.hidden){sight.hidden=true;return}
+    const {reload,sight:aim}=cannon
+    button.toggleAttribute('disabled',reload>0)
+    write('tankLabel',reload>0?'장전 '+reload.toFixed(1):'주포 발사')
+    button.style.setProperty('--loaded',Math.round(100*(1-reload/reloadTime))+'%')
+    const pos=aim&&screenPoint(matrix,aim.point[0],aim.point[1],aim.point[2])
+    sight.hidden=!pos||cam.rear||pos.w<.1||Math.abs(pos.x)>.97||Math.abs(pos.y)>.95
+    if(!sight.hidden){
+      sight.style.left=(50+50*pos.x)+'%';sight.style.top=(50-50*pos.y)+'%'
+      sight.classList.toggle('target',aim.vehicle)
+      sight.classList.toggle('loading',reload>0)
+    }
+  }
   update(matrix,time){
     const p=this.p,j=this.j,g=this.g
+    if(g.cannon)this.cannonHUD(matrix)
     const siren=el('siren')
     siren.hidden=!p.patrol||p.walking||!!(p.fall||p.wreck)
     if(!siren.hidden)siren.setAttribute('aria-pressed',String(!!p.siren))

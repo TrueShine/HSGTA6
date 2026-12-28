@@ -449,13 +449,14 @@ export class Camera {
       this.fov=1.13+portrait*.27
       return
     }
-    const walk=player.walking
+    const walk=player.walking,tank=!walk&&player.type==='tank'
     let d=walk?(mode===1?5.5:3.85):bus?14.2:mode===1?10.5:6.9
-    if(!walk&&(player.type==='tank'||player.type==='apc'))d+=2.8
+    if(!walk&&(tank||player.type==='apc'))d+=tank?3.6:2.8
     d*=1+portrait*.39
-    const lookDist=walk?3.34:bus?7.6:5.8
-    const high=walk?(mode===1?3.8:2.22):bus?(mode===1?8.16:5.38):mode===1?5.75:2.96
-    const focus=walk?1.22+(player.jump||0)*.66:bus?1.93:1.05
+    // Clear the turret in the default view so the muzzle and impact stay visible.
+    const lookDist=walk?3.34:bus||tank?7.6:5.8
+    const high=walk?(mode===1?3.8:2.22):bus||tank?(mode===1?8.16:5.38):mode===1?5.75:2.96
+    const focus=walk?1.22+(player.jump||0)*.66:bus||tank?1.93:1.05
     let height=high+d*Math.sin(this.up)
     d*=Math.cos(this.up)
     // A high chase camera (especially the bus camera) must pass under the girders.

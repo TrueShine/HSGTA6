@@ -118,6 +118,20 @@ export class DriveRoom {
       return
     }
   }
+  cannon(m,msg,now){
+    const s=m.state
+    if(s?.type!=='tank'||!s.solid||s.walking||s.demo||s.flight||s.explosion!=null||
+      now<(m.nextCannon??0))return
+    const [x,y,z]=msg.origin
+    // Allow for motion between the most recent position and this animation.
+    if(Math.hypot(x-s.x,y-s.y,z-s.z)>12)return
+    m.nextCannon=now+1450
+    const encoded=JSON.stringify({op:'cannon',id:m.id,origin:msg.origin,direction:msg.direction})
+    for(const [peer,other] of this.members){
+      if(m.links.includes(other.id)&&other.state&&Math.hypot(other.state.x-s.x,other.state.z-s.z)<=range)
+        send(peer,encoded)
+    }
+  }
   move(socket,m,next,now,sent){
     // Align simultaneous paths by capture time. Ignore clocks outside a short
     // window, and never allow a packet to rewind its own socket's timeline.
@@ -181,6 +195,7 @@ export class DriveRoom {
       this.voiceRoster()
     }else if(msg.op==='play')this.games.select(m,msg.mode,now)
     else if(msg.op==='signal')this.signal(m,msg)
+    else if(msg.op==='cannon')this.cannon(m,msg,now)
     else if(msg.op==='state')this.move(socket,m,msg.state,now,msg.sent)
     else send(socket,'{"op":"pong"}')
     if(this.members.size>1&&now-this.dotTime>=5000){

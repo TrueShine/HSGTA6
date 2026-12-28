@@ -46,6 +46,12 @@ export function readMessage(data){
   if(m?.op==='play')return ['tag','taxi',''].includes(m.mode)?{op:'play',mode:m.mode}:null
   if(m?.op==='voice')return typeof m.on==='boolean'?{op:'voice',on:m.on}:null
   if(m?.op==='ping')return {op:'ping'}
+  if(m?.op==='cannon'){
+    const {origin,direction}=m
+    if(![origin,direction].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))||
+      Math.abs(Math.hypot(...direction)-1)>.01)return null
+    return {op:'cannon',origin,direction}
+  }
   const v=m?.state
   if(m?.op!=='state'||!v||typeof v!=='object'||Array.isArray(v))return null
   const state={}

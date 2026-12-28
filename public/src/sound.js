@@ -467,6 +467,18 @@ export class Sound {
         this.burst('lowpass',now,.115,.16,305,85,.74,this.feet);
         break;
       case 'horn': this.horn(now); break;
+      case 'cannon':
+        this.burst('bandpass',now,.075,.39,2650,620,.78,this.master,.002);
+        this.burst('sine',now+.004,.26,.30,135,39,.74,this.master,.005);
+        this.burst('lowpass',now+.011,.38,.44,810,76,.64);
+        this.burst('bandpass',now+.119,.31,.12,570,155,.65);
+        break;
+      case 'shellHit':
+        this.burst('lowpass',now,.24,.33,1510,149,.68,this.master,.003);
+        this.burst('bandpass',now+.012,.12,.20,3000,730,1.1);
+        this.burst('sine',now+.018,.19,.16,104,43);
+        this.burst('highpass',now+.081,.20,.085,1820,930,.64);
+        break;
       case 'bump':
         this.burst('lowpass',now,.114,.23,525,84);
         this.burst('sine',now,.096,.12,101,54);

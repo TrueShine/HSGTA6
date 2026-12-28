@@ -155,6 +155,14 @@ export function strikeVehicle(p,b,next){
   p.pursuit?.report('car',approach/21)
 }
 
+// Cannon hits feed the same bounded slide, dent and ignition paths as crashes.
+export function shellImpact(v,point,[dx,,dz]){
+  const force=Math.min(21000,mass[v.type]*14)
+  v.impact=spinUp(v,point,dx*force,dz*force)
+  v.braking=true;v.pass=null;v.speed=0
+  dent(v,point.x,point.z,dx,dz,32)
+}
+
 // The room sends a mirrored impulse to each driver. Apply it once to the
 // owned body only. Its next ordinary movement update carries the result.
 export function applyBump(p,m){

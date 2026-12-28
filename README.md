@@ -38,19 +38,22 @@
 
 [광덕로](https://hsgta6.j1n.uk/?place=gwang) · [한양립스](https://hsgta6.j1n.uk/?place=hanyang) · [나눔의교회](https://hsgta6.j1n.uk/?place=nanum) · [화보로 고가 위](https://hsgta6.j1n.uk/?place=flyover) · [오성로 고가 아래](https://hsgta6.j1n.uk/?place=underpass) · [화순군청](https://hsgta6.j1n.uk/?place=office)
 
+[화순농협 앞에서 주차하기](https://hsgta6.j1n.uk/?place=nonghyup&car=x5) · 출발하면 농협 쪽으로 직진한 뒤 왼쪽 화살표를 따라가세요. 주차칸 8개가 왼편에 있습니다. 서양로에서 진입할 때는 **P 주차장** 표지 옆으로 들어가면 됩니다.
+
 [화보로 진입로](https://hsgta6.j1n.uk/?place=ramp)에서 오르막을 따라 올라가 흰색 점선 왼쪽으로 합류해 보세요. [화보로 진출로 앞](https://hsgta6.j1n.uk/?place=exit)에서는 오른쪽으로 빠져나갈 수 있습니다. [서양로](https://hsgta6.j1n.uk/?place=seoyang)에서 출발하면 벌고천 위를 건넙니다. [교리IC 진입로](https://hsgta6.j1n.uk/?place=gyori)에서는 두 갈래 길 중 한쪽을 골라 올라가세요.
 
 ![화순읍 출발 지도](docs/images/map.jpg)
 
 ## 360° 수직 루프
 
-**[로드스터로 출발](https://hsgta6.j1n.uk/?show=loop)** · [순찰차로 출발](https://hsgta6.j1n.uk/?place=loop&car=police) · [온라인으로 함께 출발](https://hsgta6.j1n.uk/?place=loop&online=1)
+**[로드스터로 출발](https://hsgta6.j1n.uk/?show=loop)** · [반대편에서 출발](https://hsgta6.j1n.uk/?show=loop&reverse=1) · [순찰차로 출발](https://hsgta6.j1n.uk/?place=loop&car=police) · [온라인으로 함께 출발](https://hsgta6.j1n.uk/?place=loop&online=1)
 
 시연장 남쪽 주황색 게이트에서 **W** 또는 모바일 **가속 페달**을 계속 누르세요. **A·D**나 조이스틱으로 방향을 잡고 **Shift**로 부스트, **Space**나 브레이크 버튼으로 제동합니다. 30m 높이의 원형 트랙에서 직접 조향합니다. 속도가 부족하면 오르막에서 뒤로 구르거나 꼭대기에서 접지력을 잃고 떨어질 수 있습니다. K5나 로드스터로 먼저 연습해 보세요.
 
 - 출발 지도에서 **360° 수직 루프**를 고르거나 차고에서 원하는 차량을 선택하고 **360° 루프**를 누르세요.
 - 시연장 근처에서 **X**, 시연 코스에서 **4**를 누르면 지금 탄 차로 출발선에 섭니다. 모바일에서는 **360° 루프**를 누르세요.
-- **C**로 시점을 바꿀 수 있습니다. 루프 주행 중 **R**을 누르면 출발선으로 돌아옵니다.
+- 출발선에 멈춘 상태에서 **X** 또는 **반대편 출발**을 누르면 반대쪽 게이트로 이동합니다. **C**로 시점을 바꾸고, 루프 주행이나 낙하 중 **R**을 눌러 같은 방향으로 다시 도전할 수 있습니다.
+- 속도가 부족해 떨어져도 아래쪽 트랙에 닿으면 다시 차를 조작할 수 있습니다. 트랙에서 이탈한 주행은 완주로 집계되지 않습니다.
 
 ## 로드스터 시연장
 
@@ -92,8 +95,9 @@
 | Shift · Space | 부스트와 핸드브레이크, 걸을 때는 달리기와 점프 |
 | A 또는 D + Space | 주행 중 드리프트 |
 | Z · 1 / 2 / 3 | 서킷 근처에서 시연장 진입 · 시연 코스 선택 |
-| X · 4 | 시연장 근처에서 360° 수직 루프 출발선으로 이동 |
+| X · 4 | 시연장 근처에서 360° 수직 루프 출발선으로 이동, 출발선에서 X로 방향 전환 |
 | Q · E | 시연 중 분사와 자유 주행 복귀, 자유 주행 중 킥플립과 이착륙 |
+| Q | 탱크 주포 발사 |
 | Shift · Space | 비행 중 상승과 하강 |
 | O | 정차한 오픈카의 지붕 열기와 닫기 |
 | F | 정차 후 하차, 가까운 차량 문 옆에서 탑승 |
@@ -122,9 +126,9 @@
 
 **차고**에서 차량 58종을 둘러보세요. 41종은 처음부터 운전할 수 있고, 희귀 차량 17종은 도로와 주차장에서 직접 탑승하면 차고에 등록됩니다. PC에서는 **G**, 휴대폰에서는 **일시정지 → 차고**로 엽니다. 제조사나 **전기**, **희귀**, **특수**, **오픈카**를 골라 목록을 좁히고, 미리보기를 좌우로 밀거나 화살표를 눌러 차를 돌려 볼 수 있습니다. 색상을 고르고 **이 차량으로 출발**을 누르면 가까운 도로에서 운전할 수 있습니다.
 
-**오픈카**에서 [롤스로이스 던](https://hsgta6.j1n.uk/?place=gwang&car=dawn), [BMW M4 컨버터블](https://hsgta6.j1n.uk/?place=gwang&car=m4c), [포르쉐 911 카브리올레](https://hsgta6.j1n.uk/?place=gwang&car=cabrio)를 탈 수 있습니다. 차를 멈춘 뒤 **O** 또는 **지붕 닫기·열기**를 누르세요. 지붕 상태는 다른 플레이어에게도 보입니다.
+**오픈카**에서 [롤스로이스 던](https://hsgta6.j1n.uk/?place=gwang&car=dawn), [BMW M4 컨버터블](https://hsgta6.j1n.uk/?place=gwang&car=m4c), [포르쉐 911 카브리올레](https://hsgta6.j1n.uk/?place=gwang&car=cabrio)를 탈 수 있습니다. 차를 멈춘 뒤 **O** 또는 **지붕 닫기·열기**를 누르세요. 외부 시점에서는 운전석에 앉은 캐릭터가, 운전석 시점에서는 핸들을 잡은 손과 팔이 보입니다. 다른 플레이어에게도 운전자와 지붕 상태가 표시됩니다.
 
-**특수**에는 [헬리콥터](https://hsgta6.j1n.uk/?car=helicopter), [경비행기](https://hsgta6.j1n.uk/?car=plane), [탱크](https://hsgta6.j1n.uk/?place=practice&car=tank), [장갑차](https://hsgta6.j1n.uk/?place=practice&car=apc), [오토바이](https://hsgta6.j1n.uk/?place=practice&car=bike)가 있습니다. 탱크는 제자리에서 회전하며, 오토바이는 코너 안쪽으로 기울어집니다. 항공기는 시연장 활주로에서 출발합니다. 헬기는 **E** 또는 **이륙**을 누르세요. 경비행기는 가속을 유지해 시속 약 76km에 도달하면 이륙합니다. 비행 중 **E**로 착륙하거나 착륙을 취소합니다. **R**로 활주로에 복귀합니다.
+**특수**에는 [헬리콥터](https://hsgta6.j1n.uk/?car=helicopter), [경비행기](https://hsgta6.j1n.uk/?car=plane), [탱크](https://hsgta6.j1n.uk/?place=practice&car=tank), [장갑차](https://hsgta6.j1n.uk/?place=practice&car=apc), [오토바이](https://hsgta6.j1n.uk/?place=practice&car=bike)가 있습니다. 탱크는 정차한 상태에서도 좌우로 회전합니다. 조준점을 맞추고 **Q** 또는 **주포 발사**를 누르면 1.8초마다 한 발씩 쏠 수 있습니다. 맞은 일반 차량은 밀려나고 찌그러집니다. 온라인에서는 근처 운전자도 발사 장면을 볼 수 있고, 다른 플레이어의 차량은 피해를 입지 않습니다. 오토바이는 코너 안쪽으로 기울어집니다. 항공기는 시연장 활주로에서 출발합니다. 헬기는 **E** 또는 **이륙**을 누르세요. 경비행기는 가속을 유지해 시속 약 76km에 도달하면 이륙합니다. 비행 중 **E**로 착륙하거나 착륙을 취소합니다. **R**로 활주로에 복귀합니다.
 
 **[경찰차로 광덕로에서 온라인 입장](https://hsgta6.j1n.uk/?place=gwang&car=police&online=1)** · [혼자 경찰차 운전하기](https://hsgta6.j1n.uk/?place=gwang&car=police)
 

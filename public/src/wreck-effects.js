@@ -3,7 +3,7 @@ import {clamp,pose,smooth,TAU} from './math.js'
 
 // Three forked tongues share one cached mesh. Their curved spines and smoothly
 // interpolated colours keep a hot centre visible between the separate tips.
-function flame(m,flash){
+export function flame(m,flash){
   const hot=flash?[0xff841e,0xffbd46,0xffe88c,0xffffdd]:[0xb72c10,0xf65413,0xff9a24,0xffda64]
   for(let k=0;k<3;k++){
     const angle=k*2.39996,bend=k===1?-.75:.62,reach=k===0?1:.57+.12*k

@@ -90,6 +90,15 @@
     <button data-action="map"><kbd>M</kbd>지도</button>
     <button data-action="garage"><kbd>G</kbd>차고</button>
   </div>
+  <div id="tankSight" aria-hidden="true" hidden>
+    <svg width="38" height="38" viewBox="0 0 38 38" fill="none" stroke="currentColor" stroke-width="1.8">
+      <circle cx="19" cy="19" r="11.5" stroke-dasharray="12 6" stroke-dashoffset="-3"/>
+      <path d="M19 1v9m0 18v9M1 19h9m18 0h9"/><circle cx="19" cy="19" r="1.6" fill="currentColor" stroke="none"/>
+    </svg>
+  </div>
+  <button id="tankFire" data-action="cannon" aria-label="탱크 주포 발사" aria-keyshortcuts="Q" hidden>
+    <kbd>Q</kbd><span id="tankLabel">주포 발사</span>
+  </button>
   <div class="touch" id="steer">
     <div id="joystick" role="group" tabindex="0" aria-label="주행 조이스틱" aria-describedby="stickHelp" aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight">
       <span class="stickMarks" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
