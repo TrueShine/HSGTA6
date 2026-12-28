@@ -144,11 +144,22 @@ export function approaches(w,ids,byRoad,rise){
     }
   }
   const landings=deckEnds(w,ids,byRoad,top)
+  // The Nonghyup forecourt joins Seoyang-ro and the service lane at grade.
+  // Stop the generated bridge grades before either flared entrance.
+  const apron=new Set()
+  for(const s of w.segments){
+    if(s.index===1130||s.index===1129&&Math.min(s.ax,s.bx)>-270){
+      apron.add(s.a);apron.add(s.b)
+    }
+  }
   const high=new Map(),low=new Map(),locks=crossings(w,top)
   for(const s of top)for(const n of [s.a,s.b]){
     // Set the last part of a slip road level before its taper overlaps the main lanes.
     const taper=n.all.length>2&&n.all.filter(t=>top.has(t)).length>=2
-    high.set(n,taper?-22:0)
+    // Keep the eastern bridge shoulder over Beolgo-cheon at deck height
+    // before the shorter descent to the market entrance.
+    const shoulder=s.index===368&&s.start===0&&n===s.a
+    high.set(n,taper?-22:shoulder?-4:0)
   }
   for(const s of w.segments){
     if(s.kind&&s.tunnel){low.set(s.a,0);low.set(s.b,0);continue}
@@ -161,6 +172,7 @@ export function approaches(w,ids,byRoad,rise){
   }
   propagate(high,top,landings)
   for(const n of landings)low.set(n,n.all.length>=4?-12:0)
+  for(const n of apron){high.delete(n);low.set(n,n.x< -265?-4:-6.5)}
   propagate(low,top)
   const result=new Map()
   for(const s of w.segments){

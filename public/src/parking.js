@@ -1,29 +1,75 @@
 // Game parking bays outside the carriageways. The church register lists eight spaces.
 // Game parking measures follow the visible rows, with the driveway kept clear.
+import {inRing} from './math.js'
+
 export const marketPosts=[-218.5,-212.5,-208.1]
 const paving=[
-  [-264,774,-239,821],[-248,797,-189,814.5],[-201.45,782,-188,799],
+  [-264,774,-239,821],[-267,803.3,-212,813.4],[-248,797,-189,814.5],[-201.45,782,-188,799],
   [-220,812,-212,836]
 ]
-export const marketPaved=(x,z)=>x>=-264&&x<=-188&&z>=774&&z<=836&&
-  paving.some(([l,n,r,s])=>x>=l&&x<=r&&z>=n&&z<=s)
-export const marketGrounds=(x,z)=>x>=-266&&x<=-185&&z>=772&&z<=835
+// The service lane meets Seoyang-ro at (-239.9, 832.3). Its splayed
+// corners follow the surveyed edge into the turning aisle.
+const mouths=[
+  [-244.1,824.7,-232.6,826.8,-233.9,823.0,-231.7,810.2,-228.8,807.2,-242.5,807.2,-239.3,810.2,-241.6,822.3],
+  [-222.1,828.7,-209.9,830.9,-212,827.6,-212,814.1,-220,814.1,-220,825.8]
+]
+// A service lane can have a nearer centreline while a tyre is still on the
+// outer traffic lane. Include that half-carriageway in the apron surface.
+const roadFront=[-266,820.37,-201.6,832.0,-202.85,839,-267.25,827.37]
+const marketBays=Array.from({length:8},(_,i)=>({x:-262+i*2.75,z:816,heading:0,
+  type:i===2?'morning':i===5?'sonata':null,length:5.3}))
+const onMarket=(x,z,r)=>Math.abs(x+227.5)<=r+40&&Math.abs(z-805)<=r+32
+export const marketPaved=(x,z)=>x>=-267&&x<=-188&&z>=774&&z<=839&&
+  (paving.some(([l,n,r,s])=>x>=l&&x<=r&&z>=n&&z<=s)||mouths.some(ring=>inRing(ring,x,z))||inRing(roadFront,x,z))
+export const marketGrounds=(x,z)=>x>=-269&&x<=-185&&z>=772&&z<=835
 
-export function paintMarket(g,x,z,r,detail){
-  if(Math.abs(x+226)>r+39||Math.abs(z-805)>r+32)return
+function fillMouth(g,ring){
+  g.beginPath();g.moveTo(ring[0],ring[1])
+  for(let i=2;i<ring.length;i+=2)g.lineTo(ring[i],ring[i+1])
+  g.closePath();g.fill()
+}
+function drawMarketBays(g,color){
+  // Open the north end of each stall onto the manoeuvring aisle.
+  g.strokeStyle=color;g.lineWidth=.115;g.beginPath()
+  for(const {x,z,length} of marketBays){
+    g.moveTo(x-1.35,z-length/2);g.lineTo(x-1.35,z+length/2)
+    g.lineTo(x+1.35,z+length/2);g.lineTo(x+1.35,z-length/2)
+  }
+  g.stroke()
+}
+export function paintMarketMap(g,x,z,size,scale){
+  if(scale<.5||!onMarket(x+size/2,z+size/2,size/2))return
+  g.fillStyle='#536061'
+  g.fillRect(-265,803.3,51,16.2)
+  for(const ring of mouths)fillMouth(g,ring)
+  if(scale>=1)drawMarketBays(g,'#96a3a0')
+}
+export function paintMarket(g,x,z,r){
+  if(!onMarket(x,z,r))return
   g.fillStyle='#8b9f6c'
   g.fillRect(-239,814.5,43,11)
   g.fillStyle='#818483'
   for(const [a,n,c,s] of paving)g.fillRect(a,n,c-a,s-n)
+}
+
+// Paint over the generic road kerbs and edge stripes at both aprons.
+// Each apron ends at the edge of the driving lane.
+export function paintMarketEntrances(g,x,z,r,detail){
+  if(!onMarket(x,z,r))return
+  g.fillStyle='#818483'
+  for(const ring of mouths)fillMouth(g,ring)
   if(!detail)return
-  g.fillStyle='#ebe8d9'
-  g.fillRect(-216.19,819.4,.38,3.56)
-  g.beginPath();g.moveTo(-216,817.7);g.lineTo(-217.09,820.0);g.lineTo(-214.91,820.0);g.closePath();g.fill()
+  drawMarketBays(g,'#eeeade')
+  for(const [cx,cz,angle] of [[-235.9,821.2,.18],[-216,820.6,0],[-225.1,810.2,-Math.PI/2]]){
+    g.save();g.translate(cx,cz);g.rotate(angle)
+    g.fillStyle='#ebe8d9';g.fillRect(-.14,-.52,.28,2.5)
+    g.beginPath();g.moveTo(0,-2);g.lineTo(-.70,-.4);g.lineTo(.70,-.4);g.closePath();g.fill()
+    g.restore()
+  }
 }
 
 export const bays=[
-  ...Array.from({length:8},(_,i)=>({x:-262+i*2.75,z:816,heading:0,
-    type:i===2?'morning':i===5?'sonata':null,length:5.3})),
+  ...marketBays,
   {x:1119.4,z:330.25,heading:Math.PI,type:'suv',length:6.4},
   {x:1119.4,z:323.6,heading:Math.PI,type:'morning',length:6.4},
   ...[{x:-108,type:null},{x:-99,type:'countryman'},{x:-82,type:'sportage'},{x:-75,type:'rexton'},
@@ -42,12 +88,26 @@ export const bays=[
 // Visible solids on the church lot, shared by the model and collision queries.
 const posts=[611.55,617.15,622.75]
 const poles=[[-149.4,585.7],[-156.4,611.3],[-148.2,642.4]]
+const marketSign={x:-231.35,z:822.65,width:.56,depth:1.08,height:3.15}
 export const forecourtSolids=[
+  [marketSign.x,marketSign.z,marketSign.width,marketSign.depth,marketSign.height],
   ...marketPosts.map(x=>[x,798.45,.22,.22,.83]),
   [-178.45,617.15,.11,11.42,2.37],[-180.42,614.15,3.42,4.92,2.57],
   ...posts.map(z=>[-172.36,z,.12,.12,2.8]),
   ...poles.map(([x,z])=>[x,z,.26,.26,9.35])
 ]
+
+export function buildMarketSign(m,w,sign){
+  const {x,z,width,depth,height}=marketSign,y=w.height(x,z)
+  m.box(x,y+.10,z,width,.24,depth,'#888b80')
+  m.box(x,y+height*.5,z,.18,height,depth*.69,'#697774',6)
+  m.box(x,y+2.25,z,.30,1.80,depth,'#24625b')
+  for(const side of [-1,1]){
+    const point=(u,h)=>[x+side*.156,y+h,z-side*u]
+    sign(point(-.46,2.12),point(.46,2.12),point(.46,3.02),point(-.46,3.02),'P','#24625b','#faf8e8',true)
+    sign(point(-.52,1.62),point(.52,1.62),point(.52,1.99),point(-.52,1.99),'주차장','#24625b','#faf8e8',true)
+  }
+}
 
 export function buildForecourt(m,w){
   const at=(x,z,h)=>[x,w.height(x,z)+h,z]
@@ -132,6 +192,7 @@ export function paintParking(g,x,z,r){
     g.fillStyle='#92928d';g.fillRect(-49.15,755.1,12.85,17.0)
   }
   for(const bay of bays){
+    if(marketBays.includes(bay))continue
     if(Math.abs(x-bay.x)>r+4||Math.abs(z-bay.z)>r+4)continue
     g.save();g.translate(bay.x,bay.z);g.rotate(-bay.heading)
     g.lineWidth=.095;g.strokeStyle='#e9e6d8';g.strokeRect(-1.30,-bay.length/2,2.6,bay.length)

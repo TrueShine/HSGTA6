@@ -2,7 +2,7 @@ import {Mesh,tint} from './mesh.js'
 import {building} from './architecture.js'
 import {buildGwangdeok} from './gwangdeok.js'
 import {buildDaeri} from './daeri.js'
-import {buildForecourt,marketGrounds} from './parking.js'
+import {buildForecourt,marketGrounds,buildMarketSign} from './parking.js'
 import {buildPractice} from './practice-scenery.js'
 import {nearCourse} from './practice.js'
 import {distance,len,rng,pick,inRing,pose,closestSegment} from './math.js'
@@ -281,6 +281,7 @@ export class Scenery {
     if(detail){
       if(inside({x:1130,z:298}))buildGwangdeok(m,w,sign)
       if(inside({x:-758,z:754}))buildDaeri(m,w,sign)
+      if(inside({x:-231.35,z:822.65}))buildMarketSign(m,w,sign)
       if(inside({x:-160,z:619}))buildForecourt(m,w)
       if(inside({x:-43,z:775}))ssangchungRoad(m,w,rnd)
       for(const p of w.props.near(x,z,CHUNK*.5)){

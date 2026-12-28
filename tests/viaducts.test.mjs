@@ -72,7 +72,8 @@ test('all mapped ramp junctions have a common elevation on every connecting arm'
     if(Math.max(...heights)>0)raised++
     assert.ok(Math.max(...heights)-Math.min(...heights)<.1,'height step at '+n.x+', '+n.z)
   }
-  assert.ok(raised>=280)
+  // Five former ramp nodes now sit at grade along the Nonghyup access lanes.
+  assert.ok(raised>=276)
 })
 test('long decks reach street level before the Jigang-ro intersections, with clearance over the lower road',()=>{
   for(const [id,end] of [[551,true],[1834,false]]){
@@ -122,6 +123,21 @@ test('only the level sections of a partially elevated way are drawn on the groun
   const ramp=pieces(588)
   assert.ok(ramp.length&&ramp[0].az<970&&ramp.at(-1).bz>1040&&ramp.at(-1).bz<1080)
   assert.ok(pieces(1932).some(s=>s.ax>-333&&s.bx<-333),'lower service road survives')
+})
+test('both Nonghyup driveways are at street level without lowering the crossing over the riverside lane',()=>{
+  const branch=w.segments.find(s=>s.index===1130)
+  for(let i=0;i<=24;i++)for(const side of [-2,0,2]){
+    const x=branch.ax+branch.dx*branch.d*i/24-branch.dz*side
+    const z=branch.az+branch.dz*branch.d*i/24+branch.dx*side
+    assert.ok(!v.nearestDeck(x,z,.1,null,-1),'no elevated barrier at '+[x,z])
+  }
+  for(const [x,z] of [[-216,831],[-238,823],[-241.2,807.4],[-237,812],[-235,814],[-223.9,807.1],[-269.6,802.5],[-260.47,806.36]]){
+    assert.equal(v.surface(x,z,0,0),0)
+    assert.equal(v.collision(x,z,1,0),false)
+  }
+  const under=w.nearest(-334,816,8,s=>s.index===1932)
+  assert.ok(v.surface(under.x,under.z,-1,0,368)>7.7)
+  assert.equal(v.surface(under.x,under.z,0,under.s.angle),0)
 })
 test('all four Seoyang-ro lanes stay smooth across the raised side-street junctions',()=>{
   const road=[754,368,367].flatMap(id=>w.segments.filter(s=>s.index===id))

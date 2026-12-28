@@ -42,7 +42,8 @@ test('both turns at narrow T junctions on the Beolgo-cheon approaches clear the 
         const x=n.x+3.5*(t*t*bx-u*u*ax),z=n.z+3.5*(t*t*bz-u*u*az)
         const heading=Math.atan2(u*ax+t*bx,-u*az-t*bz)
         lift=world.viaducts.surface(x,z,lift,heading)
-        assert.ok(lift>1)
+        if(id===1933)assert.equal(lift,0,'the west end of the Nonghyup parking aisle is level')
+        else assert.ok(lift>1)
         assert.equal(p.hitAt(x,z,heading,lift),'',id+' turn to '+e.s.index)
       }
     }

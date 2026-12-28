@@ -1,4 +1,4 @@
-import {paintParking,paintMarket} from './parking.js'
+import {paintParking,paintMarket,paintMarketEntrances} from './parking.js'
 import {roadMarkings,paintRuns,paintCrossing} from './road-markings.js'
 import {paintDaeri} from './daeri.js'
 import {paintCourse} from './practice-paint.js'
@@ -268,12 +268,13 @@ function hanyangRoad(g,detail){
 function observedRoads(g,x,z,r,detail){
   paintCourse(g,x,z,r,detail)
   paintDaeri(g,x,z,r,detail)
+  paintMarketEntrances(g,x,z,r,detail)
   if(Math.abs(x-1130.6)<r+12&&Math.abs(z-295.8)<r+63)gwangdeokRoad(g,detail)
   if(Math.abs(x+43.4)<r+35&&Math.abs(z-771.5)<r+10)hanyangRoad(g,detail)
 }
 
 function roadArt(g,world,x,z,r,detail){
-  paintMarket(g,x,z,r,detail)
+  paintMarket(g,x,z,r)
   if(detail)paintParking(g,x,z,r)
   const segments=world.roads.near(x,z,r+21).flatMap(s=>world.viaducts?.groundSections.get(s)??s)
   const items=[...new Map(segments.map(s=>[s.path,s])).values()].sort((a,b)=>a.kind-b.kind)

@@ -1,4 +1,5 @@
 import {isExotic} from './fleet.js'
+import {paintMarketMap} from './parking.js'
 import {paintCourseMap} from './practice-paint.js'
 // Both maps use the same local metric projection as the simulation. The scenery
 // is cached separately from route guidance, labels and the moving driver.
@@ -225,6 +226,7 @@ export class Maps {
         g.fillStyle=landColors[v.type]||'#39463f';g.globalAlpha=v.type==='forest'?.48:v.type==='brush'?.65:.95;g.fill(v.path);
       }
       g.globalAlpha=1;
+      paintMarketMap(g,x,z,size,scale)
       if(scale>=.125){
         g.fillStyle='#4d5b5e';
         for(const v of this.buildings)if(boxVisible(v,x,z,size))g.fill(v.path);
