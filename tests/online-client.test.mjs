@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Online} from '../public/src/online.js'
+import {Driver} from '../public/src/driver.js'
+import {applyBump} from '../public/src/impact.js'
+import {world} from './fixture.mjs'
 const actor={x:0,y:56,z:0,heading:0,type:'sport',speed:10}
 function fixture(){
  let now=0,id=0
@@ -89,4 +92,69 @@ test('parked patrol car, dents and wreck age survive a walking snapshot',()=>{
  s.receive({op:'state',id:'p',state:actor});o.update(actor,.01)
  const p=o.peers.get('p');assert.equal(p.car,null);assert.equal(p.wreck,null);assert.equal(p.damage,undefined)
  for(const name of ['\u115f','\u1160','\u3164']){o.connect(name);assert.equal(o.state,'invalid')}
+})
+
+const bump=(p,extra={})=>({op:'bump',peer:'p',life:p.life,walking:p.walking,otherWalking:false,
+  x:p.x,z:p.z,nx:0,nz:1,rx:.28,rz:-2.4,closing:40,kick:29,launch:0,...extra})
+test('one network impulse rewinds penetration, spins, dents and broadcasts the owned car once',()=>{
+  const {o,s,advance}=fixture(),p=new Driver(world,null)
+  p.speed=21;p.heading=0
+  s.receive({op:'join',id:'p',state:{...actor,x:p.x,z:p.z-4}})
+  o.update(p,0);advance(22)
+  const start=p.z
+  s.receive(bump(p,{z:p.z+2.1}));o.update(p,.01)
+  assert.ok(p.speed<0&&p.spin>0&&p.damage.length===4&&p.damage[1]<-2&&p.shower)
+  assert.ok(p.z>start+2&&p.z<start+2.2)
+  assert.ok(s.sent.at(-1).state.damage.length===4)
+  const velocity=p.speed,crush=p.crush
+  o.update(p,.01);assert.equal(p.speed,velocity);assert.equal(p.crush,crush)
+  assert.equal(o.peers.get('p').damage,undefined)
+})
+test('impacts are discarded after a warp, pause, leave, queue timeout or hidden tab',()=>{
+  const {o,s,advance,env,listeners}=fixture(),p=new Driver(world,null)
+  s.receive({op:'join',id:'p',state:actor})
+  const old=bump(p);p.reset()
+  s.receive(old);o.update(p,.01)
+  s.receive(bump(p));o.update(p,.01,false)
+  s.receive(bump(p));advance(401);o.update(p,.01)
+  env.document.hidden=true;listeners.get('visibilitychange')()
+  assert.equal(s.sent.at(-1).state.solid,false)
+  s.receive(bump(p));env.document.hidden=false;listeners.get('visibilitychange')();o.update(p,0)
+  assert.equal(s.sent.at(-1).state.solid,true)
+  s.receive(bump(p));s.receive({op:'leave',id:'p'});o.update(p,.01)
+  assert.equal(p.speed,0);assert.equal(p.damage.length,0)
+  for(const change of [{nx:1},{kick:Infinity},{launch:93},{x:p.x+99},{walking:true}]){
+    assert.equal(applyBump(p,bump(p,change)),false)
+  }
+})
+test('a tossed walker remains on foot during the impulse, then lands and can board again',()=>{
+  const events=[],p=new Driver(world,null,e=>events.push(e)),{o,s,advance}=fixture()
+  p.interact()
+  const car=p.car
+  assert.ok(applyBump(p,bump(p,{kick:9,launch:6,side:1,nz:-1})))
+  p.interact();p.leap()
+  assert.ok(p.walking&&p.car===car&&!events.includes('jump'))
+  const step=()=>p.update({turn:0,forward:0},1/60,0)
+  for(let i=0;i<19;i++)step()
+  o.update(p,.1)
+  const wire=s.sent.at(-1).state
+  assert.ok(wire.jump>1&&Math.abs(wire.lean)>.8&&!wire.solid)
+  s.receive({op:'join',id:'p',state:wire})
+  assert.ok(o.peers.get('p').impact.tilt<-.8)
+  for(let i=0;i<95;i++)step()
+  assert.equal(events.filter(e=>e==='land').length,1)
+  assert.equal(p.impact,null);assert.equal(p.jump,0);assert.equal(events.includes('step'),false)
+  advance(200);o.update(p,.01)
+  assert.ok(s.sent.at(-1).state.solid)
+  p.x=car.x-1.75;p.z=car.z;p.setHeight();p.interact();assert.equal(p.walking,false)
+})
+test('only an occupied nearby patrol car contributes to the online siren',()=>{
+  const {o,s,advance}=fixture()
+  const patrol={...actor,patrol:true,siren:true,type:'sedan',speed:0}
+  s.receive({op:'join',id:'p',state:{...patrol,x:66}})
+  o.update(actor,.01);assert.equal(o.siren,.5)
+  advance(200);s.receive({op:'state',id:'p',state:{...patrol,walking:true,x:50}})
+  o.update(actor,.01);assert.equal(o.siren,0)
+  advance(200);s.receive({op:'state',id:'p',state:{...patrol,x:180}})
+  o.update(actor,.01);assert.equal(o.siren,0)
 })

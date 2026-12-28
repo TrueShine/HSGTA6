@@ -180,3 +180,86 @@ test('a parked listener sees distant arrivals, movement and departures without s
   room.webSocketClose(b)
   assert.ok(a.messages.some(m=>m.op==='leave'&&m.id===id))
 })
+
+const driving=(z,speed=0,overrides={})=>({x:0,y:55,z,heading:0,speed,life:4,solid:true,walking:false,type:'sport',...overrides})
+const impacts=s=>s.messages.filter(m=>m.op==='bump')
+function traffic(t){
+  const {room,add}=setup(),a=add(),b=add()
+  let now=Date.now();t.mock.method(Date,'now',()=>now)
+  const move=(s,state)=>room.webSocketMessage(s,JSON.stringify({op:'state',state}))
+  return {room,add,a,b,move,tick:(ms=100)=>{now+=ms}}
+}
+test('a sprint into a standing player produces one equal and opposite shove, only for participants',t=>{
+  const {room,add,a,b,move,tick}=traffic(t),spectator=add()
+  const foot=(z,speed=0)=>driving(z,speed,{walking:true})
+  move(a,foot(1.2));move(b,foot(0));move(spectator,foot(-5));tick(500)
+  move(a,foot(.61,6))
+  const [one]=impacts(a),[two]=impacts(b)
+  assert.ok(one.kick>3&&one.nz===1&&two.nz===-1&&Math.abs(one.x-two.x)<.001)
+  assert.equal(one.peer,b.data.id);assert.equal(two.peer,a.data.id)
+  assert.equal(one.kick,two.kick);assert.equal(one.launch,0)
+  tick(35);move(b,foot(.08,.8));move(a,foot(.52,4))
+  assert.deepEqual([a,b,spectator].map(s=>impacts(s).length),[1,1,0])
+  room.webSocketClose(a);assert.equal(room.contacts.size,0)
+})
+test('a fast car sweeps through a walker, a bus transfers more momentum than a compact',t=>{
+  const {a,b,move,tick}=traffic(t)
+  move(a,driving(4,88));move(b,driving(0,0,{walking:true}));tick(400)
+  move(a,driving(-4.8,88))
+  const [hit]=impacts(b)
+  assert.ok(hit.walking&&hit.launch>7&&hit.nz===-1&&hit.kick<=18)
+  assert.ok(impacts(a)[0].kick<hit.kick)
+  for(const [i,type] of ['compact','bus'].entries()){
+    const car=z=>driving(z,40,{life:i+7})
+    move(a,car(10));move(b,driving(0,0,{type,life:i+7}));tick(1500)
+    move(a,car(3))
+  }
+  assert.equal(impacts(a).length,3)
+  assert.ok(impacts(a)[2].kick>impacts(a)[1].kick)
+  assert.ok(impacts(b)[2].kick<impacts(b)[1].kick)
+})
+test('running into a stopped car pushes the walker back without a launch or vehicle damage',t=>{
+  const {a,b,move,tick}=traffic(t)
+  move(a,driving(3.2,6,{walking:true}));move(b,driving(0));tick(400)
+  move(a,driving(2.6,6,{walking:true}))
+  assert.equal(impacts(a)[0].launch,0);assert.equal(impacts(b)[0].kick,0)
+  assert.ok(impacts(a)[0].kick>0)
+})
+test('overpasses, menus, flights, wrecks, teleports and newly joined players are protected',t=>{
+  const {a,b,move,tick}=traffic(t)
+  for(const change of [{y:61},{solid:false},{flight:'cruise'},{flight:'fall'},{explosion:0},{walking:true,jump:2.4}]){
+    move(a,driving(6,28));move(b,driving(0,0,change));tick(900);move(a,driving(1,28))
+  }
+  move(a,driving(100));move(b,driving(0));tick(400);move(a,driving(0,30))
+  move(a,driving(6,20,{life:10}));tick(100);move(a,driving(4,20,{life:10}))
+  assert.equal(impacts(a).length,0);assert.equal(impacts(b).length,0)
+  for(const state of [{life:-1},{life:2.3},{solid:1},{lateral:104},{lean:3}]){
+    assert.equal(readMessage(JSON.stringify({op:'state',state:driving(0,0,state)})),null)
+  }
+  assert.equal(readMessage(JSON.stringify({op:'bump',peer:b.data.id,kick:255})),null)
+})
+test('perpendicular sweeps catch a fast intersection crossing regardless of message order',t=>{
+  const {a,b,move,tick}=traffic(t)
+  for(const reverse of [false,true]){
+    const across=(x)=>driving(0,100,{x,heading:Math.PI/2,life:reverse?2:1})
+    const along=(z)=>driving(z,100,{life:reverse?2:1})
+    move(a,across(-15));move(b,along(15));tick(600)
+    move(a,across(-5));move(b,along(5));tick()
+    if(reverse){move(b,along(-5));move(a,across(5))}
+    else {move(a,across(5));move(b,along(-5))}
+    const hit=impacts(a).at(-1)
+    assert.ok(hit&&hit.kick>0&&hit.x<0)
+    assert.equal(impacts(a).length,reverse?2:1)
+    assert.equal(impacts(b).length,impacts(a).length)
+  }
+})
+test('one sweep transfers momentum to the first car in a queue in either roster order',t=>{
+  const {add,a,b,move,tick}=traffic(t),c=add()
+  move(a,driving(13,100));move(b,driving(-7));move(c,driving(0));tick(400)
+  move(a,driving(-13,100))
+  assert.equal(impacts(a).length,1);assert.equal(impacts(a)[0].peer,c.data.id)
+  assert.equal(impacts(b).length,0);assert.equal(impacts(c).length,1)
+  tick(700);move(a,driving(13,100,{life:5}));move(c,driving(-7,0,{life:6}));move(b,driving(0,0,{life:7}))
+  tick(400);move(a,driving(-13,100,{life:5}))
+  assert.equal(impacts(a).length,2);assert.equal(impacts(a)[1].peer,b.data.id)
+})

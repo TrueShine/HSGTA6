@@ -21,9 +21,14 @@ export const specs={...carSpec,x5:x5Spec,countryman:countrymanSpec,rexton:rexton
 const bodies={x5:buildX5,countryman:buildCountryman,rexton:buildRexton,morning:buildMorning,sportage:buildSportage,
   ...vehicleField('build')}
 export const vehicleNames={
-  sport:'K5',x5:'X5',rexton:'렉스턴 스포츠',countryman:'컨트리맨 JCW',sportage:'스포티지',morning:'모닝',
+  sport:'K5',police:'경찰차',x5:'X5',rexton:'렉스턴 스포츠',countryman:'컨트리맨 JCW',sportage:'스포티지',morning:'모닝',
   sedan:'세단',compact:'경차',suv:'SUV',truck:'1톤 트럭',bus:'화순 버스',...vehicleField('name')
 }
+// Garage choices may share one physical chassis on the road and online.
+export const garageId=car=>car.patrol&&car.type==='sedan'?'police':car.type
+export const garageCar=(id,color)=>id==='police'
+  ?{type:'sedan',patrol:true,color:'#f1f3ef'}:{type:id,patrol:false,color}
+
 export const paints=['#12161d','#f2f0eb','#b8bfc4','#505861','#1a324b','#637e91','#254b40','#902e39','#d1c5b2','#89bfcd','#edc840','#2e6eac']
 export const paintNames=['블랙','펄 화이트','실버','그래파이트','딥 네이비','스틸 블루','레이싱 그린','와인 레드','샌드 베이지','아쿠아 블루','레몬 옐로','코발트 블루']
 

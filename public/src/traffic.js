@@ -756,7 +756,7 @@ export class Traffic {
       const x=p.x+step*s.dx-lateral*s.dz,z=p.z+step*s.dz+lateral*s.dx
       const next={x,z}
       if(p.t+step<2.5||p.t+step>s.d-2.5||this.w.hitBuilding(x,z,.37)||this.w.viaducts?.collision(x,z,.37,p.lift)||
-        (sameLevel(pos,p)&&distance(pos,next)<1.6&&distance(pos,next)<distance(pos,p))){
+        (sameLevel(pos,p)&&distance(pos,next)<(pos.walking?.58:1.6)&&distance(pos,next)<distance(pos,p))){
         p.dir*=-1;p.heading=wrap(p.heading+Math.PI)
       }else{
         const blocked=this.people.some(q=>q!==p&&distance(next,q)<.62&&distance(next,q)<distance(p,q))

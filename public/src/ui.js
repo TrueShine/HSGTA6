@@ -1,7 +1,7 @@
 import {Maps} from './map.js'
 import {clockText,formatDistance} from './journey.js'
 import {distance,screenPoint,clamp} from './math.js'
-import {vehicleNames,paintOptions,randomPaint} from './actors.js'
+import {vehicleNames,paintOptions,randomPaint,garageId,garageCar} from './actors.js'
 import {registrationFor,normalizePlate,platePreferences} from './registration.js'
 import {SPAWN} from './driver.js'
 import {skies} from './renderer.js'
@@ -12,7 +12,7 @@ import {onRocketPad,nearRocketPad} from './rocket-pad.js'
 import {showNames,shows} from './rocket-show.js'
 
 const garageModels={
-  sport:{make:'기아',year:'2021 · DL3'},...fleet,
+  sport:{make:'기아',year:'2021 · DL3'},police:{make:'기타',year:'112 · 순찰차'},...fleet,
   sportage:{make:'기아',year:'4세대 · QL'},morning:{make:'기아',year:'2세대 · TA'},
   x5:{make:'기타',year:'2024 · G05'},rexton:{make:'기타',year:'2022 · Q250'},countryman:{make:'기타',year:'2022 · F60'},
   sedan:{make:'기타',year:'SEDAN'},compact:{make:'기타',year:'COMPACT'},suv:{make:'기타',year:'SUV'},
@@ -128,7 +128,7 @@ export class UI {
     }
     if(tab==='missions')this.missions()
     if(tab==='garage'){
-      this.vehicle=this.p.type;this.color=this.p.color;this.numbers=new Map()
+      this.vehicle=garageId(this.p);this.color=this.p.color;this.numbers=new Map()
       if(this.p.registration)this.numbers.set(this.vehicle,this.p.registration)
       this.garage()
     }
@@ -213,7 +213,7 @@ export class UI {
     const input=/** @type {HTMLInputElement} */(el('plateText'))
     const applyNumber=value=>{
       this.number=value
-      if(this.p.type===this.vehicle){
+      if(garageId(this.p)===this.vehicle){
         this.p.registration=value
         if(this.p.walking&&this.p.car)this.p.car.registration=value
       }
@@ -242,7 +242,7 @@ export class UI {
     el('randomPlate').onclick=()=>{input.value=registrationFor(this.vehicle,'220');edit()}
     el('resetPlate').onclick=()=>{
       platePreferences.reset(this.vehicle)
-      const value=registrationFor(this.vehicle,'220',this.vehicle===this.p.type&&this.p.patrol)
+      const value=registrationFor(this.vehicle,'220')
       this.numbers.set(this.vehicle,value);applyNumber(value)
       this.selectCar(this.vehicle,this.color)
     }
@@ -283,7 +283,7 @@ export class UI {
     const rare=isExotic(id),locked=!this.g.finds.available(id)
     this.vehicle=id
     const rocket=id==='roadster'
-    this.color=paint??this.garagePaints.get(id)??this.g.finds.found.get(id)??randomPaint(id,rare||id==='m4'||rocket?0:Math.random())
+    this.color=id==='police'?garageCar(id,paint).color:paint??this.garagePaints.get(id)??this.g.finds.found.get(id)??randomPaint(id,rare||id==='m4'||rocket?0:Math.random())
     this.garagePaints.set(id,this.color)
     if(!this.numbers.has(id))this.numbers.set(id,registrationFor(id,'220'))
     this.number=platePreferences.get(id)??this.numbers.get(id)
@@ -297,7 +297,7 @@ export class UI {
     write('modelTitle',vehicleNames[id]);write('modelPlate',this.number)
     el('modelPlate').classList.toggle('electric',electricCar(id))
     const box=el('vehiclePaint')
-    box.hidden=id==='bus'
+    box.hidden=id==='bus'||id==='police'
     const range=rare?'rare':id==='m4'||rocket?id:'normal'
     if(box.dataset.range!==range){
       const [colors,names]=paintOptions(id)
@@ -310,7 +310,7 @@ export class UI {
     drive.textContent=locked?'◇ 거리에서 타면 등록':'이 차량으로 출발'
     el('pane').querySelector('button[data-action="repair"]').toggleAttribute('hidden',rocket)
     el('pane').querySelector('button[data-action="show"]').toggleAttribute('hidden',!rocket)
-    write('garageNote',rocket?'자유 주행 중 이륙과 킥플립이 가능합니다. 시연장은 한양립스 서킷 옆에 있습니다.':
+    write('garageNote',id==='police'?'H 키나 모바일 사이렌 버튼으로 사이렌을 켜고 끌 수 있습니다.':rocket?'자유 주행 중 이륙과 킥플립이 가능합니다. 시연장은 한양립스 서킷 옆에 있습니다.':
       locked?'지도에서 금색 자동차를 찾으세요. 85m 안에서 H를 누르거나 차량 알림을 누르면 멈춥니다.':'차량을 바꾸면 미션이 끝나고 가까운 도로로 이동합니다.')
     for(const b of el('pane').querySelectorAll('button[data-vehicle],button[data-paint]')){
       const active=b.getAttribute('data-vehicle')===id||b.getAttribute('data-paint')===this.color

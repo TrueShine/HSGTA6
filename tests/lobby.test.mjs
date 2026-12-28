@@ -4,7 +4,7 @@ import {Driver,SPAWN} from '../public/src/driver.js'
 import {world} from './fixture.mjs'
 import {onlineNames} from '../public/src/online.js'
 import {driverMarkers} from '../public/src/map.js'
-import {staggerSpawn,tagPoint} from '../public/src/lobby.js'
+import {staggerSpawn,tagPoint,tagSlot} from '../public/src/lobby.js'
 
 test('ten drivers selecting the same street together spread over distinct valid starts',()=>{
   const initial=new Driver(world,null)
@@ -38,4 +38,15 @@ test('walking labels rise on jump and vehicle labels follow roof height and clip
   assert.ok(tagPoint({...p,jump:1},m).y>ground)
   assert.ok(tagPoint({...p,walking:false,type:'semi'},m).y>ground)
   assert.equal(tagPoint({...p,z:1},m),null)
+})
+
+test('overlapping nicknames stack above cars and stay on a phone screen',()=>{
+  for(const y of [15,460]){
+    const placed=[]
+    for(const name of [...onlineNames,'화순드라이버']){
+      const t=tagSlot(7,y,name,placed,390,844)
+      assert.ok(t.x>=t.half&&t.y>=36&&t.y<=840)
+      assert.ok(placed.every(slot=>t===slot||Math.abs(t.y-slot.y)>=31))
+    }
+  }
 })

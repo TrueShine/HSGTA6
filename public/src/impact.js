@@ -2,10 +2,11 @@
 // Traffic owns lane following again once the vehicle has coasted back to it.
 import {specs,rollWheels} from './actors.js'
 import {placePedestrian} from './terrain.js'
+import {bumpPedestrian,shoveWalker} from './walker-bump.js'
 import {vehicleField} from './fleet.js'
 import {clamp,closestSegment,distance,lerpAngle,smooth} from './math.js'
 
-const mass={compact:1010,sedan:1480,sport:1460,suv:1940,truck:2320,bus:11000,
+export const mass={compact:1010,sedan:1480,sport:1460,suv:1940,truck:2320,bus:11000,
   rexton:2110,x5:2260,sportage:1595,countryman:1650,morning:930,...vehicleField('mass')}
 const inertia=v=>mass[v.type]*(specs[v.type].length**2+specs[v.type].width**2)/12
 function axes(v){
@@ -109,6 +110,40 @@ export function strikeVehicle(p,b,next){
   dent(b,x,z,nx,nz,impulse/mass[b.type])
   flash(p,point,Math.max(approach*.65,impulse/mass[p.type]))
   p.pursuit?.report('car',approach/21)
+}
+
+// The room sends a mirrored impulse to each driver. Apply it once to the
+// owned body only. Its next ordinary movement update carries the result.
+export function applyBump(p,m){
+  if(!p||p.life!==m.life||p.walking!==m.walking||p.flight||p.fall||p.demo||p.wreck||p.impact?.launched)return false
+  const {nx,nz,x,z,rx,rz,closing,kick,launch}=m
+  if(![nx,nz,x,z,rx,rz,closing,kick,launch].every(Number.isFinite)||
+    Math.abs(Math.hypot(nx,nz)-1)>.003||Math.hypot(rx,rz)>12||closing<0||closing>221||
+    kick<0||kick>320||launch<0||launch>8.4||typeof m.otherWalking!=='boolean')return false
+  const gap=(x-p.x)*nx+(z-p.z)*nz
+  if(Math.hypot(x-p.x,z-p.z)>Math.min(35,3+.45*Math.hypot(p.speed,p.lateral||0)))return false
+  if(p.walking){
+    p.separate(nx,nz,Math.min(3,gap+.035))
+    const side=launch&&Math.abs(m.side)===1?m.side*Math.min(5.6,kick*.4):0
+    if(!shoveWalker(p,nx*kick-nz*side,nz*kick+nx*side,launch))return false
+    p.shock=Math.max(p.shock,launch?.45:Math.min(.18,.03+kick*.022))
+    p.emit(launch?'impact':'bump')
+  }else if(m.otherWalking){
+    if(!kick)return false
+    p.speed*=.955;p.lateral*=.955
+    p.shock=Math.max(p.shock,.13)
+    p.pursuit?.report('person',kick/.495)
+    if(p.cooldown<=0){p.emit('impact');p.cooldown=.21}
+  }else{
+    p.separate(nx,nz,Math.min(30,gap+.04))
+    const [vx,vz]=velocity(p),approach=-vx*nx-vz*nz
+    const point={x:p.x+rx,z:p.z+rz},force=kick*mass[p.type]
+    pushDriver(p,spinUp(p,point,nx*force,nz*force))
+    dent(p,point.x,point.z,nx,nz,kick)
+    flash(p,point,Math.max(closing*.65,kick))
+    if(approach>0)p.pursuit?.report('car',Math.min(closing,approach)/21)
+  }
+  return true
 }
 
 export function strikeWall(p,next){
@@ -279,6 +314,9 @@ export function tickImpacts(p,dt,overlap){
   }
   for(const v of t.people||[]){
     if(v.impact){tumble(p,v,dt);placePedestrian(p.w,v)}
+    else if(p.walking){
+      if(bumpPedestrian(p,v)&&p.impact)p.emit('bump')
+    }
     else if(Math.abs(v.x-p.x)<7&&Math.abs(v.z-p.z)<7)personHit(p,v)
   }
 }

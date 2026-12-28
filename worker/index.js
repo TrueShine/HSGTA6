@@ -1,4 +1,5 @@
 import {LIMIT,range,idleMs,readMessage,displayName,names} from './protocol.js'
+import {movement,contact} from './collision.js'
 const wsRoute='/online/ws',statusRoute='/online/status'
 const response=(body,status)=>new Response(body,{status,headers:{'Cache-Control':'no-store'}})
 export default {
@@ -28,6 +29,7 @@ const presence=m=>({op:'join',id:m.id,name:m.name,state:m.state})
 export class DriveRoom {
   constructor(ctx){
     this.ctx=ctx;this.members=new Map();this.checked=0;this.dotTime=0
+    this.contacts=new Map();this.segments=new WeakMap()
     for(const socket of ctx.getWebSockets()){
       const m=socket.deserializeAttachment()
       if(m?.id&&socket.readyState===1)this.members.set(socket,m)
@@ -102,6 +104,35 @@ export class DriveRoom {
       return
     }
   }
+  move(socket,m,next,now){
+    const prev=m.state,dt=now-(m.moved??now)
+    m.moved=now;m.state=next
+    if(!prev||prev.life!==next.life)m.grace=now+300
+    this.refreshVisibility(now,!prev)
+    if(!prev)this.dotTime=0
+    if(!m.links.length)return
+    const encoded=JSON.stringify({op:'state',id:m.id,state:next})
+    const motion=movement(prev,next,dt)
+    this.segments.set(m,motion)
+    let first=null
+    for(const [target,o] of this.members){
+      if(!m.links.includes(o.id))continue
+      send(target,encoded)
+      if(!motion||now<m.grace||now<o.grace)continue
+      const key=m.id<o.id?m.id+':'+o.id:o.id+':'+m.id
+      if(now<this.contacts.get(key))continue
+      const hit=contact(prev,next,o.state,motion,now-o.moved,this.segments.get(o))
+      if(hit&&(!first||hit.at<first.at))first={...hit,key,target,o}
+    }
+    if(!first)return
+    // Only the earliest hit is valid for this motion. A later contact must
+    // use the post-impact velocity reported on a subsequent step.
+    const {one:a,two:b,key,target,o}=first
+    this.segments.delete(m);this.segments.delete(o)
+    this.contacts.set(key,now+(a.launch||b.launch?1300:a.walking&&b.walking?200:a.closing>4?540:180))
+    send(socket,JSON.stringify({...a,peer:o.id}))
+    send(target,JSON.stringify({...b,peer:m.id}))
+  }
   webSocketMessage(socket,data){
     const m=this.members.get(socket)
     if(!m)return
@@ -119,16 +150,8 @@ export class DriveRoom {
       m.voice=msg.on
       this.voiceRoster()
     }else if(msg.op==='signal')this.signal(m,msg)
-    else if(msg.op==='state'){
-      const first=!m.state
-      m.state=msg.state
-      this.refreshVisibility(now,first)
-      if(first)this.dotTime=0
-      if(m.links.length){
-        const encoded=JSON.stringify({op:'state',id:m.id,state:m.state})
-        for(const [target,o] of this.members)if(m.links.includes(o.id))send(target,encoded)
-      }
-    }else send(socket,'{"op":"pong"}')
+    else if(msg.op==='state')this.move(socket,m,msg.state,now)
+    else send(socket,'{"op":"pong"}')
     if(this.members.size>1&&now-this.dotTime>=5000){
       // The observing driver may be stopped and not sending state updates.
       const dots=[],names=[]
@@ -147,6 +170,7 @@ export class DriveRoom {
     const old=this.members.get(socket)||socket.deserializeAttachment()
     if(!old)return
     this.members.delete(socket)
+    for(const key of this.contacts.keys())if(key.split(':').includes(old.id))this.contacts.delete(key)
     try{socket.serializeAttachment(null)}catch{}
     for(const [peer,m] of this.members){
       if(m.links.includes(old.id)){

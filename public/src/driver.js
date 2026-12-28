@@ -1,13 +1,14 @@
 import {nearestVehicle,boardVehicle} from './boarding.js'
 import {offPavement,placePedestrian,longitudinalGrade} from './terrain.js'
 import {restoreBody,strikeVehicle,strikeWall,tickImpacts} from './impact.js'
-import {specs,paints,vehicleNames,rollWheels,vehicleFrame} from './actors.js'
+import {specs,paints,vehicleNames,garageCar,garageId,rollWheels,vehicleFrame} from './actors.js'
 import {vehicleField,flatbed} from './fleet.js'
 import {clamp,damp,distance,lerpAngle,len,mix,wrap,pose,multiply} from './math.js'
 import {fly,flyingCamera} from './flight.js'
 import {driveShow,enterRamp,coastRamp,showCamera} from './rocket-show.js'
 import {roofSupport} from './rooftops.js'
 import {tryFall,updateFall} from './fall.js'
+import {walkImpact} from './walker-bump.js'
 
 export const SPAWN={x:1132.43,z:349.2,heading:.005}
 const tuning={
@@ -51,9 +52,10 @@ export class Driver {
   }
   teleport(p,demo=null){
     if(demo||this.wreck||!this.damage.length)restoreBody(this)
+    this.life=((this.life||0)+1)%65536;this.impact=null;this.vy=0
     this.flight=null;this.fall=null;this.roof=p.roof??null;this.demo=demo;this.wing=0
     this.patrol=this.type==='sedan'&&!!(p.patrol??this.patrol)
-    this.showSlot=p.showSlot??(this.patrol?'police':this.showSlot===this.type?this.showSlot:null)
+    this.showSlot=p.showSlot??(this.showSlot===garageId(this)?this.showSlot:null)
     this.siren=false
     this.walking=false;this.car=null;this.spin=0;this.shock=0;this.shower=null
     this.x=p.x;this.z=p.z;this.heading=p.heading??0
@@ -110,11 +112,12 @@ export class Driver {
     this.emit('reset','도로로 복귀했습니다')
   }
   change(type,color=this.color){
-    if(!specs[type])return
-    const source=this.walking?this.car:this
-    if(this.type!==type)this.registration=undefined
-    this.color=color;this.type=type;this.damage=[]
-    this.patrol=false;this.showSlot=null
+    const choice=garageCar(type,color)
+    if(!Object.hasOwn(specs,choice.type))return
+    const source=this.walking&&this.car?this.car:this
+    if(garageId(source)!==type)this.registration=undefined
+    Object.assign(this,choice)
+    this.damage=[];this.showSlot=null
     this.relocate(source,source.heading)
     this.emit('change',vehicleNames[type]+' 탑승')
   }
@@ -139,7 +142,7 @@ export class Driver {
     return !(this.car&&inside(this.car)||this.traffic?.near?.some(inside)||this.traffic?.parked?.some(inside))
   }
   interact(){
-    if(this.wreck)return
+    if(this.wreck||this.impact)return
     if(this.flight||this.demo||this.fall){this.emit('hint','주행 모드에서 정차한 뒤 내릴 수 있습니다');return}
     if(this.walking){
       const target=this.nearCar()
@@ -148,7 +151,7 @@ export class Driver {
         this.emit('hint','정차한 차량의 문 가까이 다가가세요')
         return
       }
-      this.spin=0;this.shock=0
+      this.spin=0;this.shock=0;this.life=(this.life+1)%65536
       if(other)this.pursuit?.report('take')
       const added=other&&this.traffic?.finds?.collect(target)
       this.emit('door',this.patrol?'순찰차 탑승 · 경적으로 사이렌 전환':vehicleNames[this.type]+(added?' · 희귀 차량으로 차고에 등록했습니다':' 탑승'))
@@ -169,6 +172,7 @@ export class Driver {
         this.driftDistance=0;this.driftAge=2
         this.drifting=false;this.driftLoad=0;this.driftDirection=0
         this.jump=0;this.vy=0;this.boosting=false;this.skid=0;this.throttle=0
+        this.life=(this.life+1)%65536
         this.setHeight()
         this.emit('door','도보 탐색')
         return
@@ -177,7 +181,7 @@ export class Driver {
     this.emit('hint','하차할 공간이 부족합니다')
   }
   leap(){
-    if(this.walking&&!this.jump&&!this.vy){this.vy=5.2;this.emit('jump')}
+    if(this.walking&&!this.impact&&!this.jump&&!this.vy){this.vy=5.2;this.emit('jump')}
   }
   setHeight(){
     if(this.roof){
@@ -198,7 +202,7 @@ export class Driver {
     else if(this.demo)driveShow(this,input,dt)
     else if(this.flight?.mode==='ramp')coastRamp(this,input,dt)
     else if(this.flight)fly(this,input,dt,collisions)
-    else if(this.walking)this.walk(input,dt,yaw)
+    else if(this.walking){if(!walkImpact(this,dt))this.walk(input,dt,yaw)}
     else this.drive(input,dt,wet)
     if(this.type==='roadster'){
       const deploy=!this.walking&&(this.boosting||Math.abs(this.speed)>30||this.braking&&this.speed>15)
@@ -247,6 +251,34 @@ export class Driver {
       if(block)return block
     }
     return ''
+  }
+  trafficAt(x,z){
+    if(!this.traffic)return null
+    const next={x,z,type:this.type,heading:this.heading,lift:this.lift}
+    for(const group of [this.traffic.near,this.traffic.parked]){
+      for(const v of group){
+        if(!collisions(next,v,-.13))continue
+        if(distance(next,v)>distance(this,v)&&collisions(this,v,-.13))continue
+        return v
+      }
+    }
+    return null
+  }
+  // Undo only the part of a network step that crossed the other player's
+  // surface. Keep tangential motion, and never rewind through a local obstacle.
+  separate(nx,nz,gap){
+    while(gap>.001){
+      const step=Math.min(gap,.21),x=this.x+nx*step,z=this.z+nz*step
+      if(this.walking){
+        if(!this.canStand(x,z))break
+      }else{
+        if(this.roof?roofSupport(this.w,this.roof,x,z,this.heading,specs[this.type],true)!=='clear':
+          this.hitAt(x,z,this.heading))break
+        if(this.trafficAt(x,z))break
+      }
+      this.x=x;this.z=z;gap-=step
+      this.setHeight()
+    }
   }
   drive(input,dt,wet){
     const [limit,accel,grip]=tuning[this.type]
@@ -307,18 +339,8 @@ export class Driver {
     const p=coord(this,this.speed*dt,this.lateral*dt)
     const roof=this.roof&&roofSupport(this.w,this.roof,p.x,p.z,this.heading,specs[this.type],true)
     let block=roof?(roof==='clear'?'':'building'):this.hitAt(p.x,p.z,this.heading)
-    let other=null
-    if(!block&&this.traffic) {
-      const next={...p,type:this.type,heading:this.heading,lift:this.lift}
-      for(const group of [this.traffic.near,this.traffic.parked]){
-        for(const v of group) {
-          if(!collisions(next,v,-.13))continue
-          if(distance(next,v)>distance(this,v)&&collisions(this,v,-.13))continue
-          block='traffic';other=v;break
-        }
-        if(other)break
-      }
-    }
+    const other=!block&&this.trafficAt(p.x,p.z)
+    if(other)block='traffic'
     if((!roof||roof==='edge')&&tryFall(this,p,dt,block,roof==='edge')){
       this.roof=null
       return

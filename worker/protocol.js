@@ -1,8 +1,8 @@
 // One public room. High-rate state travels only between nearby drivers.
+import {bodies} from './bodies.js'
 export const LIMIT=10,visibleLimit=LIMIT-1,range=320,idleMs=120000
-const types=new Set('sport sedan compact suv truck x5 countryman rexton morning sportage bus roadster cybercab cybertruck semi m4 avante sonata grandeur santafe sorento carnival ioniq5 ev6 ray casper porter bongo model3 modely ioniq6 ev9 urus revuelto sf90 aventador f40 gt3rs mclaren r8 fordgt nevera phantom continental dbs amggt chiron jesko taycan'.split(' '))
 const modes=new Set(['cruise','landing','stunt','ramp','fall','sink'])
-const bounds={x:[-16000,16000],y:[-1500,4000],z:[-16000,16000],lift:[-500,2000],speed:[-300,300],stride:[0,3],jump:[0,30],steer:[-1,1],wing:[0,1],explosion:[0,1]}
+const bounds={x:[-16000,16000],y:[-1500,4000],z:[-16000,16000],lift:[-500,2000],speed:[-300,300],lateral:[-100,100],lean:[-1.6,1.6],stride:[0,3],jump:[0,30],steer:[-1,1],wing:[0,1],explosion:[0,1]}
 export const names=['뽕','찌','르','고','팡','화','순','쥐','티','에']
 export function displayName(raw){
   if(typeof raw!=='string'||raw.length>80)return ''
@@ -59,12 +59,16 @@ export function readMessage(data){
     if(!Number.isFinite(v[key]))return null
     state[key]=v[key]%(2*Math.PI)
   }
-  for(const key of ['walking','braking','patrol','siren','descending','smoking']){
+  for(const key of ['walking','braking','patrol','siren','descending','smoking','solid']){
     if(v[key]===undefined)continue
     if(typeof v[key]!=='boolean')return null
     state[key]=v[key]
   }
-  if(v.type!==undefined&&!types.has(v.type))return null
+  if(v.life!==undefined){
+    if(!Number.isInteger(v.life)||v.life<0||v.life>65535)return null
+    state.life=v.life
+  }
+  if(v.type!==undefined&&(typeof v.type!=='string'||!Object.hasOwn(bodies,v.type)))return null
   state.type=v.type||'sport'
   if(v.color!==undefined&&(typeof v.color!=='string'||!/^#[\da-f]{6}$/i.test(v.color)))return null
   state.color=v.color||'#12161d'

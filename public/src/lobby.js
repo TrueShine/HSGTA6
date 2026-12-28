@@ -42,6 +42,21 @@ export function tagPoint(p,matrix){
   return pos.w>.35&&Math.abs(pos.x)<1&&Math.abs(pos.y)<1?pos:null
 }
 
+// Keep nearby name tags apart without forcing a DOM layout on every frame.
+export function tagSlot(px,py,name,placed,width,height){
+  const half=20+7*[...name].length,x=Math.min(width-half,Math.max(half,Math.round(px)))
+  const overlaps=y=>placed.find(t=>Math.abs(t.x-x)<t.half+half&&Math.abs(t.y-y)<31)
+  let y=Math.max(36,Math.round(py)),other
+  while((other=overlaps(y)))y=other.y-31
+  if(y<36){
+    y=36
+    while((other=overlaps(y)))y=other.y+31
+  }
+  const slot={x,y:Math.min(height-4,y),half}
+  placed.push(slot)
+  return slot
+}
+
 export class Lobby{
   constructor(game){
     this.game=game;this.tags=new Map();this.presets=[];this.busy=false
@@ -109,7 +124,7 @@ export class Lobby{
     this.hint();this.buttons()
   }
   hint(state=''){
-    write('nameInfo',issues[state]||'닉네임이 캐릭터와 차량 위에 공개됩니다.')
+    write('nameInfo',issues[state]||'닉네임이 공개되며 다른 플레이어와 부딪힐 수 있습니다.')
     el('nameInfo').classList.toggle('issue',!!issues[state]&&state!=='connecting')
   }
   open(){
@@ -221,7 +236,7 @@ export class Lobby{
         this.game.cam.snap(p);this.game.warp=true;this.staggerUntil=0
       }
     }
-    o.update(p,dt)
+    o.update(p,dt,!this.game.paused&&!this.game.photo)
     if(this.game.ui.tab==='map'&&!(this.nextMap>performance.now())){
       this.nextMap=performance.now()+230;this.game.ui.maps.draw()
     }
@@ -234,7 +249,7 @@ export class Lobby{
     const o=this.online
     if(!o.id)return
     const me=this.game.player,first=this.game.cam.mode>=2
-    const visible=new Set()
+    const visible=new Set(),placed=[]
     const paint=(id,p,name,self)=>{
       if(!self&&(!p.ready||distance(me,p)>205))return
       const pt=tagPoint(p,matrix)
@@ -245,9 +260,8 @@ export class Lobby{
         tag.textContent=name;el('nameTags').append(tag);this.tags.set(id,tag)
       }
       tag.classList.toggle('speaking',this.voice.speaking.has(id))
-      const x=Math.max(32,Math.min(innerWidth-32,(pt.x+1)*innerWidth/2))
-      const y=(1-pt.y)*innerHeight/2
-      tag.style.transform='translate('+Math.round(x)+'px,'+Math.round(y)+'px) translate(-50%,-100%)'
+      const {x,y}=tagSlot((pt.x+1)*innerWidth/2,(1-pt.y)*innerHeight/2,name,placed,innerWidth,innerHeight)
+      tag.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)'
       visible.add(id)
     }
     if(!first)paint(o.id,me,o.name,true)

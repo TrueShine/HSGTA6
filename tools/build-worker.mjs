@@ -3,12 +3,13 @@ import {cp,mkdir,rm,writeFile} from 'node:fs/promises'
 import {basename,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import config from '../cloudflare.config.ts'
+import {bodies} from '../worker/bodies.js'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
 const output=join(root,'.cloudflare/output/v1')
 const target=join(output,'workers/default')
 const {entrypoint,...worker}=config.worker
-const modules=[basename(entrypoint),'protocol.js']
+const modules=[basename(entrypoint),'protocol.js','collision.js','bodies.js']
 const manifest={type:'complete',mainModule:modules[0],
   modules:Object.fromEntries(modules.map(name=>[name,{type:'esm'}]))}
 // Clean only this project's generated Worker. No source files or local DO data.
@@ -18,5 +19,9 @@ await writeFile(join(output,'config.json'),JSON.stringify({
   producer:{name:'hwasun-drive',version:'1'},buildContext:{isPreview:false}
 }))
 await writeFile(join(target,'worker.config.json'),JSON.stringify({...worker,manifest}))
-for(const name of modules)await cp(join(root,'worker',name),join(target,'bundle',name))
+for(const name of modules){
+  const path=join(target,'bundle',name)
+  if(name==='bodies.js')await writeFile(path,'export const bodies='+JSON.stringify(bodies)+'\n')
+  else await cp(join(root,'worker',name),path)
+}
 await cp(join(root,'public'),join(target,'assets'),{recursive:true})

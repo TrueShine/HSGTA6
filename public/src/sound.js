@@ -432,6 +432,10 @@ export class Sound {
         this.burst('lowpass',now,.115,.16,305,85,.74,this.feet);
         break;
       case 'horn': this.horn(now); break;
+      case 'bump':
+        this.burst('lowpass',now,.114,.23,525,84);
+        this.burst('sine',now,.096,.12,101,54);
+        break;
       case 'impact':
         this.burst('lowpass',now,.23,.39,1270,96);
         this.burst('sine',now,.17,.22,87,34);

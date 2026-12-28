@@ -3,7 +3,7 @@ import {Renderer,skies} from './renderer.js'
 import {Atlas} from './atlas.js'
 import {Scenery} from './scenery.js'
 import {Ground} from './ground.js'
-import {Actors,specs,randomPaint} from './actors.js'
+import {Actors,specs,randomPaint,garageCar} from './actors.js'
 import {registrationFor,platePreferences} from './registration.js'
 import {Lobby} from './lobby.js'
 import {Patrol} from './patrol.js'
@@ -58,7 +58,7 @@ class Game {
     const entry=this.journey.places.find(p=>p.id===params.get('place'))
     const car=params.get('car')
     if(entry&&car==='police'){
-      Object.assign(this.player,{type:'sedan',color:'#f1f3ef',patrol:true,registration:registrationFor('sedan','',true)})
+      Object.assign(this.player,garageCar(car,null),{registration:platePreferences.get(car)??registrationFor(car)})
     }else if(entry&&car&&car!=='sport'&&Object.hasOwn(specs,car)&&this.finds.available(car)){
       this.player.type=car
       this.player.color=randomPaint(car,0)
@@ -182,7 +182,7 @@ class Game {
     if(a==='zoomin'||a==='zoomout'){u.maps.zoom(a==='zoomin'?1.5:1/1.5);return}
     if(a==='choose'){
       if(u.tab!=='garage'||!this.finds.available(u.vehicle))return
-      if(!p.walking&&p.patrol&&u.vehicle===p.type&&u.color===p.color){
+      if(!p.walking&&p.patrol&&u.vehicle==='police'){
         p.registration=u.number;u.close();return
       }
       j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color);p.registration=u.number;u.close();return
@@ -237,10 +237,10 @@ class Game {
     const u=this.ui,start=u.tab==='start',base=this.player
     const canvas=/** @type {HTMLCanvasElement} */(el(start?'startScene':'garageScene'))
     if(!canvas?.clientWidth||!canvas.clientHeight)return
-    const p=start?{...u.spawn,type:base.type,color:base.color,registration:base.registration}:
-      {...(base.walking?base.car:base),type:u.vehicle,color:u.color,registration:u.number,route:'220',destination:'주도리',damage:[],patrol:!base.walking&&base.patrol&&u.vehicle===base.type&&u.color===base.color,smoking:false,roof:null,fall:null,wreck:null}
+    const p=start?{...u.spawn,type:base.type,patrol:base.patrol,color:base.color,registration:base.registration}:
+      {...(base.walking?base.car:base),...garageCar(u.vehicle,u.color),registration:u.number,route:'220',destination:'주도리',damage:[],smoking:false,roof:null,fall:null,wreck:null}
     if(!start&&(base.flight||base.demo||base.fall))Object.assign(p,base.demo?rocketBay:base.lastSafe,
-      {type:u.vehicle,color:u.color,flight:null,demo:null,wing:0})
+      {...garageCar(u.vehicle,u.color),flight:null,demo:null,wing:0})
     p.y=this.world.height(p.x,p.z)+(p.lift||0)
     const aspect=canvas.clientWidth/canvas.clientHeight
     canvas.width=start?800:clamp(Math.round(canvas.clientWidth*2),560,1152)
@@ -333,7 +333,7 @@ class Game {
     this.lobby.update(p,dt)
     this.sound.update({speed:p.speed,throttle:p.throttle,skid:p.skid,walking:p.walking,rain:this.weather===3?1:0,
       type:p.type,flight:p.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
-      siren:p.siren?1:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),0)},dt)
+      siren:p.siren?1:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),this.online.siren||0)},dt)
     if(!this.paused)this.draw(dt)
     else if(this.preview)this.previewScene()
     requestAnimationFrame(this.frame)

@@ -1,6 +1,7 @@
 import {specs} from './actors.js'
 import {clamp,lerpAngle,mix,wrap} from './math.js'
 import {drawWreck} from './wreck-effects.js'
+import {applyBump} from './impact.js'
 
 export const onlineNames=[...'뽕찌르고팡화순쥐티에']
 export function onlineNickname(raw){
@@ -8,7 +9,7 @@ export function onlineNickname(raw){
   return !/^[\u115f\u1160]+$/u.test(value)&&/^[\p{Script=Hangul}A-Za-z0-9_-]{1,10}$/u.test(value)?value:''
 }
 const angles=['heading','pitch','roll','phase','wheel']
-const limits={x:16000,y:4000,z:16000,lift:2000,speed:300,stride:3,jump:30,steer:1,wing:1}
+const limits={x:16000,y:4000,z:16000,lift:2000,speed:300,lateral:100,lean:1.6,stride:3,jump:30,steer:1,wing:1}
 const modes=new Set(['cruise','landing','stunt','ramp','fall','sink'])
 const validId=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(v)
 const finite=(v,n)=>Number.isFinite(v)&&Math.abs(v)<=n
@@ -25,6 +26,7 @@ function state(v,local=false){
   if(typeof car.registration==='string'&&/^[가-힣\d ]{1,15}$/.test(car.registration))s.registration=car.registration
   if(Array.isArray(car.damage)&&car.damage.length>0&&car.damage.length<=16&&car.damage.length%4===0&&
     car.damage.every((n,i)=>finite(n,[2.5,8,.67,.67][i%4])))s.damage=car.damage.map(n=>quant(n,100))
+  if(local&&v.walking&&v.impact)s.lean=quant(-v.impact.tilt*v.impact.side,100)
   if(v.walking){
     const deck=car.lift||0
     const parked=local&&car!==v?[car.x,car.y??(v.w?.height(car.x,car.z)??v.y-deck)+deck,car.z,car.heading,deck]:v.parked
@@ -39,14 +41,15 @@ function state(v,local=false){
 }
 function blend(p,now){
   const h=p.samples;if(!h.length)return
-  const target=now-100
+  // Show a confirmed impact immediately, then ease back to normal interpolation.
+  const target=now-100+clamp(((p.contactUntil||0)-now)*.2,0,100)
   let a=h[0],b=a
   for(let i=1;i<h.length;i++){a=b;b=h[i];if(b.t>=target)break}
   const k=b.t>a.t?clamp((target-a.t)/(b.t-a.t),0,1):1,s=k<.5?a.s:b.s
   Object.assign(p,s)
   for(const key of Object.keys(limits))p[key]=mix(a.s[key],b.s[key],k)
   for(const key of angles)p[key]=lerpAngle(a.s[key],b.s[key],k)
-  if(b!==a&&target>b.t&&(Math.abs(b.s.speed)>.1||b.s.stride||b.s.flight)){
+  if(b!==a&&target>b.t&&b.t>=(p.contactUntil||0)-500&&(Math.abs(b.s.speed)>.1||b.s.stride||b.s.flight)){
     const dt=Math.min(150,target-b.t)/1000,span=Math.max(.035,(b.t-a.t)/1000)
     for(const key of ['x','y','z'])p[key]+=clamp((b.s[key]-a.s[key])/span,-120,120)*dt
   }
@@ -55,6 +58,7 @@ function blend(p,now){
   const observed=s===a.s?a.t:b.t
   p.wreck=s.explosion!=null?{age:Math.min(2.8,s.explosion*2.8+Math.max(0,target-observed)/1000)}:null
   p.damage=s.damage;p.siren=s.siren===true
+  p.impact=s.walking&&p.lean?{tilt:-Math.abs(p.lean),side:Math.sign(p.lean),air:p.jump>.05?1:0}:null
   if(s.walking&&s.parked){
     const [x,y,z,heading,lift]=s.parked
     p.car??={}
@@ -77,8 +81,16 @@ export class Online{
     this.env=env;this.onStatus=onStatus;this.state='offline';this.name='';this.id=''
     this.voice=null;this.limit=10;this.count=0;this.names=[];this.peers=new Map();this.dots=new Map()
     this.wanted=false;this.socket=null;this.retry=null;this.watch=null;this.heartbeat=null;this.failures=0
+    this.bumps=[]
     this.visible=()=>{
-      if(this.env.document?.hidden)return
+      this.bumps.length=0
+      if(this.env.document?.hidden){
+        if(this.id&&this.lastWire){
+          const packet=JSON.parse(this.lastWire)
+          if(packet.state.solid){packet.state.solid=false;this.send(JSON.stringify(packet))}
+        }
+        return
+      }
       this.lastWire='';this.lastChecked=-Infinity
       if(this.wanted&&!this.socket&&!this.retry)this.open()
     }
@@ -104,7 +116,7 @@ export class Online{
     const s=this.socket;this.socket=null
     if(s){s.onopen=s.onclose=s.onmessage=s.onerror=null;try{s.close()}catch{}}
   }
-  clear(){this.peers.clear();this.dots.clear();this.id='';this.name='';this.count=0}
+  clear(){this.siren=0;this.bumps.length=0;this.peers.clear();this.dots.clear();this.id='';this.name='';this.count=0}
   schedule(full=false){
     this.close();this.clear()
     if(!this.wanted)return
@@ -182,6 +194,11 @@ export class Online{
     }
     if(!this.id)return
     if(m.op==='voice'||m.op==='signal'){this.voice?.receive(m);return}
+    if(m.op==='bump'){
+      if(this.peers.has(m.peer)&&!this.env.document?.hidden&&this.bumps.length<9)
+        this.bumps.push({msg:m,at:this.env.performance.now()})
+      return
+    }
     if(m.op==='count'){this.population(m);this.notify()}
     else if(m.op==='join')this.add(m)
     else if(m.op==='leave'){this.peers.delete(m.id);this.dots.delete(m.id)}
@@ -197,15 +214,30 @@ export class Online{
       }
     }
   }
-  update(p,dt){
+  update(p,dt,playing=true){
     if(!this.id||this.env.document?.hidden)return
     const now=this.env.performance.now()
-    for(const peer of this.peers.values())blend(peer,now)
+    if(playing&&p)for(const {msg,at} of this.bumps){
+      const peer=this.peers.get(msg.peer)
+      if(now-at<350&&peer&&applyBump(p,msg)){
+        peer.contactUntil=now+500
+        this.lastChecked=-Infinity
+      }
+    }
+    this.bumps.length=0
+    this.siren=0
+    for(const peer of this.peers.values()){
+      blend(peer,now)
+      if(peer.ready&&peer.patrol&&peer.siren&&!peer.walking&&p)
+        this.siren=Math.max(this.siren,1-Math.hypot(peer.x-p.x,peer.z-p.z)/132)
+    }
     const interval=this.peers.size?100:1000
     if(now-this.lastChecked+.01<interval||!p)return
     this.lastChecked=now
     const snapshot=state(p,true)
     if(!snapshot)return
+    snapshot.life=p.life??0
+    snapshot.solid=!!(playing&&!p.demo&&!p.flight&&!p.fall&&!p.wreck&&!p.impact?.launched)
     const wire=JSON.stringify({op:'state',state:snapshot})
     if(wire!==this.lastWire&&this.send(wire))this.lastWire=wire
   }

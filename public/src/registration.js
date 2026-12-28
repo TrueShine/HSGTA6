@@ -9,7 +9,7 @@ const privateTypes={
 const categories={...privateTypes,전남:{start:70,count:10,letters:'바사아자'},광주:{start:70,count:10,letters:'바사아자'}}
 const counters=new Map()
 
-export function registrationFor(type,route='',police=false) {
+export function registrationFor(type,route='',police=type==='police') {
   const isBus=type==='bus'&&!police
   const family=police?'police':isBus?(['228','1003'].includes(String(route))?'광주':'전남')
     :type==='rexton'||type==='truck'||flatbed(type)?'cargo':type==='morning'||type==='sportage'?'old':'passenger'
