@@ -88,7 +88,7 @@ export const bays=[
 // Visible solids on the church lot, shared by the model and collision queries.
 const posts=[611.55,617.15,622.75]
 const poles=[[-149.4,585.7],[-156.4,611.3],[-148.2,642.4]]
-const marketSign={x:-231.35,z:822.65,width:.56,depth:1.08,height:3.15}
+export const marketSign={x:-231.35,z:822.65,width:.56,depth:1.08,height:3.15}
 export const forecourtSolids=[
   [marketSign.x,marketSign.z,marketSign.width,marketSign.depth,marketSign.height],
   ...marketPosts.map(x=>[x,798.45,.22,.22,.83]),

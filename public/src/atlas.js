@@ -59,8 +59,10 @@ export class Atlas {
         g.fillText(text,x+97,y+21,109)
         return
       }
-      if(bg==='#155696'&&(text==='22'||text==='29')){
-        g.save();g.translate(x+width/2,y+height*.53);g.scale(2.7,1)
+      // Short labels on square signs need the atlas cell's 4:1 ratio undone.
+      const parking=text==='P'&&bg==='#24625b'
+      if(parking||bg==='#155696'&&(text==='22'||text==='29')){
+        g.save();g.translate(x+width/2,y+height*.53);g.scale(parking?4:2.7,1)
         g.fillText(text,0,0,48);g.restore()
         return
       }
