@@ -33,11 +33,11 @@ function session(t){
   return {driver,j}
 }
 
-test('each of 26 map starts admits every garage model on the selected level',t=>{
+test('each of 27 map starts admits every garage model on the selected level',t=>{
   const {driver,j}=session(t)
-  assert.equal(j.places.length,26)
+  assert.equal(j.places.length,27)
   assert.ok(j.places.some(p=>p.id==='loop'&&p.driveway))
-  assert.equal(Object.keys(specs).length,49)
+  assert.equal(Object.keys(specs).length,57)
   for(const p of j.places)for(const type of Object.keys(specs)){
     driver.type=type
     const spawn=driver.roadSpot(p,p.heading,true)
@@ -46,7 +46,7 @@ test('each of 26 map starts admits every garage model on the selected level',t=>
     assert.ok(Math.abs(spawn.lift-p.lift)<.25)
     assert.equal(driver.hitAt(spawn.x,spawn.z,spawn.heading,spawn.lift),'')
   }
-  for(const id of ['nanum','office','hanyang','nonghyup','lips105']){
+  for(const id of ['nanum','office','hanyang','nonghyup','lips105','bu5']){
     const p=j.places.find(p=>p.id===id)
     j.travel(p)
     assert.equal(j.lookAt,landmarkViews[id])

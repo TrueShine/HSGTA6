@@ -312,6 +312,9 @@ export class Traffic {
       locate(this.w,v,-1,e.s.index)
       if(this.w.hitBuilding(v.x,v.z,1)||!this.w.inside(v.x,v.z)||
         [...this.cars,...this.buses,...this.userParked,pos].some(a=>sameLevel(v,a)&&distance(v,a)<17))continue
+      // Leave the two northbound taxi grid lanes clear to the first pickup.
+      // Later traffic enters normally, including the scheduled buses.
+      if(initial&&pos.taxi&&v.x>1129.8&&v.x<1139&&v.z>119&&v.z<350)continue
       if(!initial&&arterial&&this.majorArrivals++%2)return
       this.cars.push({...v,majorSpawn:arterial})
       return

@@ -1,4 +1,4 @@
-// Tower assignments for Gwangdeok-ro and Ssangchung-ro. See docs/apartments.md.
+// Named apartment footprints in Hwasun-eup. See docs/apartments.md.
 // Coordinates are the footprint's bounds centre in game metres, then tower and floor count.
 import {clamp, inRing, ringsDistance} from './math.js'
 import {tint} from './mesh.js'
@@ -7,6 +7,7 @@ import {HANYANG,hanyang} from './hanyang.js'
 
 const MIR='미륭타운', YU3='유창허니문3차', YU2='유창허니문2차'
 const BU2='화순부영2차', CHEONG='화순청전아파트', BU1='화순부영1차', BU3='화순부영3차'
+const BU5='화순부영5차', BU6='화순부영6차', KUM='화순금호타운'
 /** @type {[string,number[][]][]} */
 const blocks=[
   [HANYANG,[[41.4,741.8,101,15],[-8.9,751.9,102,14],[-79.5,750.5,103,15],
@@ -23,14 +24,49 @@ const blocks=[
   [BU1,[[1193.4,-19.9,101,15],[1292.2,-19.6,102,15],[1190.7,28.4,103,14],
     [1293.1,30.3,104,14],[1239.6,72.7,105,13],[1298.5,73.7,106,13]]],
   [BU3,[[1189.9,-194.8,301,15],[1271,-191.5,302,15],[1186.1,-143.4,303,15],
-    [1278.7,-158.1,304,15],[1184.6,-94.3,305,15],[1272.7,-94.7,306,15]]]
+    [1278.7,-158.1,304,15],[1184.6,-94.3,305,15],[1272.7,-94.7,306,15]]],
+  [BU5, [[1211.1,-345.8,501,14],[1283,-343.1,502,14],[1191.6,-296.2,503,14],
+    [1282.8,-306.8,504,14],[1189.8,-249.4,505,14],[1281,-261.1,506,14]]],
+  [BU6, [[986.6,-580.2,601,15],[1063.8,-579,602,15],[984.2,-527.8,603,15],
+    [1077.2,-544.1,604,15],[994.6,-475.1,605,15],[1078.6,-490.2,606,15],
+    [987.5,-406.2,607,15],[1063.8,-405.6,608,15]]],
+  [KUM, [[995.3,-353.8,101,15],[1074.4,-352.2,102,15],[983,-305.2,103,15],
+    [1079.9,-298.6,104,15],[984.6,-256.5,105,15],[1048.1,-254.8,106,15]]],
+  ['서라4차', [[1401.2,-247.3,401,14],[1404.9,-296.7,402,15],[1369.9,-347.4,403,14],
+    [1423.5,-346.4,404,14]]],
+  ['힐스테이트 화순', [[307.8,-126.1,101,28],[283.4,-93.3,102,30],[219.7,-83.5,103,30],
+    [150.2,-116.9,104,29],[183,-148.9,105,28],[234.1,-121.7,106,29]]],
+  ['대성베르힐', [[-345.8,374.9,101,19],[-298.1,389,102,20],[-356.3,305.8,103,20],
+    [-291.8,318.7,104,22]]],
+  ['오성2차', [[-1873.8,946.9,101,15],[-1796.7,938.8,102,15]]],
+  ['대광로제비앙1차', [[-246.8,478.2,101,15],[-256.1,522,102,15],[-304.6,515,103,15],
+    [-300.4,480.2,104,13]]],
+  ['청미래', [[-519.9,680,101,11],[-480.8,650.5,102,14]]],
+  ['서라2차', [[485.9,-845.6,101,11],[494.8,-886.6,102,18]]],
+  ['공간빌리지', [[453.1,-798.5,101,13],[450.5,-762.5,102,9],[435.3,-725.9,103,10]]],
+  ['한국아델리움 더숲', [[410.2,-868.5,201,23],[380.1,-846.2,202,22],[358.6,-827.3,203,4]]],
+  ['대광로제비앙2차', [[-231.4,655.5,201,20]]],
+  ['흥용한고을', [[-489.4,504.2,101,11]]],
+  ['유창허니문1차', [[93.3,-345.5,1,16]]],
+  ['화순산이고운', [[193.7,750.6,101,15],[267,755.5,102,14],[193.4,703.5,103,15],
+    [266.6,709.5,105,14],[195.3,656.6,106,15],[267.6,663.8,107,14],
+    [260.9,618.9,108,15]]],
+  ['화순삼일파라뷰 에듀시티', [[-1839,859.2,101,15],[-1782,840.1,102,15],[-1710.2,829.5,103,27],
+    [-1641.8,808.5,104,25],[-1671.9,761.7,105,27],[-1718.5,775.2,106,27]]],
+  ['화순광신프로그레스', [[-216.5,105.8,101,22],[-282.9,103.5,102,22],[-321.6,132.6,103,22],
+    [-329.5,171,104,20],[-273.8,171.7,105,20],[-215.5,174.4,106,19],
+    [-227.9,136,107,22]]],
+  ['한국아델리움', [[-52.4,227.7,101,15],[-126.1,220.3,102,15],[-128.1,173.2,103,15],
+    [-88.3,125.7,105,14],[-59,92,106,15]]],
+  ['화순센텀모아엘가 트레뷰', [[184.7,402.7,101,32],[195.7,442.7,102,32],[239.9,434.4,103,32]]],
+  ['힐스테이트 화순 2차', [[218.9,351.6,0,35],[267.9,376.6,0,37],[262.9,301.6,0,35]]]
 ]
 
 export function towerProfile(b) {
   if(b.type!=='apt')return null
   for(const [complex,towers] of blocks)for(const [x,z,number,floors] of towers){
     if((b.x-x)**2+(b.z-z)**2<=2.25){
-      return {name:complex+' '+number+'동',floors,height:Math.round((floors*2.96+.9)*10)/10,complex,number}
+      return {name:number?complex+' '+number+'동':complex,floors,height:Math.round((floors*2.96+.9)*10)/10,complex,number}
     }
   }
   return null
@@ -44,6 +80,9 @@ const styles={
   [CHEONG]:palette('#f4f2ed','#c3c1bd','#dd97a5','#d6d1c7','#24282e'),
   [BU2]:palette('#f1efe8','#dedacb','#f2d88c','#8f8172','#397096'),
   [BU1]:palette('#f6f4ed','#e5d7c6','#d5d997','#bd8e76','#687787'),
+  [BU5]:palette('#eeede4','#ddd7ca','#d4bc99','#9b9286','#426478'),
+  [BU6]:palette('#f1efe7','#dce1da','#9db3ac','#859891','#385e67'),
+  [KUM]:palette('#eeebe4','#d9cfc0','#cbb49c','#998d82','#635343'),
   [BU3]:palette('#f0eee5','#dfd7c4','#e9c85c','#89786b','#4a7899')
 }
 const other=[
@@ -150,6 +189,16 @@ function endWall(f,b,colors,sign) {
     label('사랑으로',H-4.72,2.38,wall,gold)
     label(n,H-7.8,2.3)
     label(n,H*.25,3.1)
+  }else if(c){
+    const name=c.replace(/^화순부영(\d+)차$/,'부영 $1차').replace('화순금호타운','금호타운')
+    const nameHeight=Math.min(2.65,span*2.95/name.length,H*.13)
+    stripe(0,H*.15,base)
+    label(name,H*.81,nameHeight,wall,ink)
+    if(n){
+      label(n,H*.68,Math.min(2.65,H*.14),wall,ink,span*.62)
+      label(n,H*.215,Math.min(2.8,H*.14),wall,ink,span*.64)
+      if(c===BU5&&west)label(name,H*.10,1.75,base,'#244152',span*.82)
+    }
   }else if(n){
     label(n,H*.815,2.32)
     label(n,H*.245,2.65)
@@ -189,7 +238,7 @@ function balconies(f,b,colors,cols,panoramic) {
   const t=H/floors,half=w*.5,span=w/cols
   const {wall,accent}=colors
   const shade=tint(wall,.66),frame=tint(wall,.93)
-  const limited=!c&&b.ring.length>12
+  const limited=!styles[c]&&b.ring.length>12
   for(let i=1;i<floors;i++){
     const y=i*t,lip=.23
     panel(-half,half,y-.045,y+.125,lip,frame)
@@ -207,7 +256,7 @@ function balconies(f,b,colors,cols,panoramic) {
     if(feature)box(u,H*.5,.135,width,H-.23,.33,color)
     else if(!limited)panel(u-width/2,u+width/2,.18,H-.27,.145,wall)
   }
-  if(!c)return
+  if(!styles[c])return
   // Individual sliding panes, partly drawn blinds and painted spandrels. Keep the
   // uninterrupted rails continuous across the floor, even when the blinds differ.
   const glass=['#6e9294','#79959b','#859999','#b5c4bd','#567477']
@@ -304,9 +353,9 @@ function accessSide(f,b,colors,cols,corridor) {
 
 export function apartment(mesh,sign,world,b,detail=true) {
   if(b.type!=='apt')return false
-  const profile=towerProfile(b)
+  const profile=b.complex?null:towerProfile(b)
   if(profile)b={...b,...profile}
-  else if(!b.number)b={...b,number:b.name?.match(/(?:^|\s)(\d{3})(?:동)?$/)?.[1]}
+  else if(!b.complex&&!b.number)b={...b,number:b.name?.match(/(?:^|\s)(\d{3})(?:동)?$/)?.[1]}
   const {height:H,floors,complex:c,number:n,ring}=b
   const colors=styles[c]||other[Math.abs(Math.floor(b.x/130)+Math.floor(b.z/150))%other.length]
   const {wall,base,trim}=colors,top=b.y+H
@@ -330,14 +379,33 @@ export function apartment(mesh,sign,world,b,detail=true) {
     return true
   }
   const transverse=c===YU3&&n===202
-  const corridor=c===BU1||c===BU3||(c===BU2&&n!==204)
+  const corridor=c===BU1||c===BU3||c===BU5||c===BU6||(c===BU2&&n!==204)
+  // The west-facing gables on Gwangdeok-ro are surveyed. On rotated and
+  // stepped footprints, prefer outer walls opposite the long balcony fronts.
+  const signedEnds=new Set()
+  if(c&&!styles[c]){
+    const axis=frames.reduce((a,b)=>a.width>b.width?a:b)
+    for(const side of [-1,1]){
+      let best=null,score=-Infinity
+      for(const f of frames){
+        if(f.width<5.7)continue
+        const facing=side*(f.nx*axis.rx+f.nz*axis.rz)
+        if(facing<.65)continue
+        const outer=side*((f.x-b.x)*axis.rx+(f.z-b.z)*axis.rz)
+        const value=outer+Math.min(14,f.width)*.3
+        if(value>score){best=f;score=value}
+      }
+      if(best)signedEnds.add(best)
+    }
+    if(!signedEnds.size)signedEnds.add(axis)
+  }
   for(const f of frames){
     const {width:w,nx,nz,panel}=f,edge=w*.5
-    const gable=c?(transverse?Math.abs(nz)>.7:Math.abs(nx)>.7)&&w<16
+    const gable=signedEnds.size?signedEnds.has(f):c?(transverse?Math.abs(nz)>.7:Math.abs(nx)>.7)&&w<16
       :w<15.4&&w<longest*.74
     const front=transverse?nx>.7:Math.abs(nz)>.56?nz>0:nx>0
     const plain=gable||w<3.4
-    const panoramic=front&&(c===YU3||c===BU2||c===BU3)
+    const panoramic=front&&(c===YU3||c===BU2||c===BU3||c===BU5||c===BU6)
     const width=panoramic?2.45:c===BU1?2.78:c===MIR?3.02:front?3.58:corridor?2.67:3.38
     const cols=clamp(Math.round(w/width),1,30)
     // Far tiles preserve height, roofline and the large colour divisions only.
@@ -350,7 +418,7 @@ export function apartment(mesh,sign,world,b,detail=true) {
       continue
     }
     if(gable){
-      if(w>=5.7&&floors>=5)endWall(f,b,colors,sign)
+      if(w>=5.7&&(floors>=5||c))endWall(f,b,colors,sign)
     }else if(w>=10.5){
       if(front)balconies(f,b,colors,cols,panoramic)
       else accessSide(f,b,colors,cols,corridor)

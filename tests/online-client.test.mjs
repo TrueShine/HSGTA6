@@ -179,3 +179,26 @@ test('a paused or older driver blocks the lane without moving, and reversing cle
     assert.ok(p.x<held-1&&p.speed<0)
   }
 })
+
+test('closed or partially folded roofs stay with the parked car and empty motorcycles omit their rider',()=>{
+  const {o,s,advance}=fixture(),car={...actor,type:'dawn',canopy:.74,speed:0}
+  o.update({...actor,walking:true,car},.01)
+  const snapshot=s.sent.find(m=>m.op==='state').state
+  assert.equal(snapshot.canopy,.74)
+  s.receive({op:'join',id:'p',name:'주차',state:snapshot})
+  assert.equal(o.peers.get('p').car.canopy,.74)
+  const calls=[],actors={vehicle(v,hero,d,occupied=false){calls.push(occupied)},person(){}}
+  o.draw(actors,{},actor)
+  advance(100)
+  s.receive({op:'state',id:'p',state:{...actor,type:'bike'}})
+  o.update(actor,.01);o.draw(actors,{},actor)
+  assert.deepEqual(calls,[false,true])
+})
+
+test('an idling taxi continues to send fresh samples for the room stop timer even outside peer range',()=>{
+  const {o,s,advance}=fixture()
+  for(let i=0;i<8;i++){advance(250);o.update({...actor,taxi:true,speed:0},.25)}
+  const updates=s.sent.filter(m=>m.op==='state')
+  assert.equal(updates.length,8)
+  assert.ok(updates.every(m=>m.state.taxi&&m.state.solid))
+})

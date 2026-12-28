@@ -1,5 +1,5 @@
 // Procedural vehicle, weather and interaction sounds. The graph is created by a user gesture.
-import {electricCar,flatbed,fleet,isExotic,motors} from './fleet.js'
+import {electricCar,flatbed,fleet,isAircraft,isExotic,motors,specialFleet} from './fleet.js'
 
 const engines = {
   sport:   {idle:850, limit:6900, cylinders:4, drive:4.10, idleGain:.091, highGain:.13, cutoff:590, bite:1.15, wave:[1,.55,.38,.17,.13,.09,.075,.046]},
@@ -13,6 +13,9 @@ const engines = {
   rexton:  {idle:720, limit:4250, cylinders:4, drive:3.91, idleGain:.096,highGain:.12, cutoff:580, bite:1.15,wave:[1,.59,.41,.29,.20,.14,.09,.08,.04]},
   sportage:{idle:780, limit:4600, cylinders:4, drive:3.62, idleGain:.079,highGain:.10, cutoff:510, bite:1.02,wave:[1,.51,.32,.23,.18,.12,.07,.035]},
   countryman:{idle:850,limit:6600,cylinders:4,drive:3.98,idleGain:.097,highGain:.14,cutoff:675,bite:1.27,wave:[1,.61,.41,.22,.17,.12,.086,.072]},
+  bike:    {idle:1320,limit:13500,cylinders:4,drive:6.15,idleGain:.06,highGain:.115,cutoff:920,bite:1.48,wave:[1,.61,.29,.18,.14,.086,.05,.028]},
+  tank:    {idle:640,limit:2600,cylinders:12,drive:6.4,idleGain:.115,highGain:.157,cutoff:365,bite:.72,wave:[1,.84,.68,.48,.41,.29,.17,.12,.09,.07]},
+  apc:     {idle:700,limit:3250,cylinders:6,drive:5.4,idleGain:.102,highGain:.139,cutoff:445,bite:.89,wave:[1,.63,.49,.37,.31,.20,.15,.069]},
   // Bank pulse is the fundamental on the larger engines. The second partial
   // carries the firing frequency of both banks, with a separate mechanical layer.
   boxer:   {idle:915,limit:9000,cylinders:6, drive:4.16,idleGain:.091,highGain:.13,cutoff:720,bite:1.41,wave:[1,.53,.30,.36,.12,.13,.069,.087]},
@@ -25,10 +28,18 @@ const engines = {
   luxury:  {idle:615,limit:5500,cylinders:12,drive:2.86,idleGain:.034,highGain:.065,cutoff:308,bite:.61,wave:[1,.51,.18,.124,.05,.030]},
   w16:     {idle:720,limit:6800,cylinders:16,drive:3.11,idleGain:.091,highGain:.14,cutoff:466,bite:1.00,wave:[1,.71,.57,.28,.26,.15,.066,.08,.031]},
 };
+// Harmonics of the blade-passage frequency. A narrow rotor impulse remains
+// audible on phone speakers even with the fundamental below their passband.
+const bladeWaves={
+  helicopter:[.70,.88,1,.92,.60,.54,.50,.33,.29,.24,.19,.14,.11,.08,.06,.04],
+  plane:[1,.76,.51,.41,.24,.20,.11,.10,.065,.04]
+};
+const dieselVoices=new Set(['truck','rexton','sportage','tank','apc']);
+const hasM4Engine=type=>type==='m4'||type==='m4c';
 const wheelRadii={morning:.285,compact:.30,sport:.33435,sedan:.325,suv:.365,x5:.3738,rexton:.3755,sportage:.35155,countryman:.3411,truck:.33};
 const engineVoices={avante:'sedan',sonata:'sport',grandeur:'sedan',santafe:'suv',sorento:'suv',
   carnival:'suv',ray:'compact',casper:'morning',porter:'suv',bongo:'suv',
-  gt3rs:'boxer',fordgt:'v6',urus:'v8',amggt:'flatV8',sf90:'flatV8',f40:'flatV8',mclaren:'flatV8',jesko:'flatV8',
+  dawn:'luxury',m4c:'m4',cabrio:'boxer',gt3rs:'boxer',fordgt:'v6',urus:'v8',amggt:'flatV8',sf90:'flatV8',f40:'flatV8',mclaren:'flatV8',jesko:'flatV8',
   r8:'v10',revuelto:'v12',aventador:'v12',dbs:'gt12',continental:'gt12',phantom:'luxury',chiron:'w16'};
 const ratios = [3.35,2.10,1.54,1.18,.94,.76];
 // BMW G82 Competition M xDrive, eight-speed M Steptronic.
@@ -184,9 +195,10 @@ export class Sound {
     this.thrusters=null;
     this.thrustAudible=false;
     this.waves=new Map();
-    for (const [name,engine] of Object.entries(engines)) {
-      const real=new Float32Array(engine.wave.length+1), imag=new Float32Array(engine.wave.length+1);
-      imag.set(engine.wave,1);
+    const waveforms={...Object.fromEntries(Object.entries(engines).map(([key,engine])=>[key,engine.wave])),...bladeWaves};
+    for (const [name,coefficients] of Object.entries(waveforms)) {
+      const real=new Float32Array(coefficients.length+1), imag=new Float32Array(coefficients.length+1);
+      imag.set(coefficients,1);
       this.waves.set(name,ctx.createPeriodicWave(real,imag));
     }
     this.wave=null;
@@ -207,7 +219,7 @@ export class Sound {
         timeConstant(this.master.gain,paused?0:.64,now,paused?.021:.055);
       }
     }
-    if (paused || (!audible && state.type!=='m4' && this.vehicle!=='m4')) return;
+    if (paused || (!audible && !hasM4Engine(state.type) && !hasM4Engine(this.vehicle))) return;
     this.accumulated+=limit(finite(dt,1/60),0,.15);
     // AudioParams interpolate between updates regardless of the rendering frame rate.
     if (this.accumulated<1/32) return;
@@ -218,24 +230,29 @@ export class Sound {
     const walking=Boolean(state.walking), wet=level(state.rain);
     const type=state.type,ev=electricCar(type),bus=type==='bus';
     const flight=type==='roadster'&&!walking?state.flight:null;
-    const airborne=flight&&flight.mode!=='ramp';
+    const aircraft=!walking&&isAircraft(type);
+    const airborne=aircraft?Boolean(state.flight):flight&&flight.mode!=='ramp';
     const electric=!walking&&(ev||bus),combustion=!walking&&!electric;
     const voice=engineVoices[type]||(Object.hasOwn(engines,type)?type:'sport');
     const moving=walking?0:limit(speed/33,0,1.30);
     const slide=walking||airborne?0:level(state.skid)*Math.min(1,speed/4.2);
     if (type!==this.vehicle) {
-      this.vehicle=type; this.gear=0; this.shift=0; this.rpm=engines[voice].idle;
+      this.vehicle=type; this.gear=0; this.shift=0;
+      this.rpm=type==='helicopter'?160:type==='plane'?790:engines[voice].idle;
     }
-    if(audible && this.wave!==voice){
-      this.motor.source.setPeriodicWave(this.waves.get(voice));
-      this.wave=voice;
+    const waveform=aircraft?type:voice;
+    if(audible && this.wave!==waveform){
+      this.motor.source.setPeriodicWave(this.waves.get(waveform));
+      this.wave=waveform;
     }
-    if (combustion) {
+    if(aircraft){
+      if(audible)this.updateAircraft(type,state.flight,throttle,speed,now,elapsed);
+    }else if (combustion) {
       const engine=engines[voice];
-      const m4=type==='m4', gears=m4?m4Ratios:ratios;
-      const radius=fleet[type]?.spec.radius||wheelRadii[type]||.34;
+      const m4=hasM4Engine(type), gears=m4?m4Ratios:ratios;
+      const radius=fleet[type]?.spec.radius||specialFleet[type]?.spec.radius||wheelRadii[type]||.34;
       const wheelRpm=speed*60/(2*Math.PI*radius);
-      const diesel=voice==='truck'||voice==='rexton'||voice==='sportage';
+      const diesel=dieselVoices.has(voice);
       const loaded=wheelRpm*engine.drive;
       const previousGear=this.gear, previousRev=this.rpm/engine.limit;
       this.shift=Math.max(0,this.shift-elapsed);
@@ -253,7 +270,7 @@ export class Sound {
       if(!audible)return;
       const load=throttle*(this.shift>.14?.45:1);
       const rev=this.rpm/engine.limit;
-      if (state.speed>6 && (m4 || type==='countryman' || (isExotic(type) && type!=='phantom')))
+      if (state.speed>6 && (m4 || type==='countryman' || type==='cabrio' || (isExotic(type) && type!=='phantom')))
         this.updateOverrun(now,elapsed,throttle,previousRev,this.gear>previousGear,engine.cylinders);
       const wobble=1+.0035*Math.sin(this.phase*11)+.0018*Math.sin(this.phase*23.63);
       const fire=this.rpm*engine.cylinders/120*wobble;
@@ -299,6 +316,24 @@ export class Sound {
     timeConstant(this.squeal.source.frequency,598+225*slide+31*Math.sin(this.phase*12),now,.053);
     timeConstant(this.squeal.gain,.032*slide*slide,now,.042);
     this.wet=wet;
+  }
+
+  updateAircraft(type,flight,throttle,speed,now,elapsed){
+    const heli=type==='helicopter';
+    const power=heli&&flight?Math.max(.56,level(flight.thrust),throttle*.88):throttle;
+    // A turbine governor holds the main rotor near its flight RPM, even
+    // during a hover. Propeller RPM follows the piston engine's throttle.
+    const target=heli?(flight?327+power*18:160+power*125):
+      790+power*1730+Math.min(speed,60)*(flight?3.8:2.1);
+    this.rpm+=(target-this.rpm)*(1-Math.exp(-elapsed*(heli?2.5:4)));
+    const passage=this.rpm*(heli?3:2)/60;
+    timeConstant(this.motor.source.frequency,passage,now,.06);
+    timeConstant(this.motor.gain,(heli?.128:.086)+power*.095,now,.08);
+    timeConstant(this.mechanics.source.frequency,heli?465+this.rpm*.9+power*375:passage*1.996,now,.10);
+    timeConstant(this.mechanics.gain,(heli?.012:.029)+power*.022,now,.10);
+    timeConstant(this.exhaust.frequency,(heli?1180:780)+power*1150,now,.09);
+    timeConstant(this.grain.filter.frequency,(heli?320:540)+power*(heli?480:880),now,.12);
+    timeConstant(this.grain.gain,(heli?.075:.037)+power*.084,now,.10);
   }
 
   updateThrusters(flight,now) {
@@ -481,6 +516,7 @@ export class Sound {
         this.burst('bandpass',now,.13,.055,680,1750,.64);
         break;
       case 'liftoff':
+        if(isAircraft(this.vehicle))break;
         this.burst('lowpass',now,.46,.34,1040,165,.68);
         this.burst('bandpass',now+.009,.35,.23,3100,990,.77);
         break;

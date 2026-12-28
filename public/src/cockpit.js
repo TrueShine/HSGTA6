@@ -1,5 +1,7 @@
 // Driver-eye coordinates in metres. Forward is -Z. Moving parts rotate locally about Z.
-import {Mesh,tint} from './mesh.js'
+import {Mesh} from './mesh.js'
+import {steering,digitalNumerals,trimFor,tub,bonnet,plate,legend} from './cockpit-trim.js'
+export {cabinProfile} from './cockpit-trim.js'
 
 function dial(mesh,x,y,z,r){
   const point=(a,radius,depth)=>[x+Math.sin(a)*radius,y+Math.cos(a)*radius,z+depth]
@@ -15,74 +17,80 @@ function dial(mesh,x,y,z,r){
   }
 }
 
-function steering(radius){
-  const mesh=new Mesh(),sides=8,segments=48
-  const point=(i,j)=>{
-    const a=i*2*Math.PI/segments,b=j*2*Math.PI/sides
-    const r=radius+.012*Math.cos(b)
-    return [Math.sin(a)*r,Math.max(-radius*.92,Math.cos(a)*r),.012*Math.sin(b)]
-  }
-  for(let i=0;i<segments;i++)for(let j=0;j<sides;j++)
-    mesh.quad(point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1),j===1?'#303638':'#212729')
-  for(const side of [-1,1]){
-    mesh.beam([side*.025,-.006,-.003],[side*(radius-.005),.005,0],.012,'#303638')
-    mesh.beam([side*.032,-.011,.01],[side*(radius-.018),.001,.01],.0023,'#969e9e')
-    for(let i=0;i<3;i++)mesh.box(side*(.05+i*.011),.004,.012,.007,.003,.002,'#bbc3c0')
-    mesh.beam([side*.024,-.013,-.004],[side*.03,-radius*.91,0],.009,'#393f41')
-  }
-  mesh.box(0,-.005,.004,.083,.052,.028,'#282d2e')
-  mesh.box(0,.002,.019,.021,.003,.002,'#a3a9aa')
-  return mesh
+function vent(m,x,y,z,w,h){
+  plate(m,x,y,z,w,h,.013,.009,'#575f61','#131a1c')
+  for(let i=1;i<4;i++)m.box(x,y-h/2+h*i/4,z+.001,w-.014,.002,.004,'#738082')
+  m.box(x+w*.16,y,z+.005,.019,.007,.008,'#afb6b4',6)
 }
-
-export function buildCockpit(kind='car',paint='#282c30'){
-  const bus=kind==='bus',sport=kind==='sport',suv=kind==='suv'
-  const cabin=new Mesh(),needle=new Mesh()
-  const left=bus?-.59:-.47,right=bus?1.66:sport?.91:1.03
-  const nose=bus?-1.33:suv?-1.29:sport?-1.49:-1.36
-  const top=bus?-.33:sport?-.29:-.30
-  const skin=sport?'#252a2e':bus?'#374044':'#343a3c'
-  // A chamfered dash top meets a padded brow and fascia at its cabin edge.
-  const section=[[nose,top-.075],[-.93,top+.025],[-.70,top+.06],[-.60,top+.038],[-.57,top-.025],[-.59,top-.18]]
-  for(let i=1;i<section.length;i++){
-    const [z0,y0]=section[i-1],[z1,y1]=section[i]
-    cabin.quad([left,y0,z0],[left,y1,z1],[right,y1,z1],[right,y0,z0],i===4?'#292e30':skin)
+export function buildCockpit(kind='car',paint='#343c43',spec={},convertible=false){
+  const [style,dash,accent,trim,hood]=trimFor(kind),bus=kind==='bus',low=['roadster','m4','track'].includes(kind)
+  const cabin=new Mesh(),needle=new Mesh(),width=spec.width||(bus?2.49:kind==='city'?1.60:1.85)
+  const left=-width*.266,right=width*.675,floor=-(bus?1.18:low?.78:.90)
+  const sill=bus?-.38:low?-.22:-.28,roof=bus?.67:low?.34:.47,rear=bus?3.8:low?1.36:1.9
+  const nose=bus?-1.12:low?-1.27:-1.16,top=low?-.255:-.27,face=-.626
+  const upholstery=kind==='executive'?'#665745':kind==='electric'?'#525c5c':'#42494a'
+  tub(cabin,{left,right,floor,sill,roof,rear,nose,top,trim,upholstery,bus,convertible})
+  const sections=[[nose,top-.165],[-.94,top-.084],[-.80,top-.025],[face-.035,top+.009],[face,top-.020],[face+.014,top-.11],[face-.028,top-.253],[face-.13,floor]]
+  for(let j=1;j<sections.length;j++){
+    const [z0,y0]=sections[j-1],[z1,y1]=sections[j]
+    cabin.quad([left,y0,z0],[left,y1,z1],[right,y1,z1],[right,y0,z0],j<=3?'#424a4d':j===5?upholstery:'#31393b')
   }
-  cabin.beam([left,top+.029,-.596],[right,top+.029,-.596],.002,'#92928a')
-  for(const [x,w] of [[left+.095,.13],[.41,.24],[right-.12,.17]]){
-    cabin.box(x,top-.005,-.574,w,.044,.014,'#141a1c')
-    for(let i=0;i<3;i++)cabin.box(x,top-.016+i*.011,-.563,w*.93,.002,.009,'#636b6b')
-  }
-  for(const side of [left,right]){
-    const foot=[side,top-.052,nose+.24],head=[side*.86,bus?.60:sport?.36:.47,bus?-.94:-.53]
-    cabin.beam(foot,head,bus?.032:.036,'#636766')
-    cabin.beam([foot[0],foot[1],foot[2]-.035],[head[0],head[1],head[2]-.035],.041,'#393e40')
-  }
-  if(!bus){
-    const far=sport?-2.73:suv?-2.42:-2.50
-    const back=top-.074,front=suv?-.57:sport?-.72:-.65
-    const hoodPoint=(x,t)=>[x,back+(front-back)*t+(.017*Math.cos((x-.27)*2.3)),nose+(far-nose)*t]
-    const bands=[left-.10,left+.08,left+.14,right-.17,right-.10,right+.04]
-    for(let i=1;i<bands.length;i++){
-      const a=bands[i-1],b=bands[i]
-      cabin.quad(hoodPoint(a,0),hoodPoint(b,0),hoodPoint(b,1),hoodPoint(a,1),tint(paint,i===2||i===4?1.19:1))
+  cabin.beam([left+.01,top-.071,face+.018],[right-.02,top-.071,face+.018],.004,trim,6)
+  for(const [x,w] of [[left+.105,.14],[.37,.17],[right-.135,.20]])vent(cabin,x,top-.10,face+.020,w,.039)
+  if(hood)bonnet(cabin,nose,top,Math.min(hood,spec.length?spec.length*.60:hood),width,paint)
+  const wheelPivot=[0,bus?-.291:low?-.264:-.271,bus?-.54:-.515]
+  const clusterY=bus?-.235:-.218,clusterZ=-.702,cx=Math.min(.42,right*.46)
+  const digital=dash==='portrait'||dash==='tablet'
+  const screenY=digital?clusterY-.02:top-.113,screenZ=digital?clusterZ+.013:face+.028
+  const needlePivot=[digital?cx+.044:.086,digital?screenY+.012:clusterY,digital?screenZ+.008:clusterZ+.020]
+  const dialR=digital?.021:.043
+  if(!digital){
+    const wide=['wide','sport','lux'].includes(dash),x=wide?.12:0,w=wide?.58:.31
+    plate(cabin,x,clusterY,clusterZ,w,.104,.028,.022,'#566168','#1a252b')
+    plate(cabin,x,clusterY,clusterZ+.003,w-.012,.088,.003,.015,'#29373b','#142129')
+    for(const x of [-.090,.086])dial(cabin,x,clusterY,clusterZ+.017,dialR)
+    cabin.beam([-.090,clusterY,clusterZ+.020],[-.117,clusterY-.008,clusterZ+.020],.0013,accent,3)
+    legend(cabin,'KM/H',-.025,clusterY-.030,clusterZ+.022,.00155,'#9fb9c2')
+    legend(cabin,'RPM',-.104,clusterY-.022,clusterZ+.021,.00125,'#9fb9c2')
+    legend(cabin,'D',-.044,clusterY+.008,clusterZ+.020,.0025,accent)
+    if(wide){
+      const x=.238,y=clusterY,z=clusterZ+.014
+      for(const dy of [-.024,0,.027])cabin.beam([x-.070,y+dy,z],[x+.070,y+dy+.009,z],.0012,'#516d73')
+      for(const dx of [-.049,-.01,.038,.062])cabin.beam([x+dx,y-.035,z],[x+dx-.012,y+.032,z],.0015,'#527479')
+      cabin.beam([x-.038,y-.032,z+.002],[x+.010,y+.006,z+.002],.0023,accent,5)
+      cabin.beam([x+.010,y+.006,z+.002],[x+.006,y+.031,z+.002],.0023,accent,5)
     }
   }
-  const wheelPivot=[0,bus?-.291:-.262,bus?-.55:-.52]
-  const clusterY=top+.077
-  const needlePivot=[.045,clusterY,-.636]
-  cabin.box(0,clusterY-.003,-.654,.223,.098,.031,'#21282a')
-  cabin.box(0,clusterY+.050,-.665,.237,.011,.069,'#303537')
-  for(const x of [-.048,.045])dial(cabin,x,needlePivot[1],-.636,.042)
-  cabin.beam([-.048,needlePivot[1],-.633],[-.071,needlePivot[1]+.014,-.633],.0016,'#ff845e',3)
-  needle.tri([-.0027,-.004,.004],[.0027,-.004,.004],[0,.032,.004],'#ff714a',3)
-  needle.box(0,0,.005,.008,.008,.003,'#ced6d3')
-  // Mirror hangs at the passenger edge of the windscreen, with a neutral shaded face.
-  cabin.beam([.295,.38,-.81],[.295,.285,-.81],.009,'#393d3c')
-  cabin.box(.295,.263,-.81,.186,.053,.031,'#272c2e')
-  cabin.box(.295,.263,-.792,.17,.04,.004,'#788789')
-  cabin.box(.295,.272,-.789,.169,.019,.002,'#94a8b3')
-  cabin.box(.295,.251,-.789,.169,.014,.002,'#555e62')
-  for(const side of [-1,1])cabin.beam([.295+side*.023,.244,-.787],[.295+side*.004,.258,-.787],.0011,'#c7ced1')
-  return {cabin,wheel:steering(bus?.143:sport?.117:.124),needle,wheelPivot,needlePivot}
+  if(digital||dash==='round'){
+    const portrait=dash==='portrait',h=portrait?.29:.125,w=portrait?.165:.276,y=screenY-(portrait?.060:0)
+    plate(cabin,cx,y,screenZ,w,h,.019,.010,'#899396','#101b20')
+    plate(cabin,cx,y,screenZ+.002,w-.010,h-.011,.004,.006,'#1b252a','#15292f')
+    if(digital){
+      dial(cabin,needlePivot[0],needlePivot[1],screenZ+.007,dialR)
+      legend(cabin,'KM/H',cx-.054,screenY-.008,screenZ+.007,.0015,'#b9cdce')
+      legend(cabin,'EV',cx-.061,screenY+.040,screenZ+.007,.0018,accent)
+    }
+    for(let i=0;i<4;i++)cabin.box(cx,screenY-.039-i*.013,screenZ+.006,w*.61-.014*i,.003,.002,i===0?accent:'#73858b',5)
+  }
+  if(!bus){
+    cabin.box(cx,-.64,-.145,.27,.34,1.01,upholstery)
+    plate(cabin,cx,top-.19,face+.030,.22,.040,.009,.008,'#5d6261','#252e30')
+    for(let i=0;i<6;i++)cabin.box(cx-.085+i*.034,top-.19,face+.032,.016,.003,.002,i===3?'#dd9b79':'#afbabc',5)
+    cabin.box(cx,-.457,-.30,.094,.023,.13,'#242a2d')
+    plate(cabin,cx,-.420,-.275,.057,.040,.053,.011,trim,'#363c3e')
+    for(const [i,letter] of [...'PRND'].entries())legend(cabin,letter,cx-.065+i*.025,top-.218,face+.034,.0016,'#c5d0d0')
+    cabin.box(cx,-.458,-.12,.17,.018,.065,'#232a2c')
+    for(let i=0;i<4;i++)cabin.box(cx-.059+i*.04,-.444,-.12,.028,.007,.033,trim)
+    for(let i=0;i<34;i++){
+      const x=left+.025+i*(right-left-.06)/34
+      cabin.box(x,top-.049,face+.011,.017,.0012,.0018,'#78807a')
+    }
+  }
+  cabin.beam([.293,roof,-.80],[.293,.249,-.80],.007,'#383f41')
+  plate(cabin,.293,.232,-.795,.19,.054,.021,.012,'#343b3c','#899da3')
+  cabin.box(.293,.225,-.793,.163,.013,.002,'#657976')
+  needle.tri([-.002,-.004,.006],[.002,-.004,.006],[0,dialR*.77,.006],'#f18b62',3)
+  needle.box(0,0,.006,.006,.006,.004,'#d1dada')
+  const unit=digital?.027:.031,digitPivot=[digital?cx-.036:0,digital?screenY+.005:clusterY-.008,digital?screenZ+.007:clusterZ+.022]
+  return {cabin,wheel:steering(style,bus?.144:low?.126:.132,trim,accent),needle,wheelPivot,needlePivot,digitPivot,digitPitch:unit*.73,digits:digitalNumerals(unit)}
 }

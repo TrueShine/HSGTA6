@@ -18,6 +18,11 @@ export function buildLoop(m,w,sign){
     strip(-half+.47,half-.47,asphalt)
     for(const side of [-1,1]){
       const edge=(a,b,color,mat=0)=>strip(Math.min(side*a,side*b),Math.max(side*a,side*b),color,mat)
+      // Flush amber guides wrap over the crown, with regular gaps for a visual speed cue.
+      if(i%7!==6){
+        const a=side*2.69-.069,b=side*2.69+.069
+        m.quad(p(s,a,-.021),p(t,a,-.021),p(t,b,-.021),p(s,b,-.021),amber,5)
+      }
       edge(half-.47,half-.35,chalk)
       edge(half-.35,half-.08,Math.floor((t+s)/4)%2?orange:chalk)
       edge(half-.08,half,iron,6)

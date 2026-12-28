@@ -15,6 +15,7 @@ const PLACES=[
   ['exit','화보로 진출로 앞',126.9726149,35.0486953,5],
   ['seoyang','서양로 벌고천 방면',126.9777198,35.0524461,4],
   ['gyori','교리IC 진입로',126.9771484,35.0659040,4],
+  ['bu5','화순부영5차',126.99239,35.06285,3],
   ['post','화순우체국',126.99075,35.06072,3],
   ['office','화순군청',126.9862989,35.0642545,1],
   ['market','화순 고인돌시장',126.98357,35.05951,2],
@@ -29,7 +30,7 @@ const PLACES=[
   ['east','수만리 양떼목장',127.012589,35.094433,1]
 ]
 
-export const landmarkViews={nonghyup:{x:-215,z:797},lips105:{x:-156,z:705},hanyang:{x:-47,z:757},nanum:{x:-159,z:633},office:{x:585,z:-493}}
+export const landmarkViews={bu5:{x:1154,z:-296},nonghyup:{x:-215,z:797},lips105:{x:-156,z:705},hanyang:{x:-47,z:757},nanum:{x:-159,z:633},office:{x:585,z:-493}}
 const sameLevel=(a,b)=>Math.abs((a.lift||0)-(b.lift||0))<2.6
 export const formatDistance=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km'
 export function clockText(s){
@@ -193,6 +194,8 @@ export class Journey {
     this.nextRoute-=dt
     if(this.nextRoute<=0&&distance(this.lastRoute,player)>6)this.refresh()
     else this.measure()
+    // The room (or solo taxi timer) confirms passenger stops, including the final second.
+    if(this.target.taxi)return
     const active=this.active
     const circuit=active?.id==='practice'
     const near=distance(player,this.target)<(circuit?9:this.target.driveway?8:active?.stop?13:active?17:21)&&sameLevel(player,this.target)

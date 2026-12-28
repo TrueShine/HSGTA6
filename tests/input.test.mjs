@@ -30,7 +30,7 @@ class Surface{
   }
 }
 
-function controls(t){
+function controls(t,coarse=false){
   const stick=new Surface(),knob=new Surface(),canvas=new Surface()
   knob.offsetWidth=44 // 25 px of travel inside this 100 px pad.
   const actions=[],drags=[],listeners=new Map()
@@ -41,15 +41,16 @@ function controls(t){
     pad.textContent=label
     return [name,pad]
   }))
-  const hud=new Surface()
+  const hud=new Surface(),root=new Surface()
+  const layout={matches:coarse,addEventListener(name,fn){this.change=fn}}
   let underPointer=null
   const pointAt=button=>{underPointer=button}
   const nodes={joystick:stick,stickKnob:knob,hud,boostButton:pads.sprint,handbrake:pads.brake}
   for(const id of ['boarding','enterLabel','getIn','moveLabel','sprintLabel','slideLabel','stickHelp','speed'])nodes[id]=new Surface()
   const globals={
-    window:{addEventListener:(name,fn)=>listeners.set(name,fn)},
+    window:{innerWidth:1180,innerHeight:820,matchMedia:()=>layout,addEventListener:(name,fn)=>listeners.set(name,fn)},
     HTMLButtonElement:Surface,
-    document:{getElementById:id=>nodes[id],elementFromPoint:()=>underPointer,
+    document:{documentElement:root,getElementById:id=>nodes[id],elementFromPoint:()=>underPointer,
       querySelectorAll:selector=>Object.values(pads).filter(p=>selector==='[data-pad]'||p.classList.has('pressed'))}
   }
   for(const [key,value] of Object.entries(globals)){
@@ -59,8 +60,40 @@ function controls(t){
   }
   const input=new Input(canvas,id=>actions.push(id),(x,y)=>drags.push([x,y]),()=>{})
   const key=(type,code)=>listeners.get(type)({type,code,preventDefault(){}})
-  return {input,stick,knob,canvas,pads,actions,drags,listeners,key,hud,pointAt}
+  return {input,stick,knob,canvas,pads,actions,drags,listeners,key,hud,pointAt,root,layout}
 }
+
+test('touch HUD stays available after a tablet switches its primary pointer on foot',t=>{
+  const {input,root,layout,listeners}=controls(t)
+  assert.ok(!root.classList.contains('touchControls'))
+  listeners.get('pointerdown')?.({pointerType:'mouse'})
+  assert.ok(!root.classList.contains('touchControls'))
+  layout.matches=true;layout.change?.()
+  assert.ok(root.classList.contains('touchControls'))
+  listeners.get('pointerdown')({pointerType:'touch'})
+  const ui=Object.assign(Object.create(UI.prototype),{p:new Driver(world,null),g:{input}})
+  ui.p.interact();ui.updateControls()
+  assert.ok(ui.p.walking)
+  layout.matches=false;layout.change()
+  listeners.get('pointerdown')({pointerType:'mouse'})
+  assert.ok(root.classList.contains('touchControls'))
+})
+
+test('browser toolbar height changes preserve held movement and a new press uses the new centre',t=>{
+  const {input,stick,listeners}=controls(t,true)
+  stick.pointer('down',9,60,45)
+  assert.equal(input.read().forward,1)
+  window.innerHeight-=43
+  stick.getBoundingClientRect=()=>({left:10,top:-23,width:100,height:100})
+  listeners.get('resize')()
+  assert.equal(input.read().forward,1)
+  stick.pointer('move',9,61,45)
+  assert.equal(input.read().forward,1)
+  assert.ok(stick.hasPointerCapture(9))
+  stick.pointer('up',9)
+  stick.pointer('down',10,60,27)
+  assert.equal(input.read().forward,0)
+})
 
 test('thumbstick has a radial dead zone, proportional travel and a circular limit',t=>{
   const {input,stick,knob}=controls(t)
@@ -142,6 +175,7 @@ test('menu, lost capture, rotation and blur recenter the stick without reactivat
   key('keyup','KeyW')
   assert.equal(input.read().forward,0)
   stick.pointer('down',5,95,70)
+  window.innerWidth=820;window.innerHeight=1180
   listeners.get('resize')()
   assert.equal(input.read().turn,0)
   stick.pointer('down',6,60,95)
@@ -323,4 +357,22 @@ test('a second thumb holds and cancels drift independently of the joystick and f
   pads.stop.pointer('down',3)
   assert.equal(input.read().footBrake,true)
   assert.equal(input.read().forward,0)
+})
+
+test('page zoom gestures, browser zoom keys and wheel are blocked without cancelling a menu swipe',t=>{
+  const {canvas,listeners,actions,key}=controls(t)
+  let n=0
+  const event={preventDefault(){n++}}
+  canvas.onwheel(event)
+  listeners.get('wheel')({...event,ctrlKey:true})
+  listeners.get('keydown')({...event,metaKey:true,key:'+'})
+  listeners.get('keydown')({...event,ctrlKey:true,key:'0'})
+  listeners.get('gesturestart')(event)
+  listeners.get('touchmove')({...event,touches:[{},{}]})
+  assert.equal(n,6)
+  listeners.get('wheel')(event)
+  listeners.get('touchmove')({...event,touches:[{}]})
+  assert.equal(n,6)
+  key('keydown','KeyO')
+  assert.deepEqual(actions,['canopy'])
 })

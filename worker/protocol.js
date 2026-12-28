@@ -2,7 +2,7 @@
 import {bodies} from './bodies.js'
 export const LIMIT=10,visibleLimit=LIMIT-1,range=320,idleMs=120000
 const modes=new Set(['cruise','landing','stunt','ramp','loop','fall','sink'])
-const bounds={x:[-16000,16000],y:[-1500,4000],z:[-16000,16000],lift:[-500,2000],speed:[-300,300],lateral:[-100,100],lean:[-1.6,1.6],stride:[0,3],jump:[0,30],steer:[-1,1],wing:[0,1],explosion:[0,1]}
+const bounds={x:[-16000,16000],y:[-1500,4000],z:[-16000,16000],lift:[-500,2000],speed:[-300,300],lateral:[-100,100],lean:[-1.6,1.6],stride:[0,3],jump:[0,30],steer:[-1,1],wing:[0,1],canopy:[0,1],explosion:[0,1]}
 export const names=['뽕','찌','르','고','팡','화','순','쥐','티','에']
 export function displayName(raw){
   if(typeof raw!=='string'||raw.length>80)return ''
@@ -43,6 +43,7 @@ export function readMessage(data){
   try{m=JSON.parse(data)}catch{return null}
   if(m?.op==='signal')return signal(m)
   if(data.length>1400)return null
+  if(m?.op==='play')return ['tag','taxi',''].includes(m.mode)?{op:'play',mode:m.mode}:null
   if(m?.op==='voice')return typeof m.on==='boolean'?{op:'voice',on:m.on}:null
   if(m?.op==='ping')return {op:'ping'}
   const v=m?.state
@@ -59,7 +60,7 @@ export function readMessage(data){
     if(!Number.isFinite(v[key]))return null
     state[key]=v[key]%(2*Math.PI)
   }
-  for(const key of ['walking','braking','patrol','siren','descending','smoking','solid','demo']){
+  for(const key of ['walking','braking','patrol','taxi','siren','descending','smoking','solid','demo']){
     if(v[key]===undefined)continue
     if(typeof v[key]!=='boolean')return null
     state[key]=v[key]

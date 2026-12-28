@@ -44,6 +44,49 @@ test('Gwangdeok-ro has 30 distinct tower profiles and the registered floor count
   assert.deepEqual(complexes.get('화순부영3차'),{301:15,302:15,303:15,304:15,305:15,306:15})
 })
 
+test('Buyeong 5 has six numbered fourteen-storey towers on the east side of Gwangdeok-ro',()=>{
+  const towers=apartments.filter(b=>b.complex==='화순부영5차').sort((a,b)=>a.number-b.number)
+  assert.deepEqual(towers.map(b=>b.number),[501,502,503,504,505,506])
+  for(const [i,b] of towers.entries()){
+    assert.equal(b.name,'화순부영5차 '+b.number+'동')
+    assert.equal(b.floors,14)
+    const labels=draw(b).labels
+    assert.ok(labels.some(l=>l.text==='부영 5차'),b.name)
+    assert.ok(labels.some(l=>l.text===String(b.number)),b.name)
+    if(i%2===0){
+      assert.ok(b.x<towers[i+1].x,'west and east rows')
+      assert.ok(labels.some(l=>l.text==='부영 5차'&&l.x<b.x0+1.5),'street-facing name')
+    }
+    if(i>=2)assert.ok(b.z>towers[i-2].z,'501/502 stand north of 503/504')
+  }
+  for(const [complex,base,count] of [['화순금호타운',101,6],['화순부영6차',601,8]]){
+    const group=apartments.filter(b=>b.complex===complex).sort((a,b)=>a.number-b.number)
+    assert.deepEqual(group.map(b=>b.number),Array.from({length:count},(_,i)=>base+i))
+    assert.ok(group.every(b=>b.x<towers[0].x&&b.floors===15))
+  }
+  assert.equal(at(960,-439.5).number,undefined,'the adjoining footprint does not duplicate 607')
+})
+
+test('new named estates show a readable gable on rotated and stepped footprints',()=>{
+  for(const [complex,count] of [['힐스테이트 화순',6],['화순광신프로그레스',7],['한국아델리움 더숲',3],['화순센텀모아엘가 트레뷰',3]]){
+    const group=apartments.filter(b=>b.complex===complex)
+    assert.equal(group.length,count)
+    for(const b of group){
+      const {labels}=draw(b)
+      assert.ok(labels.some(l=>l.text===complex),b.name)
+      assert.ok(labels.some(l=>l.text===String(b.number)),b.name)
+    }
+  }
+  assert.equal(at(1404.9,-296.7).floors,15)
+  assert.equal(at(-88.3,125.7).floors,14)
+  const pending=apartments.filter(b=>b.complex==='힐스테이트 화순 2차')
+  assert.equal(pending.length,3)
+  for(const b of pending){
+    assert.equal(b.name,b.complex)
+    assert.ok(draw(b).labels.every(l=>l.text===b.complex))
+  }
+})
+
 test('only apartment footprints receive tower labels within 1.5 metres',()=>{
   const a=at(1103,198.5)
   assert.equal(towerProfile(a).number,205)

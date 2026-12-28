@@ -9,12 +9,18 @@ import {buildRexton,rextonSpec} from './rexton.js'
 import {buildMorning,morningSpec} from './morning.js'
 import {buildSportage,sportageSpec} from './sportage.js'
 import {registrationFor,buildPlates} from './registration.js'
-import {vehicleField,flatbed,isExotic} from './fleet.js'
+import {vehicleField,flatbed,isExotic,isAircraft,isSpecial} from './fleet.js'
+import {drawAircraftParts} from './aircraft-models.js'
+import {drawGroundParts} from './special-ground.js'
+import {drawSpecialCockpit} from './special-cockpit.js'
+import {buildTaxiTrim} from './taxi-trim.js'
 import {finishNormals} from './finish.js'
 import {buildRoadsterWing} from './roadster.js'
 import {buildPoliceCar} from './police-car.js'
 import {showCars,buildShowWheel} from './show-cars.js'
-import {buildCockpit} from './cockpit.js'
+import {drawDigits} from './cockpit-trim.js'
+import {buildCockpit,cabinProfile} from './cockpit.js'
+import {convertibles,drawCanopy} from './convertibles.js'
 
 export const specs={...carSpec,x5:x5Spec,countryman:countrymanSpec,rexton:rextonSpec,
   morning:morningSpec,sportage:sportageSpec,bus:busSpec,...vehicleField('spec')}
@@ -38,8 +44,12 @@ const m4Paints=['#00836b','#dce92d','#eae9e4','#17191d','#a7abad','#2253a1','#aa
 const m4Names=['아일 오브 맨 그린','상파울루 옐로','알파인 화이트','블랙 사파이어','브루클린 그레이','포르티마오 블루','토론토 레드','탄자나이트 블루']
 const rocketPaints=['#eeefeb','#b61528','#24292e','#98a5ac','#172e60','#54585c','#bd9044','#12695c']
 const rocketNames=['아노 화이트','울트라 레드','제트 블랙','티타늄 실버','딥 블루','스텔스 그레이','샴페인 골드','레이싱 그린']
-export const paintOptions=type=>type==='roadster'?[rocketPaints,rocketNames]:type==='m4'?[m4Paints,m4Names]:isExotic(type)?[rarePaints,rareNames]:[paints,paintNames]
+const militaryPaints=['#667154','#897c60','#424d3b','#46505a','#9c9d80','#b59e75']
+const militaryNames=['올리브 그린','모래빛 카키','딥 포레스트','철회색','세이지','사막색']
+export const paintOptions=type=>type==='tank'||type==='apc'?[militaryPaints,militaryNames]:type==='roadster'?[rocketPaints,rocketNames]:type==='m4'?[m4Paints,m4Names]:isExotic(type)?[rarePaints,rareNames]:[paints,paintNames]
 const signature={
+  tank:[0,0,1,2,3,4,5],apc:[0,0,1,2,3,4,5],bike:[7,11,0,1,10],
+  plane:[1,1,1,9,11,10],helicopter:[10,1,11,7,3],dawn:[0,4,1,6],m4c:[6,1,7,11],cabrio:[7,1,10,4],
   revuelto:[5,5,7,6,1,11],sf90:[4,4,4,6,2,0],aventador:[7,5,11,6,1,8],f40:[4,4,4,4,6,0],urus:[6,6,5,1,0,3,7],
   phantom:[0,0,1,1,2,3,11],continental:[10,10,4,3,1,9],dbs:[2,10,3,0,4],amggt:[3,2,5,7,1],
   gt3rs:[1,1,2,9,4,6],mclaren:[5,5,9,8,1],fordgt:[9,9,8,4,2],r8:[2,9,3,4,6],
@@ -140,19 +150,26 @@ export class Actors {
     return this.cache.get(key)
   }
   cockpit(v,seat){
+    if(isSpecial(v.type))return drawSpecialCockpit(this,v,seat)
     const key=v.type+v.color
     if(this.interior?.key!==key){
       if(this.interior)for(const part of this.interior.parts)this.r.dispose(part)
-      const h=specs[v.type].height||1.5
-      const kind=v.type==='bus'||v.type==='semi'?'bus':h<1.39?'sport':h>1.61?'suv':'car'
-      const {cabin,wheel,needle,wheelPivot,needlePivot}=buildCockpit(kind,v.color)
-      this.interior={key,wheelPivot,needlePivot,parts:[cabin,wheel,needle].map(m=>this.r.upload(m))}
+      const spec=specs[v.type],kind=cabinProfile(v.type,spec.height)
+      const {cabin,wheel,needle,wheelPivot,needlePivot,digitPivot,digitPitch,digits}=buildCockpit(kind,v.color,spec,Object.hasOwn(convertibles,v.type))
+      this.interior={key,wheelPivot,needlePivot,digitPivot,digitPitch,parts:[cabin,wheel,needle,...digits].map(m=>this.r.upload(m))}
     }
-    const {parts,wheelPivot,needlePivot}=this.interior
+    if(v.canopy>0&&Object.hasOwn(convertibles,v.type)){
+      const spec=specs[v.type],eye=spec.height-.285
+      const body=multiply(seat,pose(spec.width*.21,-eye,spec.length*.043))
+      drawCanopy(this,v,body,0,true)
+    }
+    const {parts,wheelPivot,needlePivot,digitPivot,digitPitch}=this.interior
     const rotate=(p,a)=>multiply(seat,pose(p[0],p[1],p[2],0,0,a))
     this.r.push(parts[0],seat,false)
     this.r.push(parts[1],rotate(wheelPivot,-v.steer*2.38),false)
-    this.r.push(parts[2],rotate(needlePivot,2.27-4.54*clamp(Math.abs(v.speed)*3.6/260,0,1)),false)
+    const speed=Math.min(999,Math.round(Math.abs(v.speed)*3.6))
+    this.r.push(parts[2],rotate(needlePivot,2.27-4.54*clamp(speed/260,0,1)),false)
+    drawDigits(this.r,seat,parts,3,digitPivot,digitPitch,speed)
   }
   shadow(model,w,l,spec=undefined) {
     const m=this.geometry('shade'+w+'x'+l+'@'+(spec?.axleFront||0),m=>{
@@ -165,7 +182,7 @@ export class Actors {
     })
     this.r.contacts.push({model,mesh:m})
   }
-  vehicle(v,hero=false,dist=0){
+  vehicle(v,hero=false,dist=0,occupied=hero){
     const {x,z,heading,type,color}=v,spec=specs[type]
     const isBus=type==='bus',police=v.patrol===true
     const key=police?'patrol':isBus?'bus'+v.route+v.destination:type+color
@@ -186,13 +203,18 @@ export class Actors {
     },police?'patrol':type)
     const flying=!!(v.flight||v.fall)
     const model=vehicleFrame(this.w,v)
-    const body=!flying&&(hero||v.impact)?multiply(model,pose(0,0,0,0,v.pitch||0,v.roll||0)):model
+    const body=!flying&&(hero||v.impact||type==='bike'&&occupied)?multiply(model,pose(0,0,0,0,v.pitch||0,v.roll||0)):model
     this.r.push(mesh,body,dist<100,v.braking?1:0,v.damage)
     if(type==='roadster'&&v.wing>.02){
       const wing=this.geometry('wing-'+color,m=>buildRoadsterWing(m,color),'roadster-wing')
       this.r.push(wing,multiply(body,pose(0,.83+.30*v.wing,2.05+.045*v.wing,0,-.12*v.wing)),true)
     }
-    if(hero||dist<40){
+    if(Object.hasOwn(convertibles,type))drawCanopy(this,v,body,dist)
+    if(type==='sport'&&v.taxi){
+      const trim=this.geometry('taxi-trim',m=>buildTaxiTrim(m,this.atlas.writer(m)))
+      this.r.push(trim,body,dist<80,0,v.damage)
+    }
+    if(!isSpecial(type)&&(hero||dist<40)){
       const number=v.registration??=registrationFor(type,v.route,police)
       const plateId=type+'|'+number
       let plate=this.plates.get(plateId)
@@ -215,6 +237,11 @@ export class Actors {
     if(v.flight&&v.flight.height<5&&v.flight.mode!=='ramp'&&v.flight.mode!=='loop'){
       const under=groundPose(this.w,x,z,heading,Math.max(0,v.lift-v.flight.height),spec)
       this.shadow(under,spec.width,spec.length)
+    }
+    if(isSpecial(type)){
+      if(isAircraft(type))drawAircraftParts(this,v,body,dist)
+      else drawGroundParts(this,v,body,dist,occupied)
+      return body
     }
     if(Object.hasOwn(showCars,type)){
       for(const side of [-1,1]){

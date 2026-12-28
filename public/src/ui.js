@@ -5,14 +5,14 @@ import {vehicleNames,paintOptions,randomPaint,garageId,garageCar} from './actors
 import {registrationFor,normalizePlate,platePreferences} from './registration.js'
 import {SPAWN} from './driver.js'
 import {skies} from './renderer.js'
-import {fleet,electricCar,isExotic} from './fleet.js'
+import {fleet,specialFleet,isSpecial,isAircraft,isConvertible,canLoop,electricCar,isExotic} from './fleet.js'
 import {collectionSize,fullName} from './discoveries.js'
 import {onSkidpad} from './practice-nav.js'
 import {onRocketPad,nearRocketPad} from './rocket-pad.js'
 import {showNames,shows} from './rocket-show.js'
 
 const garageModels={
-  sport:{make:'기아',year:'2021 · DL3'},police:{make:'기타',year:'112 · 순찰차'},...fleet,
+  sport:{make:'기아',year:'2021 · DL3'},police:{make:'기타',year:'112 · 순찰차'},...fleet,...specialFleet,
   sportage:{make:'기아',year:'4세대 · QL'},morning:{make:'기아',year:'2세대 · TA'},
   x5:{make:'기타',year:'2024 · G05'},rexton:{make:'기타',year:'2022 · Q250'},countryman:{make:'기타',year:'2022 · F60'},
   sedan:{make:'기타',year:'SEDAN'},compact:{make:'기타',year:'COMPACT'},suv:{make:'기타',year:'SUV'},
@@ -44,8 +44,8 @@ const pad=n=>String(n).padStart(2,'0')
 const write=(id,value)=>{const e=el(id);if(e.textContent!==value)e.textContent=value}
 const btn=(text,action,primary=false)=>'<button class="btn '+(primary?'primary':'')+'" data-action="'+action+'">'+text+'</button>'
 const escapeText=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
-const bindings=[['W A S D','주행 · 걷기'],['Shift','부스트 · 달리기'],['Space','핸드브레이크 · 점프'],['조향 + Space','주행 중 드리프트'],['F','승하차'],['R / T','도로 복귀 · 차체 수리'],['드래그 / 휠','시점 회전 · 확대'],['C / V','1인칭 등 시점 변경 · 뒤 보기'],['H / N','경적 또는 순찰차 사이렌 · 음향'],['B / P','날씨 · 사진 모드'],['M / J / G','지도 · 미션 · 차고']]
-bindings.push(['X','시연장 근처에서 360° 루프 출발선으로'],['E / Q','로드스터 이착륙 · 킥플립'],['Shift / Space','비행 중 상승 · 하강'],['1 / 2 / 3 / 4','시연 코스 변경'])
+const bindings=[['W A S D','주행 · 걷기'],['Shift','부스트 · 달리기'],['Space','핸드브레이크 · 점프'],['조향 + Space','주행 중 드리프트'],['F','승하차'],['R / T','도로 복귀 · 차체 수리'],['드래그','시점 회전'],['C / V','1인칭 등 시점 변경 · 뒤 보기'],['H / N','경적 또는 순찰차 사이렌 · 음향'],['B / P','날씨 · 사진 모드'],['M / J / G','지도 · 미션 · 차고']]
+bindings.push(['O','정차 후 오픈카 지붕 열기 · 닫기'],['X','시연장 근처에서 360° 루프 출발선으로'],['E / Q','이착륙 · 로드스터 킥플립'],['Shift / Space','비행 중 상승 · 하강'],['1 / 2 / 3 / 4','시연 코스 변경'])
 function makeDial(){
   const pt=(f,r)=>{const a=(148+244*f)*Math.PI/180;return [125+r*Math.cos(a),122+r*Math.sin(a)].join(' ')}
   let html=''
@@ -80,7 +80,7 @@ export class UI {
       if(d.action)game.action(d.action)
       if(d.tab)this.open(d.tab)
       if(d.place&&this.select(this.j.places.find(p=>p.id===d.place)))this.maps.center(this.pick)
-      if(d.start){this.close();this.j.start(d.start)}
+      if(d.start&&!game.games?.mode){this.close();this.j.start(d.start)}
       if(d.vehicle)this.selectCar(d.vehicle)
       if(d.paint)this.selectCar(this.vehicle,d.paint)
       if(d.make)this.filterMake(d.make)
@@ -106,6 +106,7 @@ export class UI {
     el('sound').setAttribute('aria-label',label);el('sound').title=label+' (N)'
   }
   open(tab) {
+    if(tab==='garage'&&this.g.games?.mode)tab='missions'
     this.g.input?.clear()
     this.tab=tab;this.g.paused=true
     el('overlay').hidden=false
@@ -151,7 +152,7 @@ export class UI {
       const driftHint=matchMedia('(pointer:coarse)').matches?'조향하며 드리프트 버튼을 길게 누르세요':'조향하며 Space를 길게 누르세요'
       write('pickHint',p.id==='practice'?'고가를 건너면 한양립스 앞 연습 코스로 이어집니다':
         p.id==='drift'?'시속 25km 이상에서 '+driftHint:
-        p.id==='loop'?'시속 25km 이상으로 직진하면 트랙을 따라 한 바퀴 돕니다':
+        p.id==='loop'?'직접 조향하며 가속하세요. 속도가 부족하면 트랙에서 떨어집니다':
         p.offset>5?'가까운 도로로 '+formatDistance(p.offset)+' 이동했습니다':'지도에서 원하는 출발 지점을 눌러 보세요')
       el('selected').innerHTML='<div><div class="kicker">출발 위치</div><h2>'+escapeText(p.name)+'</h2><p>화순읍 · '+escapeText(ri)+desc+'</p></div>'
       write('placeCount',this.j.places.length+'곳')
@@ -174,9 +175,18 @@ export class UI {
     return true
   }
   missions(){
-    const j=this.j
+    const j=this.j,play=this.g.games
+    if(play?.mode){
+      const help=play.cab?'노란 표시에서 승객을 태우고 초록 표시에서 내려 주세요. 두 곳 모두 1초간 정차해야 합니다.':'순찰차가 다른 참가 차에 부딪치면 술래가 바뀝니다. 바뀐 후 3초간은 태그할 수 없습니다.'
+      el('pane').innerHTML='<div class="kicker">HWASUN DRIVE</div><h2>'+play.title+'</h2><p>'+help+'</p>'+
+        '<p>'+(play.mode==='solo'?'연습 시간은 메뉴에서도 흐릅니다.':'참가자와 순위는 온라인 메뉴에서 볼 수 있습니다. 경기 시간은 계속 흐릅니다.')+'</p>'+
+        '<div class="buttons">'+btn('계속 주행','resume',true)+(play.mode==='solo'?btn('다시 연습','soloTaxi'):btn('참가 현황','room'))+btn('대결 종료','quitMatch')+'</div>'
+      return
+    }
     el('pane').innerHTML='<div class="kicker">CHALLENGES</div><h2>화순읍 미션</h2><p>선택한 코스의 출발 지점으로 이동합니다. 최고 기록은 이 기기에 저장됩니다.</p>'+
       (j.active?'<div class="buttons">'+btn('미션 계속','resume',true)+btn('미션 종료','cancel')+'</div>':'')+
+      '<div class="matchChoices"><section><small>온라인 · 2–10명</small><h3>순찰차 술래잡기</h3><p>한양립스 서킷에서 출발합니다. 순찰차와 부딪치면 다음 술래! 3초간 다시 잡히지 않습니다.</p><div>'+btn('술래잡기 참가','joinTag',true)+'</div></section>'+
+      '<section><small>3분 · 운행 수입 순위</small><h3>화순 택시 대결</h3><p>광덕로에서 출발해 승객을 목적지까지 데려다주세요. 탈 때와 내릴 때 1초씩 정차하세요.</p><div>'+btn('온라인 대결','joinTaxi',true)+btn('혼자 연습','soloTaxi')+'</div></section></div>'+
       '<div class="row"><span class="num">↗</span><div><h3>로드스터 시연장</h3><p>한양립스 서킷 옆에서 차량 5대를 뛰어넘고 수직 램프에 도전하세요.</p><small>킥플립　·　수직 램프　·　0–60 mph</small></div>'+btn('시연','show')+'</div>'+
       j.missions.map((m,i)=>'<div class="row"><span class="num">'+pad(i+1)+'</span><div><h3>'+m.title+'</h3><p>'+m.desc+'</p><small>'+m.kind+'　·　'+m.targets.length+'개 지점　·　목표 '+clockText(m.goal)+(j.records[m.id]?'　·　최고 '+clockText(j.records[m.id]):'')+'</small></div><button class="btn '+(i===0?'primary':'')+'" data-start="'+m.id+'">'+(m===j.active?'다시 시작':'시작')+'</button></div>').join('')
   }
@@ -190,11 +200,11 @@ export class UI {
     this.garageAngle=Math.PI+.82
     this.garagePaints=new Map([[this.vehicle,this.color]])
     const entries=Object.entries(garageModels)
-    const groups=['전체','현대','기아','기타','전기','희귀']
+    const groups=['전체','현대','기아','기타','전기','희귀','오픈카','특수']
     const count=this.g.finds.found.size
     const carButtons=entries.map(([id,car])=>{
       const rare=isExotic(id),locked=!this.g.finds.available(id)
-      const label=rare?car.make+(locked?' · 미등록':' · 보유'):car.year
+      const label=isConvertible(id)?car.make:rare?car.make+(locked?' · 미등록':' · 보유'):car.year
       return '<button class="choice'+(rare?' exotic':'')+'" data-vehicle="'+id+'" aria-pressed="false"><small>'+label+'</small>'+vehicleNames[id]+'</button>'
     }).join('')
     const makes=groups.map((name,i)=>{
@@ -269,7 +279,7 @@ export class UI {
   }
   filterMake(make){
     const matches=id=>make==='전체'||(make==='희귀'?isExotic(id):make==='전기'?electricCar(id):
-      make==='기타'?!isExotic(id)&&!['현대','기아'].includes(garageModels[id].make):garageModels[id].make===make)
+      make==='오픈카'?isConvertible(id):make==='기타'?!isExotic(id)&&!isConvertible(id)&&!isSpecial(id)&&!['현대','기아'].includes(garageModels[id].make):garageModels[id].make===make)
     document.querySelectorAll('[data-make]').forEach(b=>b.setAttribute('aria-pressed',String(b.getAttribute('data-make')===make)))
     el('vehicleList').querySelectorAll('button').forEach(b=>b.hidden=!matches(b.dataset.vehicle))
     if(!matches(this.vehicle))this.selectCar(Object.keys(garageModels).find(matches))
@@ -285,10 +295,11 @@ export class UI {
     const rare=isExotic(id),locked=!this.g.finds.available(id)
     this.vehicle=id
     const rocket=id==='roadster'
-    this.color=id==='police'?garageCar(id,paint).color:paint??this.garagePaints.get(id)??this.g.finds.found.get(id)??randomPaint(id,rare||id==='m4'||rocket?0:Math.random())
+    this.color=id==='police'?garageCar(id,paint).color:paint??this.garagePaints.get(id)??this.g.finds.found.get(id)??randomPaint(id,rare||id==='m4'||rocket||isSpecial(id)||isConvertible(id)?0:Math.random())
     this.garagePaints.set(id,this.color)
     if(!this.numbers.has(id))this.numbers.set(id,registrationFor(id,'220'))
     this.number=platePreferences.get(id)??this.numbers.get(id)
+    el('modelPlate').closest('details').hidden=isSpecial(id)
     const plateInput=/** @type {HTMLInputElement} */(el('plateText'))
     plateInput.value=this.number
     plateInput.setAttribute('aria-invalid','false')
@@ -300,7 +311,7 @@ export class UI {
     el('modelPlate').classList.toggle('electric',electricCar(id))
     const box=el('vehiclePaint')
     box.hidden=id==='bus'||id==='police'
-    const range=rare?'rare':id==='m4'||rocket?id:'normal'
+    const range=id==='tank'||id==='apc'?'military':rare?'rare':id==='m4'||rocket?id:'normal'
     if(box.dataset.range!==range){
       const [colors,names]=paintOptions(id)
       box.dataset.range=range
@@ -313,8 +324,11 @@ export class UI {
     el('pane').querySelector('button[data-action="repair"]').toggleAttribute('hidden',rocket)
     el('pane').querySelector('button[data-action="show"]').toggleAttribute('hidden',!rocket)
     const loop=el('pane').querySelector('[data-action="loop"]')
-    loop.toggleAttribute('hidden',locked);loop.toggleAttribute('disabled',locked)
-    write('garageNote',id==='police'?'H 키나 모바일 사이렌 버튼으로 사이렌을 켜고 끌 수 있습니다.':rocket?'자유 주행 중 이륙과 킥플립이 가능합니다. 시연장은 한양립스 서킷 옆에 있습니다.':
+    loop.toggleAttribute('hidden',locked||!canLoop(id));loop.toggleAttribute('disabled',locked||!canLoop(id))
+    write('garageNote',id==='plane'?'활주로에서 가속을 유지하면 76 km/h에 이륙합니다. E 또는 착륙 버튼으로 내려오세요.':
+      id==='helicopter'?'E 또는 이륙 버튼으로 출발하세요. 비행 중에는 부스트로 상승, 드리프트로 하강합니다.':
+      id==='tank'?'정차한 상태에서도 좌우로 조향하면 제자리에서 회전합니다.':
+      isConvertible(id)?'정차 후 O 키나 지붕 버튼으로 지붕을 열고 닫을 수 있습니다.':id==='police'?'H 키나 모바일 사이렌 버튼으로 사이렌을 켜고 끌 수 있습니다.':rocket?'자유 주행 중 이륙과 킥플립이 가능합니다. 시연장은 한양립스 서킷 옆에 있습니다.':
       locked?'지도에서 금색 자동차를 찾으세요. 85m 안에서 H를 누르거나 차량 알림을 누르면 멈춥니다.':'차량을 바꾸면 미션이 끝나고 가까운 도로로 이동합니다.')
     for(const b of el('pane').querySelectorAll('button[data-vehicle],button[data-paint]')){
       const active=b.getAttribute('data-vehicle')===id||b.getAttribute('data-paint')===this.color
@@ -324,8 +338,8 @@ export class UI {
   }
   settings(){
     const controls=matchMedia('(pointer:coarse)').matches?[
-      ['조이스틱 ↕','가속 · 제동 및 후진'],['조이스틱 ↔','차량 조향'],['도보 조이스틱','밀어서 이동 · 거리로 속도 조절'],
-      ['오른쪽 페달','가속 · 브레이크로 정차'],['드리프트','주행 중 좌우로 조향하며 길게 누르기'],['360° 루프','시연장 또는 차고에서 선택 · 가속 페달로 진입'],['화면 드래그','시점 회전'],['하차 · 탑승','정차 후 차량에서 내리거나 타기']
+      ['지붕 버튼','정차 후 오픈카 지붕 개폐'],['조이스틱 ↕','가속 · 제동 및 후진'],['조이스틱 ↔','차량 조향'],['도보 조이스틱','밀어서 이동 · 거리로 속도 조절'],
+      ['오른쪽 페달','가속 · 브레이크로 정차'],['드리프트','주행 중 좌우로 조향하며 길게 누르기'],['360° 루프','직접 가속 · 조향 · 제동 / 다시 버튼으로 재도전'],['화면 드래그','시점 회전'],['하차 · 탑승','정차 후 차량에서 내리거나 타기']
     ]:bindings
     el('pane').innerHTML='<div class="kicker">PAUSED</div><h2>잠시 정차 중</h2><div class="settings"><div><h3>조작 방법</h3>'+controls.map(([k,v])=>'<div class="binding"><kbd>'+k+'</kbd><b>'+v+'</b></div>').join('')+'</div><div><h3>시간과 날씨</h3><div class="choices">'+skies.map((s,i)=>'<button data-sky="'+i+'" class="btn '+(this.g.weather===i?'selected':'')+'">'+s.name+'</button>').join('')+'</div><h3>게임 설정</h3><div class="choices">'+btn(this.g.sound.enabled?'소리 끄기':'소리 켜기','sound')+btn('화질 '+(this.g.ren.quality?'높음':'절전'),'quality')+btn('순찰차 추격 '+(this.g.patrol.enabled?'켜짐':'꺼짐'),'patrol')+btn('사진 모드','photo')+btn('도로 복귀','reset')+btn('전체 화면','fullscreen')+'</div><p>전남광주통합특별시 화순군 화순읍<br>69.46 km² · 실제 도로 기반의 게임용 재구성</p><a href="/credits.html" target="_blank" rel="noopener">지도·지형 자료와 저작권 안내 ↗</a></div></div><div class="buttons">'+btn('계속 주행','resume',true)+(this.j.target?btn('경로 종료','cancel'):'')+'</div>'
   }
@@ -334,7 +348,7 @@ export class UI {
     const badge=/** @type {HTMLButtonElement} */(el('rareCar')),pin=el('rarePin')
     if(!badge||!pin)return
     const d=car?distance(p,car):Infinity
-    const visible=car&&!p.demo&&!p.flight&&!car.done&&!car.impact&&d<(car.path?115:140)&&Math.abs((car.lift||0)-(p.lift||0))<2.4
+    const visible=!this.g.games?.mode&&car&&!p.demo&&!p.flight&&!car.done&&!car.impact&&d<(car.path?115:140)&&Math.abs((car.lift||0)-(p.lift||0))<2.4
     badge.hidden=!visible
     if(!visible){pin.hidden=true;return}
     const enter=p.walking&&p.nearCar()===car
@@ -380,16 +394,20 @@ export class UI {
   rocketHUD(){
     const p=this.p,d=p.demo,f=p.flight
     const looping=f?.mode==='loop'
-    const free=p.type==='roadster'&&!looping&&!p.walking&&!d&&!p.fall&&!p.wreck
+    const air=isAircraft(p.type)
+    const free=(air||p.type==='roadster')&&!looping&&!p.walking&&!d&&!p.fall&&!p.wreck
     const flying=free&&!!f
-    const invite=!d&&!p.fall&&!p.wreck&&!this.j.target&&nearRocketPad(p)&&el('rareCar').hidden
+    const invite=!this.g?.games?.mode&&canLoop(p.type)&&!d&&!p.fall&&!p.wreck&&!this.j.target&&nearRocketPad(p)&&el('rareCar').hidden
     if(this.invite!==invite){this.invite=invite;el('stageInvites').hidden=!invite}
-    const mode=looping?'loop':d?d.id:flying?'fly':free?'car':''
+    const canopy=isConvertible(p.type)&&!p.walking&&!p.wreck&&!p.fall&&!f
+    el('roofToggle').hidden=!canopy
+    if(canopy)write('roofLabel',p.canopyTarget?'지붕 열기':'지붕 닫기')
+    const mode=looping||p.fall?.loop?'loop':d?d.id:flying?'fly':free?'car':''
     if(mode!==this.rocketMode){
       this.rocketMode=mode
       el('hud').classList.toggle('showing',!!d)
       el('hud').classList.toggle('flying',flying)
-      el('hud').classList.toggle('looping',looping)
+      el('hud').classList.toggle('looping',mode==='loop')
       el('showPanel').hidden=el('showActions').hidden=!d
       el('flightPanel').hidden=!free
       el('altitude').hidden=!flying
@@ -406,7 +424,8 @@ export class UI {
     }
     if(free){
       const landing=f?.mode==='landing',busy=f?.mode==='stunt'||f?.flip>0
-      write('flightLabel',landing?'착륙 취소':f?'착륙':'이륙')
+      el('freeFlip').hidden=air
+      write('flightLabel',landing?'착륙 취소':f?'착륙':p.type==='plane'?'활주 이륙':'이륙')
       el('takeOff').toggleAttribute('disabled',busy)
       el('freeFlip').toggleAttribute('disabled',busy||landing)
       if(f)write('altitude','고도 '+Math.max(0,f.height).toFixed(1)+' m')
@@ -469,7 +488,7 @@ export class UI {
         el('alertBar').style.width=(100*patrol.progress)+'%'
       }
       if(!p.demo)this.maps.mini(p,g.cam)
-      el('hud').classList.toggle('moving',Math.abs(p.speed)>3.5)
+      el('hud').classList.toggle('moving',Math.abs(p.speed)>3.5||!!g.cam.seat)
     }
     const speed=Math.round(Math.abs(p.speed)*3.6)
     const ride=p.flight?.mode==='loop'?p.flight.ride:null
@@ -490,9 +509,9 @@ export class UI {
       write('driftMetres',Math.floor(p.driftDistance)+' m')
     }
     const electric=electricCar(p.type)||p.type==='bus'
-    const m4=p.type==='m4'&&g.sound.vehicle==='m4'
+    const m4=(p.type==='m4'||p.type==='m4c')&&g.sound.vehicle===p.type
     const gear=m4?g.sound.gear+1:Math.min(6,Math.floor(speed/33)+1)
-    write('digits',String(speed));write('gear',p.speed<-.05?'R':electric||speed<2?'D':String(gear))
+    write('digits',String(speed));write('gear',isAircraft(p.type)?(p.flight?'AIR':'GND'):p.speed<-.05?'R':electric||speed<2?'D':String(gear))
     const rpm=m4?g.sound.rpm/8000*100:electric?clamp(speed*.43+p.throttle*15,0,98):speed===0?11:19+((speed%33)/33)*68
     el('rpm').setAttribute('stroke-dasharray',rpm+' 100')
     el('power').style.width=(p.boost*100)+'%'
@@ -502,7 +521,7 @@ export class UI {
     el('flag').hidden=!dest
     if(j.target){
       write('navName',j.target.name)
-      write('navInfo',j.active?j.instruction+'  ·  '+clockText(j.elapsed):'목적지 안내')
+      write('navInfo',j.target.taxi?(g.games.instruction||'1초 정차'):j.active?j.instruction+'  ·  '+clockText(j.elapsed):'목적지 안내')
       write('navDistance',formatDistance(j.remaining))
       write('turn',j.turnDistance<80?(j.turn>0?'↱':'↰'):'↑')
     }

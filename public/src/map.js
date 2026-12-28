@@ -13,6 +13,7 @@ const roadColors=['#6d7c72','#74817e','#98a29b','#c5c4ac','#dbd7bd','#e4ddbd'];
 const symbols={
   practice:'M-3 5V-5H4L2-2L4 1H-3M-1-5V1M1-5V1M-3-2H2',
   drift:'M4.2-2.3A4.8 4.8 0 1 0 4 2.7M4.2-5V-2H1.2M1 0A1 1 0 1 1-1 0A1 1 0 1 1 1 0',
+  bu5:'M-5 5V-3H0V5M0 5V-5H4V5M-3 0H-1M-3 2H-1M1-2H3M1 1H3',
   hanyang:'M-4 5V-3H0V5M0 5V-5H4V5M-5 5H5M-3 0H-1M1-2H3M1 1H3',
   nanum:'M0-5V5M-3.5-1.8H3.5',
   lips105:'M-4 5V-5H4V5M-1.4 5V1H1.4V5M-2-2H-1M1-2H2',
@@ -63,23 +64,44 @@ function label(g,text,x,y,size,color,align='left',weight=650){
   g.lineWidth=3.5;g.strokeStyle='#19242a';g.lineJoin='round';g.strokeText(text,x,y);
   g.fillStyle=color;g.fillText(text,x,y);
 }
-export function driverMarkers(online,v){
+// Intersect the bearing with the inset map frame. The nose points toward
+// the actual off-screen vehicle even when the map rotates with the camera.
+function edgePoint(x,y,v){
+  const dx=x-v.cx,dy=y-v.cy
+  const tx=dx===0?Infinity:((dx>0?v.w-13:13)-v.cx)/dx
+  const ty=dy===0?Infinity:((dy>0?v.h-13:13)-v.cy)/dy
+  const t=Math.min(tx,ty)
+  return [v.cx+dx*t,v.cy+dy*t]
+}
+export function driverMarkers(online,v,mini=false){
   if(!online?.id)return []
   const positions=new Map(online.dots)
   for(const [id,p] of online.peers)if(p.ready)positions.set(id,p)
-  const result=[]
+  const result=[],tag=online.tag
+  const chasing=mini&&tag?.it&&tag.players.some(o=>o.id===online.id)
   for(const [id,p] of positions){
     if(id===online.id)continue
     const [x,y]=project(p.x,p.z,v)
-    if(x>=0&&y>=0&&x<=v.w&&y<=v.h)result.push({id,x,y,name:p.name})
+    const rival=chasing&&(id===tag.it||online.id===tag.it&&tag.players.some(o=>o.id===id))
+    if(rival&&(x<13||y<13||x>v.w-13||y>v.h-13)){
+      const [ex,ey]=edgePoint(x,y,v)
+      result.push({id,x:ex,y:ey,name:p.name,edge:Math.atan2(y-v.cy,x-v.cx)})
+    }else if(x>=0&&y>=0&&x<=v.w&&y<=v.h)result.push({id,x,y,name:p.name})
   }
   return result
 }
 function paintDrivers(g,v,online,mini){
-  for(const {x,y,name} of driverMarkers(online,v)){
-    g.beginPath();g.arc(x,y,mini?4.7:6,0,Math.PI*2);g.fillStyle='#57ebff';g.fill()
+  for(const {id,x,y,name,edge} of driverMarkers(online,v,mini)){
+    const it=id===online.tag?.it
+    g.beginPath()
+    if(edge!==undefined){
+      g.save();g.translate(x,y);g.rotate(edge)
+      g.moveTo(9,0);g.lineTo(-5,-6);g.lineTo(-2,0);g.lineTo(-5,6);g.closePath()
+      g.restore()
+    }else g.arc(x,y,it?(mini?6:8):(mini?4.7:6),0,Math.PI*2)
+    g.fillStyle=it?'#ff4a4a':'#57ebff';g.fill()
     g.strokeStyle='#0d2838';g.lineWidth=2;g.stroke()
-    if(!mini&&name)label(g,name,x,y-15,13,'#87f3fe','center',800)
+    if(!mini&&name)label(g,it?'술래 · '+name:name,x,y-15,13,it?'#ff9084':'#87f3fe','center',800)
   }
 }
 function playerArrow(g,px,py,angle,size){
@@ -101,10 +123,8 @@ export function rareCarMarkers(v,player,small){
     const edge=x<13||y<13||x>v.w-13||y>v.h-13
     if(edge){
       if(!small||car!==active)return
-      const tx=dx===0?Infinity:((dx>0?v.w-13:13)-v.cx)/dx
-      const ty=dy===0?Infinity:((dy>0?v.h-13:13)-v.cy)/dy
-      const t=Math.min(tx,ty)
-      x=v.cx+dx*t;y=v.cy+dy*t
+      const edgePos=edgePoint(x,y,v)
+      x=edgePos[0];y=edgePos[1]
     }else if(small&&d<17){
       x=v.cx+(d?dx/d:1)*17;y=v.cy+(d?dy/d:0)*17
     }
@@ -146,6 +166,17 @@ function poi(g,p,x,y,selected,small){
   g.stroke(iconPaths.get(p.id));g.restore();
 }
 
+// Label a whole estate once. Use the centre of its towers, not individual units.
+export function estateLabels(buildings){
+  const groups=new Map()
+  for(const b of buildings){
+    if(!b.complex)continue
+    const q=groups.get(b.complex)||{name:b.complex,x:0,z:0,count:0}
+    q.x+=b.x;q.z+=b.z;q.count++;groups.set(b.complex,q)
+  }
+  return [...groups.values()].sort((a,b)=>b.count-a.count).map(p=>({...p,x:p.x/p.count,z:p.z/p.count}))
+}
+
 export class Maps {
   constructor(world,journey,miniCanvas,fullCanvas,onPick,invalid=()=>{}){
     this.online=null
@@ -157,6 +188,7 @@ export class Maps {
     this.land=data.land.map(([type,p])=>({...feature(p,true),type}));
     this.roads=world.streets.map(({path,kind,width})=>({...feature(path),kind,width})).sort((a,b)=>a.kind-b.kind);
     this.buildings=data.buildings.map(b=>feature(b[6],true));
+    this.estates=estateLabels(world.buildings||[])
     this.rivers=data.rivers.map(([,width,p])=>({...feature(p),width}));
     this.rail=data.rail.filter(([tunnel])=>!tunnel).map(([,p])=>feature(p));
     this.tiles=new Map();this.tileRatio=Math.min(1.5,window.devicePixelRatio||1);
@@ -359,6 +391,16 @@ export class Maps {
         label(g,text,start,y,size,p.id===active?lime:paper);hit.label=[start-2,y-9,end+2,y+9];boxes.push(hit.label);break;
       }
     }
+    if(this.scale>=.36)for(const p of this.estates){
+      if(this.hit.some(hit=>hit.label&&hit.p.name===p.name))continue
+      const [x,y]=project(p.x,p.z,v)
+      if(x<16||y<10||x>w-16||y>h-10)continue
+      g.font='650 11px '+font
+      const dx=g.measureText(p.name).width/2+4
+      if(x<dx||x>w-dx||!free(x-dx,y-9,x+dx,y+9))continue
+      label(g,p.name,x,y,11,'#c0d1da','center')
+      boxes.push([x-dx,y-9,x+dx,y+9])
+    }
     for(const p of this.w.villages){
       const [x,y]=project(p.x,p.z,v);if(x<24||y<14||x>w-24||y>h-14)continue;
       if(!free(x-24,y-10,x+24,y+10))continue;
@@ -390,6 +432,7 @@ export class Maps {
     const pinch=()=>{const [a,b]=[...this.pointers.values()];return {
       x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};};
     element.addEventListener('wheel',e=>{
+      if(e.defaultPrevented)return
       e.preventDefault();e.stopPropagation();const p=local(e);
       this.zoomAt(Math.exp(-clamp(e.deltaY*(e.deltaMode===1?14:1),-180,180)*.0028),p.x,p.y);
     },{passive:false});

@@ -12,14 +12,22 @@ import {hypercars} from './hypercars.js'
 import {m4} from './m4.js'
 import {roadster} from './roadster.js'
 import {showCars} from './show-cars.js'
+import {aircraft} from './aircraft-models.js'
+import {groundSpecials} from './special-ground.js'
+import {convertibles} from './convertibles.js'
 
 // Geometry, dimensions, plate locations and driving parameters travel together.
 export const regularFleet={m4,...hyundaiSedans,...koreanSuvs,...urbanCars,casper,...koreanTrucks,...teslaCars,...koreanElectric}
 export const exotics={...italianExotics,...trackSpecials,...britishGrand,...hypercars}
 export const isExotic=type=>Object.hasOwn(exotics,type)
 // The demonstration car has its own bay at the circuit, outside the commuter pool.
-export const fleet={roadster,...showCars,...regularFleet,...exotics}
-export const vehicleField=field=>Object.fromEntries(Object.entries(fleet).map(([id,car])=>[id,car[field]]))
+export const fleet={roadster,...showCars,...regularFleet,...exotics,...convertibles}
+export const specialFleet={...aircraft,...groundSpecials}
+export const isAircraft=id=>Object.hasOwn(aircraft,id)
+export const isSpecial=id=>Object.hasOwn(specialFleet,id)
+export const isConvertible=id=>Object.hasOwn(convertibles,id)
+export const canLoop=id=>!isSpecial(id)||id==='bike'
+export const vehicleField=field=>Object.fromEntries(Object.entries({...fleet,...specialFleet}).map(([id,car])=>[id,car[field]]))
 // Inverter pitch, rotor pitch and relative volume. Presence in this table also
 // controls the electric plates, drive indicator and garage filter.
 export const motors={ioniq5:[19,6.9,.55],ev6:[22,6.9,.55],ioniq6:[18,6.5,.46],ev9:[16,5.6,.52],

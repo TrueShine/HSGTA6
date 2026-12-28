@@ -85,6 +85,12 @@ function stepFall(p,dt){
   if(p.y>ground+rise)return
   if(w.wet?.(p.x,p.z,rise)){splash(p,f);return}
   p.fall=null;p.y=ground+rise;p.lift=rise;p.pitch=0;p.roll=0
+  if(f.loop){
+    // The car can be pointing upside down when it loses grip. Project its
+    // landing velocity into the upright body axes before traction resumes.
+    const s=Math.sin(p.heading),c=Math.cos(p.heading)
+    p.speed=f.vx*s-f.vz*c;p.lateral=f.vx*c+f.vz*s
+  }
   p.speed*=.78;p.lateral*=.65;p.shock=clamp(-f.vy*.015,.06,.35)
   p.emit('fallLand')
 }

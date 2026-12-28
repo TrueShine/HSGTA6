@@ -9,7 +9,7 @@ export function onlineNickname(raw){
   return !/^[\u115f\u1160]+$/u.test(value)&&/^[\p{Script=Hangul}A-Za-z0-9_-]{1,10}$/u.test(value)?value:''
 }
 const angles=['heading','pitch','roll','phase','wheel']
-const limits={x:16000,y:4000,z:16000,lift:2000,speed:300,lateral:100,lean:1.6,stride:3,jump:30,steer:1,wing:1}
+const limits={x:16000,y:4000,z:16000,lift:2000,speed:300,lateral:100,lean:1.6,stride:3,jump:30,steer:1,wing:1,canopy:1}
 const modes=new Set(['cruise','landing','stunt','ramp','loop','fall','sink'])
 const validId=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(v)
 const finite=(v,n)=>Number.isFinite(v)&&Math.abs(v)<=n
@@ -26,6 +26,8 @@ function state(v,local=false){
     s.life=Number.isInteger(v.life)?v.life:undefined
     s.solid=v.solid
   }
+  s.taxi=car.taxi===true
+  s.canopy=quant(clamp(car.canopy||0,0,1),100)
   s.patrol=car.patrol===true;s.smoking=car.smoking===true
   if(s.patrol&&car.siren===true)s.siren=true
   if(typeof car.registration==='string'&&/^[가-힣\d ]{1,15}$/.test(car.registration))s.registration=car.registration
@@ -67,7 +69,7 @@ function blend(p,now){
   if(s.walking&&s.parked){
     const [x,y,z,heading,lift]=s.parked
     p.car??={}
-    Object.assign(p.car,{x,y,z,heading,lift,type:s.type,color:s.color,patrol:s.patrol,siren:p.siren,
+    Object.assign(p.car,{x,y,z,heading,lift,type:s.type,color:s.color,patrol:s.patrol,siren:p.siren,canopy:s.canopy,taxi:s.taxi,
       speed:0,pitch:0,roll:0,damage:s.damage,smoking:s.smoking,wreck:p.wreck})
     if(s.registration)p.car.registration=s.registration
   }else p.car=null
@@ -95,7 +97,7 @@ function markHit(peer,p,now,hard){
 export class Online{
   constructor(onStatus=(_s)=>{},env=globalThis){
     this.env=env;this.onStatus=onStatus;this.state='offline';this.name='';this.id=''
-    this.voice=null;this.limit=10;this.count=0;this.names=[];this.peers=new Map();this.dots=new Map()
+    this.tag=null;this.onGames=null;this.voice=null;this.limit=10;this.count=0;this.names=[];this.peers=new Map();this.dots=new Map()
     this.wanted=false;this.socket=null;this.retry=null;this.watch=null;this.heartbeat=null;this.failures=0
     this.bumps=[]
     this.visible=()=>{
@@ -209,6 +211,7 @@ export class Online{
       this.notify('online');return
     }
     if(!this.id)return
+    if(m.op==='games'){this.onGames?.(m);return}
     if(m.op==='voice'||m.op==='signal'){this.voice?.receive(m);return}
     if(m.op==='bump'){
       if(this.peers.has(m.peer)&&!this.env.document?.hidden&&this.bumps.length<9)
@@ -237,7 +240,11 @@ export class Online{
     snapshot.solid=!!(playing&&!p.demo&&!p.flight&&!p.fall&&!p.wreck&&!p.impact?.launched)
     const wire=JSON.stringify({op:'state',state:snapshot})
     this.lastChecked=now
-    if(wire!==this.lastWire&&this.send(JSON.stringify({op:'state',state:snapshot,sent:Date.now()})))this.lastWire=wire
+    // A stopped taxi still needs fresh samples to confirm a continuous stop.
+    if((wire!==this.lastWire||snapshot.taxi&&now-this.lastSent>=220)&&
+      this.send(JSON.stringify({op:'state',state:snapshot,sent:Date.now()}))){
+      this.lastWire=wire;this.lastSent=now
+    }
   }
   update(p,dt,playing=true){
     if(!this.id||this.env.document?.hidden)return
@@ -280,7 +287,7 @@ export class Online{
       }else holdContact(p,hit)
     }
     this.previous=solid?pose(p):null
-    const interval=this.peers.size?100:1000
+    const interval=this.peers.size?100:p?.taxi?250:1000
     if(now-this.lastChecked+.01>=interval&&p)this.broadcast(p,playing,now)
   }
   draw(actors,camera,player){
@@ -296,7 +303,7 @@ export class Online{
           if(range<=360){actors.vehicle(p.car,false,range);drawWreck(actors,p.car,this.env.performance.now()/1000)}
         }
       }
-      else{actors.vehicle(p,false,d);drawWreck(actors,p,this.env.performance.now()/1000)}
+      else{actors.vehicle(p,false,d,true);drawWreck(actors,p,this.env.performance.now()/1000)}
     }
   }
 }

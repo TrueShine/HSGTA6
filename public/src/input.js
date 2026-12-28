@@ -1,5 +1,5 @@
 const actions={KeyF:'interact',KeyT:'repair',KeyR:'reset',KeyC:'camera',KeyH:'horn',KeyM:'map',KeyJ:'missions',KeyG:'garage',KeyN:'sound',KeyB:'weather',KeyP:'photo',Escape:'pause',KeyV:'rear',Space:'jump'}
-Object.assign(actions,{KeyE:'flight',KeyQ:'flip',KeyZ:'show',KeyX:'loop',Digit1:'kickflip',Digit2:'ramp',Digit3:'launch',Digit4:'loop'})
+Object.assign(actions,{KeyE:'flight',KeyQ:'flip',KeyO:'canopy',KeyZ:'show',KeyX:'loop',Digit1:'kickflip',Digit2:'ramp',Digit3:'launch',Digit4:'loop'})
 const keys=new Set(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight',...Object.keys(actions)])
 
 function stickAxes(dx,dy,radius){
@@ -17,13 +17,21 @@ function stickAxes(dx,dy,radius){
 }
 
 export class Input {
-  constructor(canvas,action,drag,zoom){
+  constructor(canvas,action,drag){
     this.down=new Set();this.pads=new Map()
     this.stick=document.getElementById('joystick')
     this.knob=document.getElementById('stickKnob')
     this.turn=0;this.forward=0;this.stickPointer=null;this.look=null
     this.hudTouches=new Map()
+    // iOS can still generate page gestures over two independent HUD buttons.
+    // Keep finger tracking intact and let scrollable menus handle single swipes.
+    const cancel=e=>e.preventDefault()
+    for(const name of ['gesturestart','gesturechange','gestureend'])
+      window.addEventListener(name,cancel,{passive:false})
+    window.addEventListener('touchmove',e=>{if(e.touches.length>1)cancel(e)},{passive:false})
+    window.addEventListener('wheel',e=>{if(e.ctrlKey||e.metaKey)cancel(e)},{passive:false,capture:true})
     const keyboard=e=>{
+      if((e.ctrlKey||e.metaKey)&&['+','=','-','0'].includes(e.key)){cancel(e);return}
       if(e.isComposing||e.target?.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)||e.target?.closest?.('dialog[open]')){
         if(e.type==='keyup')this.down.delete(e.code)
         return
@@ -40,7 +48,25 @@ export class Input {
     }
     window.addEventListener('keydown',keyboard);window.addEventListener('keyup',keyboard)
     window.addEventListener('blur',()=>this.clear())
-    window.addEventListener('resize',()=>this.clearTouch())
+    // Hybrid tablets can change their primary pointer while a game is running.
+    const layout=window.matchMedia?.('(pointer: coarse), (any-pointer: coarse), (max-width: 800px)')
+    if(layout){
+      let usedTouch=false
+      const update=()=>document.documentElement.classList.toggle('touchControls',usedTouch||layout.matches)
+      update()
+      layout.addEventListener('change',update)
+      window.addEventListener('pointerdown',e=>{
+        if(e.pointerType==='touch'&&!usedTouch){usedTouch=true;update()}
+      },{capture:true,passive:true})
+    }
+    let width=window.innerWidth,landscape=width>window.innerHeight
+    window.addEventListener('resize',()=>{
+      const nextWidth=window.innerWidth,nextLandscape=nextWidth>window.innerHeight
+      // Preserve the captured thumb's original centre while browser chrome
+      // resizes the viewport. The next touch measures the new bounds.
+      if(nextWidth!==width||nextLandscape!==landscape)this.clearTouch()
+      width=nextWidth;landscape=nextLandscape
+    })
     canvas.onpointerdown=e=>{
       if(this.look)return
       canvas.setPointerCapture(e.pointerId)
@@ -56,7 +82,7 @@ export class Input {
       if(this.look?.id===e.pointerId)this.look=null
     }
     canvas.oncontextmenu=e=>e.preventDefault()
-    canvas.onwheel=e=>{e.preventDefault();zoom(e.deltaY)}
+    canvas.onwheel=cancel
     this.stick.onpointerdown=e=>{
       if(this.stickPointer!==null||e.button!==0)return
       e.preventDefault()

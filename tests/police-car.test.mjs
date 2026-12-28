@@ -41,7 +41,7 @@ test('garage police variant shares the sedan chassis, survives reboarding and sw
   assert.equal(p.type,'sedan')
   assert.equal(p.showSlot,null)
   assert.equal(garageId(p),'police')
-  assert.equal(Object.keys(specs).length,49)
+  assert.equal(Object.keys(specs).length,57)
   p.registration='998가 1234'
   p.siren=true
   p.interact()

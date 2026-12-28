@@ -31,6 +31,10 @@ test('left seat fits all body styles, moves with steering and looks through the 
   for(const type of Object.keys(specs)){
     p.type=type;c.snap(p)
     c.update(p,.02,.46)
+    if(type==='bike'){
+      assert.ok(Math.abs(c.eye[0]-p.x)<.015&&c.eye[1]>p.y+1.4,'helmet above the seat')
+      continue
+    }
     assert.ok(c.eye[0]<p.x&&c.eye[0]>p.x-specs[type].width*.5,type)
     assert.ok(c.eye[1]>p.y+.7&&c.eye[1]<p.y+(specs[type].height||3.4),type)
     assert.ok(c.eye.every(Number.isFinite)&&c.seat.every(Number.isFinite))

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {Camera,Driver} from '../public/src/driver.js'
 import {specs,vehicleFrame} from '../public/src/actors.js'
 import {enterLoop,loop,loopPoint,loopStart,rideLoop} from '../public/src/loop.js'
+import {canLoop} from '../public/src/fleet.js'
 import {world} from './fixture.mjs'
 
 const length=2*Math.PI*loop.radius,coast={forward:0,turn:0,brake:false,footBrake:false}
@@ -32,8 +33,8 @@ test('the track deck and both aprons join continuously above Hwasun terrain',()=
   assert.ok(loop.exitZ-loop.z>loop.width)
 })
 
-test('all 49 vehicle chassis traverse a vertical 360 and resume free driving in the exit lane',()=>{
-  for(const [index,type] of Object.keys(specs).entries()){
+test('all eligible vehicle chassis traverse a vertical 360 and resume free driving in the exit lane',()=>{
+  for(const [index,type] of Object.keys(specs).filter(canLoop).entries()){
     const p=car(type),spec=specs[type],hz=[15,60,120][index%3],dt=1/hz
     p.speed=22
     let entered=false,crest=false,maxTilt=0,last=0,exit=false,maxTyreGap=0
@@ -66,20 +67,37 @@ test('all 49 vehicle chassis traverse a vertical 360 and resume free driving in 
   }
 })
 
-test('25 km/h qualifies for a complete lap with no further throttle and a slower car rolls back',()=>{
-  for(const speed of [25/3.6,3.8]){
+test('slow, unpowered entries cannot complete a lap and can roll back through the mouth',()=>{
+  for(const speed of [25/3.6,10]){
     const p=car('sedan',world),spec=specs.sedan
-    p.teleport({...loopStart,x:loop.x+loop.apron+spec.axleFront-.02,patrol:true})
+    p.teleport({...loopStart,x:loop.x+1,patrol:true})
     p.speed=speed;assert.ok(enterLoop(p,spec))
-    let progress=0
-    for(let i=0;i<60*30&&p.flight;i++){
+    let progress=0,rolledBack=false
+    for(let i=0;i<60*12&&p.flight;i++){
       progress=Math.max(progress,p.flight.ride.progress)
-      p.update(coast,1/60,p.heading)
+      if(p.speed< -1&&p.flight.ride.distance<0)rolledBack=true
+      p.update(rolledBack?{...coast,forward:-1}:coast,1/60,p.heading)
     }
-    assert.ok(!p.flight&&p.patrol)
-    if(speed<25/3.6){assert.ok(progress<.2&&p.speed<0);approx(p.z,loop.z)}
-    else {assert.equal(progress,1);assert.ok(p.speed>0);approx(p.z,loop.exitZ)}
+    assert.ok(rolledBack&&!p.flight&&p.patrol)
+    assert.ok(progress<.2&&p.speed<0);approx(p.z,loop.z)
   }
+})
+test('K5 needs throttle, can brake or boost, and can steer across the loop without auto-centering',()=>{
+  function attempt(turn,command){
+    const p=car('sport',world)
+    for(let i=0;i<600&&!p.flight;i++)p.update({...coast,forward:1},1/60,p.heading)
+    assert.ok(p.flight,'enter from rest')
+    for(let i=0;i<420&&p.flight;i++)p.update({...coast,...command,turn:i<18?turn:0},1/60,p.heading)
+    return p
+  }
+  const left=attempt(-.15,{forward:1}),right=attempt(.15,{forward:1})
+  assert.ok(left.z>loop.exitZ+.5&&right.z<loop.exitZ-.5)
+  assert.ok(!left.fall&&!right.fall)
+  const brake=attempt(0,{footBrake:true}),released=attempt(0,{})
+  assert.ok(brake.flight&&brake.speed===0&&brake.flight.ride.progress<.5)
+  assert.ok(released.fall?.loop&&released.fall.vy>0)
+  const boost=attempt(0,{forward:1,sprint:true})
+  assert.ok(!boost.flight&&!boost.fall&&boost.boost<1&&boost.speed>left.speed)
 })
 
 test('adjacent, reverse, elevated and cross-track traffic stay out of the loop',()=>{
@@ -95,9 +113,10 @@ test('adjacent, reverse, elevated and cross-track traffic stay out of the loop',
 
 test('inverted cockpit and bonnet cameras stay attached and the side camera keeps the horizon level',()=>{
   const p=car('m4',world),spec=specs.m4
-  p.teleport({...loopStart,x:loop.x+2});p.speed=23
+  p.teleport({...loopStart,x:loop.x+2});p.speed=36
   assert.ok(enterLoop(p,spec))
-  while(p.flight.ride.progress<.495)rideLoop(p,coast,1/120,spec)
+  for(let i=0;i<600&&p.flight?.ride.progress<.495;i++)rideLoop(p,coast,1/120,spec)
+  assert.ok(p.flight?.ride.progress>=.495)
   for(const mode of [0,1,2,3]){
     const c=new Camera(world,p);c.mode=mode;c.update(p,1/60,.5)
     assert.ok([...c.eye,...c.target,c.fov].every(Number.isFinite))

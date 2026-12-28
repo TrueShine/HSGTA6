@@ -75,7 +75,8 @@ export function boardVehicle(driver,target) {
   const {x,z}=target,heading=target.heading||0
   Object.assign(driver,{
     x,z,heading,roof:target.roof||null,lift:target.lift||0,y:driver.w.height(x,z)+(target.lift||0),type:target.type,registration:target.registration,
-    showSlot:target.showSlot,patrol:!!target.patrol,siren:false,
+    showSlot:target.showSlot,patrol:!!target.patrol,siren:false,taxi:!!target.taxi,
+    canopy:target.canopy||0,canopyTarget:target.canopyTarget||0,
     smoking:!!target.smoking,crush:target.crush||0,ignition:target.ignition||0,wreck:null,
     color:target.color??paints[0],route:target.route??(target.type==='bus'?'220':''),
     destination:target.destination??'',damage:Array.from(target.damage||[]).slice(-16),

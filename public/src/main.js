@@ -6,6 +6,7 @@ import {Ground} from './ground.js'
 import {Actors,specs,randomPaint,garageCar} from './actors.js'
 import {registrationFor,platePreferences} from './registration.js'
 import {Lobby,staggerSpawn} from './lobby.js'
+import {Challenges} from './challenges.js'
 import {Patrol} from './patrol.js'
 import {Traffic} from './traffic.js'
 import {Discoveries} from './discoveries.js'
@@ -18,7 +19,8 @@ import {clamp,distance} from './math.js'
 import {drawRocketStage} from './rocket-display.js'
 import {enterShow,fireShow,shows} from './rocket-show.js'
 import {rocketBay,nearRocketPad} from './rocket-pad.js'
-import {toggleFlight} from './flight.js'
+import {toggleFlight,airStart} from './flight.js'
+import {isAircraft,canLoop,specialFleet} from './fleet.js'
 import {restoreBody} from './impact.js'
 import {drawSplash} from './splash.js'
 import {drawWreck} from './wreck-effects.js'
@@ -47,9 +49,9 @@ class Game {
     this.lobby=new Lobby(this)
     this.online=this.lobby.online
     this.ui.maps.online=this.online
+    this.games=new Challenges(this)
     this.input=new Input(this.canvas,a=>this.action(a),
-      (dx,dy)=>{if(!this.paused)this.cam.drag(dx,dy,this.player.walking)},
-      dy=>{this.cam.zoom=clamp(this.cam.zoom+dy*.0012,.73,1.82)})
+      (dx,dy)=>{if(!this.paused)this.cam.drag(dx,dy,this.player.walking)})
     this.canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.paused=true;bootError(new Error('그래픽 연결이 끊겼습니다. 다시 열어 주세요.'))})
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){this.input.clear();this.sound.update({paused:true})}
@@ -57,8 +59,9 @@ class Game {
     })
     const params=new URLSearchParams(location.search)
     const show=params.get('show')
-    const entry=this.journey.places.find(p=>p.id===(show==='loop'?'loop':params.get('place')))
     const car=params.get('car')||(show==='loop'?'roadster':null)
+    const point=show==='loop'?'loop':params.get('place')||(isAircraft(car)?'practice':null)
+    const entry=this.journey.places.find(p=>p.id===point)
     if(entry&&car==='police'){
       Object.assign(this.player,garageCar(car,null),{registration:platePreferences.get(car)??registrationFor(car)})
     }else if(entry&&car&&car!=='sport'&&Object.hasOwn(specs,car)&&this.finds.available(car)){
@@ -67,13 +70,16 @@ class Game {
       this.player.registration=platePreferences.get(car)??registrationFor(car,this.player.route)
     }
     if(shows.includes(show))this.startShow(show)
-    else if(entry?.id==='loop')this.startLoop()
+    else if(isAircraft(this.player.type)){this.player.teleport(airStart(car));this.cam.snap(this.player)}
+    else if(entry?.id==='loop'&&canLoop(this.player.type))this.startLoop()
     else if(entry&&entry.id!=='gwang')this.journey.travel(entry)
     this.last=performance.now();this.frame=this.frame.bind(this)
     if(entry||this.player.demo)this.draw(1/60)
     else {this.ui.open('start');this.previewScene();this.lobby.check()}
     el('loading').hidden=true
-    if(params.get('online')==='1')this.lobby.open()
+    const play=params.get('play')
+    if(['tag','taxi','solo'].includes(play))this.games.choose(play)
+    else if(params.get('online')==='1')this.lobby.open()
     requestAnimationFrame(this.frame)
   }
   event(event,text){
@@ -87,7 +93,7 @@ class Game {
       const view=this.journey.lookAt
       this.cam.mode=0
       this.cam.yaw=Math.atan2(view.x-p.x,p.z-view.z)
-      this.cam.up=-.165
+      this.cam.up=view===landmarkViews.bu5?-.253:-.165
       this.cam.dragTime=Infinity
     }
     if(event==='start'&&this.journey.active?.weather!==undefined){
@@ -104,8 +110,10 @@ class Game {
   }
   startLoop(){
     const p=this.player,u=this.ui
+    if(!canLoop(u.tab==='garage'?u.vehicle:p.type)){u.toast('승용차나 오토바이로 도전하세요');return}
     if(u.tab==='garage'){
       if(!this.finds.available(u.vehicle)||el('pane').querySelector('[data-action="choose"]:disabled'))return
+      if(u.vehicle!==p.type)p.canopy=p.canopyTarget=0
       Object.assign(p,garageCar(u.vehicle,u.color),{registration:u.number,showSlot:null,route:'220',destination:'주도리'})
       restoreBody(p)
     }
@@ -113,10 +121,10 @@ class Game {
     u.close()
     this.journey.travel(entry)
     if(this.online.id)staggerSpawn(p,this.online,true)
-    this.cam.mode=0;this.cam.zoom=1;this.cam.snap(p)
+    this.cam.mode=0;this.cam.snap(p)
     this.lobby.staggerUntil=performance.now()+2300
     u.updateControls();u.rocketHUD()
-    u.toast((matchMedia('(pointer:coarse)').matches?'가속 페달':'W')+'로 직진 · 시속 25km 이상에서 루프 진입')
+    u.toast(document.documentElement.classList.contains('touchControls')?'가속 유지 · 조이스틱으로 조향 · 브레이크로 감속':'W 가속 유지 · A/D 조향 · Space 제동 · R 재도전')
   }
   startShow(id){
     const p=this.player,u=this.ui
@@ -126,7 +134,7 @@ class Game {
     this.journey.clear();this.patrol.reset();u.close()
     enterShow(p,id)
     p.registration=platePreferences.get('roadster')??p.registration
-    this.cam.mode=0;this.cam.zoom=1;this.cam.snap(p);this.warp=true
+    this.cam.mode=0;this.cam.snap(p);this.warp=true
     u.updateControls();u.rocketHUD()
     el('toast').classList.remove('visible')
   }
@@ -145,6 +153,15 @@ class Game {
     if(a==='room'){this.lobby.open();return}
     if(a==='mic'){this.lobby.quick();return}
     if(this.lobby.dialog.open)return
+    if(a==='joinTag'||a==='joinTaxi'||a==='soloTaxi'){
+      this.games.choose(a==='joinTag'?'tag':a==='joinTaxi'?'taxi':'solo');return
+    }
+    if(a==='quitMatch'||a==='cancel'&&this.games.mode){this.games.leave();return}
+    if(this.games.mode&&['navigate','travel','show','loop','interact','choose','photo','hail','garage','repair'].includes(a)){
+      if(u.tab)u.close()
+      u.toast('참가 중입니다 · 미션에서 대결을 종료할 수 있어요');return
+    }
+    if(this.games.mode&&a==='reset'&&(this.games.held||!this.games.cab))return
     if(a==='loop'&&!this.photo&&(u.tab==='garage'||u.tab==='start'||
       !u.tab&&(p.demo||nearRocketPad(p)&&!j.target&&!p.fall&&!p.wreck))){this.startLoop();return}
     if(a==='show'&&!this.photo&&(u.tab==='start'||u.tab==='garage'||u.tab==='missions'||!u.tab&&nearRocketPad(p)&&!j.active)){
@@ -207,11 +224,12 @@ class Game {
       }
       j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color);p.registration=u.number;u.close();return
     }
-    if(a==='reset'&&p.flight?.mode==='loop'){this.startLoop();return}
+    if(a==='reset'&&(p.flight?.mode==='loop'||p.fall?.loop)){this.startLoop();return}
     if(a==='reset'&&p.demo){this.startShow(p.demo.id);return}
     if(a==='reset'){u.close();p.reset();return}
     if(a==='repair'){u.close();p.repair();return}
     if(this.paused)return
+    if(a==='canopy'){p.toggleCanopy();return}
     if(p.demo){
       if(shows.includes(a)){this.startShow(a);return}
       if(a==='flip'){
@@ -262,7 +280,7 @@ class Game {
     const canvas=/** @type {HTMLCanvasElement} */(el(start?'startScene':'garageScene'))
     if(!canvas?.clientWidth||!canvas.clientHeight)return
     const p=start?{...u.spawn,type:base.type,patrol:base.patrol,color:base.color,registration:base.registration}:
-      {...(base.walking?base.car:base),...garageCar(u.vehicle,u.color),registration:u.number,route:'220',destination:'주도리',damage:[],smoking:false,roof:null,fall:null,wreck:null}
+      {...(base.walking?base.car:base),...garageCar(u.vehicle,u.color),registration:u.number,route:'220',destination:'주도리',damage:[],smoking:false,roof:null,fall:null,wreck:null,taxi:false,canopy:u.vehicle===base.type?base.canopy:0}
     if(!start&&(base.flight||base.demo||base.fall))Object.assign(p,base.demo?rocketBay:base.lastSafe,
       {...garageCar(u.vehicle,u.color),flight:null,demo:null,wing:0})
     p.y=this.world.height(p.x,p.z)+(p.lift||0)
@@ -273,7 +291,7 @@ class Game {
     const target=landmarkViews[special]
     const road=['flyover','underpass','ramp','exit','seoyang','gyori','practice','loop'].includes(special)
     let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+.75
-    const length=specs[p.type].length
+    const length=specialFleet[p.type]?.span??(p.type==='tank'?9.8:specs[p.type].length)
     const height=specs[p.type].height||({bus:3.23,truck:2.06,suv:1.74}[p.type]||1.50)
     const distanceToCar=target?8.4:road?8.7:Math.max(5.4,1.47*length)
     for(const offset of [0,-1.5,-.75,Math.PI]){
@@ -287,7 +305,7 @@ class Game {
       p.steer=p.roll=p.pitch=0
     }
     const fx=Math.sin(yaw),fz=-Math.cos(yaw),d=distanceToCar
-    const aim=!start?height*.43+.045:target?2.9:road?1.8:p.type==='bus'?1.54:.93
+    const aim=!start?height*.43+.045:special==='bu5'?3.6:target?2.9:road?1.8:p.type==='bus'?1.54:.93
     const high=!start?aim+length*.152:target?1.98:road?3.15:p.type==='bus'?3.25:2.08
     const garageFov=2*Math.atan(Math.max(height*.82,length*.206,length*.655/aspect)/d)
     const c={fx,fz,eye:[p.x-fx*d,p.y+high,p.z-fz*d],target:[p.x,p.y+aim,p.z],
@@ -296,7 +314,7 @@ class Game {
     this.ground.draw(c)
     this.scenery.update(c,p,true)
     drawRocketStage(this.actors,p)
-    this.actors.vehicle(p,true)
+    this.actors.vehicle(p,true,0,false)
     this.ren.render(c,p,this.time,this.weather,1/60,canvas)
     canvas.getContext('2d').drawImage(this.canvas,0,0)
   }
@@ -310,6 +328,7 @@ class Game {
     drawRocketStage(this.actors,p)
     this.traffic.draw(this.actors,c,p)
     this.online.draw(this.actors,c,p)
+    this.games.draw()
     if(p.shower)this.actors.sparks(p.shower)
     drawSplash(this.actors,p)
     drawWreck(this.actors,p.walking?p.car:p,this.time)
@@ -318,10 +337,10 @@ class Game {
     }
     let model=null
     if(p.walking){
-      if(distance(p,p.car)<300)this.actors.vehicle(p.car,true)
+      if(distance(p,p.car)<300)this.actors.vehicle(p.car,true,0,false)
       if(c.mode!==3)this.actors.person(p)
     }else if(c.seat){
-      if(!c.rear)this.actors.cockpit(p,c.seat)
+      this.actors.cockpit(p,c.seat)
     }else if(c.mode!==2||p.fall||p.wreck)model=this.actors.vehicle(p,true)
     r.thrusters.update(p,model,this.time,this.warp)
     r.skidmarks.update(this.world,p,this.time,this.warp)
@@ -342,7 +361,8 @@ class Game {
   frame(now){
     const dt=clamp((now-this.last)*.001,.001,.09)
     this.last=now
-    const p=this.player,input=this.input.read()
+    this.games.tick(now)
+    const p=this.player,input=this.games.held?{forward:0,turn:0,footBrake:true}:this.input.read()
     if(!this.paused&&!this.photo){
       this.time+=dt;this.cam.rear=input.rear
       this.traffic.update(p,dt,this.time)

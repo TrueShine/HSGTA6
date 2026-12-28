@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Driver} from '../public/src/driver.js'
 import {specs} from '../public/src/actors.js'
+import {isAircraft} from '../public/src/fleet.js'
+import {tuning} from '../public/src/powertrain.js'
 
 const field={height:()=>0,streetAt:()=>null,blocked:()=>''}
 const asphalt={...field,streetAt:()=>({s:{width:7},d:1.5})}
@@ -11,13 +13,13 @@ function run(car,seconds,forward=1,extra={},hz=30){
   return car.speed
 }
 
-test('all vehicles can hold 70% of their own paved maximum off road, even with boost held',()=>{
-  for(const type of Object.keys(specs)){
+test('all land vehicles can hold 70% of their own paved maximum off road, even with boost held',()=>{
+  for(const type of Object.keys(specs).filter(type=>!isAircraft(type))){
     const paved=new Driver(asphalt,null),offroad=new Driver(field,null)
     paved.type=offroad.type=type
     const max=run(paved,40)
     const speed=run(offroad,40,1,{sprint:true})
-    assert.ok(max>25&&Math.abs(speed-.70*max)<.0001,type+' off road '+speed+' vs '+max)
+    assert.ok(Math.abs(max-tuning[type][0])<.001&&Math.abs(speed-.70*max)<.0001,type+' off road '+speed+' vs '+max)
     assert.equal(offroad.boosting,false)
     assert.equal(run(offroad,1),speed)
   }

@@ -1,5 +1,6 @@
 import {LIMIT,range,idleMs,readMessage,displayName,names} from './protocol.js'
 import {movement,contact} from './collision.js'
+import {RoomGames} from './matches.js'
 const wsRoute='/online/ws',statusRoute='/online/status'
 const response=(body,status)=>new Response(body,{status,headers:{'Cache-Control':'no-store'}})
 export default {
@@ -34,6 +35,15 @@ export class DriveRoom {
       const m=socket.deserializeAttachment()
       if(m?.id&&socket.readyState===1)this.members.set(socket,m)
     }
+    this.armedAt=Infinity
+    this.games=new RoomGames(this.members,send,()=>this.armAlarm())
+    this.games.sync(Date.now())
+  }
+  armAlarm(){
+    if(!this.members.size)return
+    const next=Math.min(this.games.deadline,...[...this.members.values()].map(m=>m.last+idleMs+1))
+    if(next>=this.armedAt)return
+    this.armedAt=next;this.ctx.waitUntil(this.ctx.storage.setAlarm(next))
   }
   roster(){return [...this.members.values()].map(m=>m.name)}
   async fetch(request){
@@ -68,8 +78,12 @@ export class DriveRoom {
     this.members.set(socket,m)
     socket.serializeAttachment(m)
     send(socket,JSON.stringify({op:'hello',id:m.id,name,count:this.members.size,limit:LIMIT,names:this.roster(),peers:[]}))
+    if([...this.members.values()].some(o=>o.play)){
+      if(now>=this.games.deadline)this.games.sync(now)
+      send(socket,JSON.stringify(this.games.view(now)))
+    }
     this.count(socket)
-    if(this.members.size===1)this.ctx.waitUntil(this.ctx.storage.setAlarm(now+idleMs+1))
+    if(this.members.size===1)this.armAlarm()
   }
   refreshVisibility(now,force=false){
     if(!force&&now-this.checked<1000)return
@@ -111,6 +125,7 @@ export class DriveRoom {
     const time=Math.max(m.moved??at,at),dt=time-(m.moved??time)
     m.moved=time;m.state=next
     if(!prev||prev.life!==next.life)m.grace=now+300
+    this.games.drive(m,prev,next,now)
     this.refreshVisibility(now,!prev)
     if(!prev)this.dotTime=0
     const motion=movement(prev,next,dt)
@@ -145,6 +160,7 @@ export class DriveRoom {
     this.contacts.set(key,now+(a.launch||b.launch?1300:a.walking&&b.walking?200:a.closing>4?540:180))
     send(socket,JSON.stringify({...a,peer:o.id}))
     send(target,JSON.stringify({...b,peer:m.id}))
+    if(!a.walking&&!b.walking&&o.state.solid&&!o.state.flight&&!o.state.demo&&o.state.explosion==null&&o.state.life===b.life)this.games.tag(m,o,now)
   }
   webSocketMessage(socket,data){
     const m=this.members.get(socket)
@@ -159,10 +175,12 @@ export class DriveRoom {
     m[key]=Math.min(capacity,(m[key]??capacity)+Math.max(0,now-previous)*(rtc?.016:.015))-1
     if(!msg||m[key]<0){socket.close(1008,'Invalid or excessive messages');this.remove(socket);return}
     m[stamp]=now;m.last=now
+    if(now>=this.games.deadline)this.games.sync(now)
     if(msg.op==='voice'){
       m.voice=msg.on
       this.voiceRoster()
-    }else if(msg.op==='signal')this.signal(m,msg)
+    }else if(msg.op==='play')this.games.select(m,msg.mode,now)
+    else if(msg.op==='signal')this.signal(m,msg)
     else if(msg.op==='state')this.move(socket,m,msg.state,now,msg.sent)
     else send(socket,'{"op":"pong"}')
     if(this.members.size>1&&now-this.dotTime>=5000){
@@ -193,6 +211,8 @@ export class DriveRoom {
     }
     this.count()
     if(old.voice)this.voiceRoster()
+    if(old.play)this.games.sync(Date.now(),true)
+    if(!this.members.size)this.armedAt=Infinity
   }
   webSocketClose(socket){this.remove(socket);try{socket.close(1000,'Disconnected')}catch{}}
   webSocketError(socket){this.webSocketClose(socket)}
@@ -203,7 +223,8 @@ export class DriveRoom {
     }
   }
   async alarm(){
-    this.expire(Date.now())
-    if(this.members.size)await this.ctx.storage.setAlarm(Math.min(...[...this.members.values()].map(m=>m.last))+idleMs+1)
+    const now=Date.now()
+    this.armedAt=Infinity
+    this.expire(now);this.games.sync(now);this.armAlarm()
   }
 }

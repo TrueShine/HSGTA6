@@ -2,25 +2,18 @@ import {nearestVehicle,boardVehicle} from './boarding.js'
 import {offPavement,placePedestrian,longitudinalGrade} from './terrain.js'
 import {restoreBody,strikeVehicle,strikeWall,tickImpacts} from './impact.js'
 import {specs,paints,vehicleNames,garageCar,garageId,rollWheels,vehicleFrame} from './actors.js'
-import {vehicleField,flatbed} from './fleet.js'
+import {vehicleField,flatbed,isSpecial,isConvertible,isAircraft,canLoop,specialFleet} from './fleet.js'
 import {clamp,damp,distance,lerpAngle,len,mix,wrap,pose,multiply} from './math.js'
-import {fly,flyingCamera} from './flight.js'
+import {fly,flyingCamera,toggleFlight,airStart} from './flight.js'
 import {driveShow,enterRamp,coastRamp,showCamera} from './rocket-show.js'
 import {roofSupport} from './rooftops.js'
 import {tryFall,updateFall} from './fall.js'
 import {walkImpact} from './walker-bump.js'
+import {drivePower,tuning} from './powertrain.js'
 import {enterLoop,rideLoop,loopCamera} from './loop.js'
 
 export const SPAWN={x:1132.43,z:349.2,heading:.005}
-const tuning={
-  ...vehicleField('tuning'),
-  sport:[53,7.6,1.03],sedan:[47,5.8,1],compact:[39,5.1,1.08],
-  x5:[58,7.9,.99],rexton:[42,4.75,.86],sportage:[47,5.7,.96],
-  countryman:[59,8.5,1.1],morning:[39,5.3,1.08],
-  suv:[44,5.5,.94],truck:[35,4.1,.9],bus:[27.8,3.25,.77]
-}
 const hoodHeight={bus:3.43,truck:2.16,rexton:1.94,x5:1.84,suv:1.8,sportage:1.75,countryman:1.66,...vehicleField('hood')}
-const approach=(v,to,step)=>v+clamp(to-v,-step,step)
 const coord=(v,d,offset=0)=>({
   x:v.x+Math.sin(v.heading)*d+Math.cos(v.heading)*offset,
   z:v.z-Math.cos(v.heading)*d+Math.sin(v.heading)*offset
@@ -45,6 +38,7 @@ export class Driver {
     this.w=world;this.traffic=traffic;this.emit=emit
     this.cooldown=0;this.walking=false;this.car=null;this.jump=0
     this.boost=1;this.odometer=0;this.steer=0;this.wheel=0;this.rearWheel=0
+    this.canopy=0;this.canopyTarget=0;this.taxi=false;this.departed=false
     this.pursuit=null;this.damage=[];this.smoking=false;this.crush=0;this.ignition=0;this.wreck=null
     this.shock=0;this.spin=0;this.shower=null
     this.phase=0;this.type='sport';this.color=paints[0];this.registration=undefined
@@ -54,7 +48,8 @@ export class Driver {
   teleport(p,demo=null){
     if(demo||this.wreck||!this.damage.length)restoreBody(this)
     this.life=((this.life||0)+1)%65536;this.impact=null;this.vy=0
-    this.flight=null;this.fall=null;this.roof=p.roof??null;this.demo=demo;this.wing=0
+    this.flight=null;this.fall=null;this.roof=p.roof??null;this.demo=demo;this.wing=0;this.departed=false
+    if(!isConvertible(this.type))this.canopy=this.canopyTarget=0
     this.patrol=this.type==='sedan'&&!!(p.patrol??this.patrol)
     this.showSlot=p.showSlot??(this.showSlot===garageId(this)?this.showSlot:null)
     this.siren=false
@@ -109,6 +104,7 @@ export class Driver {
   }
   reset(){
     if(this.walking&&this.car&&!this.roof)this.teleport(this.car)
+    else if(isAircraft(this.type)){this.teleport(airStart(this.type));this.emit('reset','활주로로 복귀했습니다');return}
     else this.relocate(this.lastSafe||this)
     this.emit('reset','도로로 복귀했습니다')
   }
@@ -116,11 +112,21 @@ export class Driver {
     const choice=garageCar(type,color)
     if(!Object.hasOwn(specs,choice.type))return
     const source=this.walking&&this.car?this.car:this
-    if(garageId(source)!==type)this.registration=undefined
+    if(garageId(source)!==type){this.registration=undefined;this.canopy=this.canopyTarget=0}
+    this.taxi=false
     Object.assign(this,choice)
     this.damage=[];this.showSlot=null
-    this.relocate(source,source.heading)
-    this.emit('change',vehicleNames[type]+' 탑승')
+    if(isAircraft(type))this.teleport(airStart(type))
+    else this.relocate(source,source.heading)
+    this.emit('change',type==='plane'?'가속을 유지하세요 · 76 km/h에서 이륙':type==='helicopter'?'E 또는 이륙 버튼으로 수직 이륙':vehicleNames[type]+' 탑승')
+  }
+  toggleCanopy(){
+    if(!isConvertible(this.type)||this.walking||this.wreck)return
+    if(this.flight||this.fall||Math.abs(this.speed)>1){
+      this.emit('hint','지붕은 정차 후 조작하세요');return
+    }
+    this.canopyTarget=1-this.canopyTarget
+    this.emit('hint',this.canopyTarget?'지붕 닫는 중':'지붕 여는 중')
   }
   repair(){
     if(this.wreck||this.car?.wreck)return
@@ -166,7 +172,7 @@ export class Driver {
         const p=coord(this,exit+d,(specs[this.type].width/2+.88)*side)
         if(!this.canStand(p.x,p.z))continue
         this.car={x:this.x,z:this.z,lift:this.lift,roof:this.roof,type:this.type,color:this.color,heading:this.heading,route:this.route,registration:this.registration,
-          patrol:this.patrol,showSlot:this.showSlot,
+          patrol:this.patrol,showSlot:this.showSlot,canopy:this.canopy,canopyTarget:this.canopyTarget,taxi:this.taxi,
           crush:this.crush,ignition:this.ignition,smoking:this.smoking,
           destination:this.destination,wheel:this.wheel,rearWheel:this.rearWheel,steer:this.steer,boost:this.boost,damage:this.damage.slice(),speed:0}
         this.x=p.x;this.z=p.z;this.speed=0;this.lateral=0;this.walking=true;this.siren=false
@@ -198,7 +204,11 @@ export class Driver {
     this.cooldown-=dt
     tickImpacts(this,dt,collisions)
     if(this.wreck)return
-    const oldX=this.x,oldZ=this.z
+    const oldX=this.x,oldZ=this.z,oldWheel=this.wheel
+    if(this.canopy!==this.canopyTarget){
+      this.canopy+=clamp(this.canopyTarget-this.canopy,-dt/2.25,dt/2.25)
+      if(this.walking&&this.car)this.car.canopy=this.canopy
+    }
     if(this.fall)updateFall(this,dt)
     else if(this.demo)driveShow(this,input,dt)
     else if(this.flight?.mode==='ramp')coastRamp(this,input,dt)
@@ -206,6 +216,12 @@ export class Driver {
     else if(this.flight)fly(this,input,dt,collisions)
     else if(this.walking){if(!walkImpact(this,dt))this.walk(input,dt,yaw)}
     else this.drive(input,dt,wet)
+    if(!this.walking&&isAircraft(this.type)){
+      const rpm=this.type==='helicopter'?(this.flight?34:6):13+this.throttle*41
+      this.wheel=(oldWheel+rpm*dt)%(Math.PI*2)
+      if(!input.forward)this.departed=false
+      if(this.type==='plane'&&!this.flight&&!this.fall&&!this.departed&&this.speed>=21&&input.forward>0)toggleFlight(this)
+    }
     if(this.type==='roadster'){
       const deploy=!this.walking&&(this.boosting||Math.abs(this.speed)>30||this.braking&&this.speed>15)
       this.wing=damp(this.wing,deploy?1:0,6,dt)
@@ -283,35 +299,21 @@ export class Driver {
     }
   }
   drive(input,dt,wet){
-    const [limit,accel,grip]=tuning[this.type]
+    const grip=tuning[this.type][2]
     const v=Math.abs(this.speed)
     const near=this.w.streetAt(this,15)
     this.offroad=!this.roof&&offPavement(this.w,this,near)
-    const cap=this.offroad?limit*.70:limit
     const target=input.footBrake?0:input.forward
-    const sliding=input.brake&&!input.footBrake&&target>=0&&Math.abs(input.turn)>.15&&
+    if(this.type==='helicopter'&&input.forward>0&&!this.departed&&v<.5){
+      toggleFlight(this)
+      if(this.flight){fly(this,input,dt,collisions);return}
+    }
+    const sliding=!isSpecial(this.type)&&input.brake&&!input.footBrake&&target>=0&&Math.abs(input.turn)>.15&&
       this.speed>(this.driftDirection?3.8:6)
     if(sliding&&!this.driftDirection)this.driftDirection=Math.sign(input.turn)
     if(!input.brake||input.footBrake||target<0||this.speed<=3.8||(!sliding&&this.driftLoad<.2))this.driftDirection=0
     this.driftLoad=damp(this.driftLoad,sliding?1:0,sliding?3.5:5.5,dt)
-    this.throttle=Math.abs(target)
-    this.braking=input.footBrake||input.brake||this.speed*target<-.08
-    this.steer=damp(this.steer,input.turn,Math.abs(input.turn)>.04?8.1:11.5,dt)
-    this.boosting=!input.brake&&input.sprint&&target>.2&&this.speed>2&&this.boost>.018&&!this.offroad&&this.type!=='bus'
-    this.boost=clamp(this.boost+dt*(this.boosting?-.235:input.sprint?0:.078),0,1)
-    if(input.footBrake)this.speed=approach(this.speed,0,dt*13.3)
-    else if(sliding){
-      const slideSpeed=target>0?Math.min(cap,6+Math.min(12,limit*.22)*target):0
-      this.speed=approach(this.speed,slideSpeed,(target>0?accel*.55:4.6)*dt)
-    }else if(input.brake)this.speed=approach(this.speed,0,dt*(this.type==='bus'?8.7:12.6))
-    else if(target){
-      const drag=1-Math.min(.92,v/limit)*.76
-      const rate=this.braking?13.3:(target<0?4.5:accel*drag)*(this.boosting?1.85:1)
-      this.speed=approach(this.speed,target>0?cap:-Math.min(10,cap),rate*Math.abs(target)*dt)
-    }else this.speed=approach(this.speed,0,(1.15+v*(this.offroad?.09:.024)+v*v*.0015)*dt)
-    // Bleed off excess speed on entry. Rolling resistance applies while
-    // coasting so even a low-powered car can reach its own dirt limit.
-    if(Math.abs(this.speed)>cap)this.speed=approach(this.speed,Math.sign(this.speed)*cap,dt*12)
+    const cap=drivePower(this,input,dt,sliding)
     // Integrate the component of gravity along the current road. The gearbox
     // holds still at zero and gravity must never reverse a braking vehicle.
     if(!this.roof&&!this.braking&&Math.abs(this.speed)>.05&&Math.abs(this.speed)<=cap){
@@ -326,7 +328,7 @@ export class Driver {
     // Locked rear tyres rotate the body ahead of its path. Opposite lock
     // reduces this rotation while the rear still carries its sideways speed.
     const slideYaw=(this.driftDirection*.78+this.steer*1.05)*grip*Math.min(1,3/wheelbase)
-    const yaw=mix(roadYaw,slideYaw,this.driftLoad)
+    const yaw=this.type==='tank'?mix(this.steer*1.18,roadYaw,clamp(v/6,0,1)):mix(roadYaw,slideYaw,this.driftLoad)
     this.heading+=(yaw+this.spin)*dt
     this.spin*=Math.exp(-dt*2.95)
     const slip=Math.abs(yaw)*v
@@ -335,7 +337,7 @@ export class Driver {
     this.lateral=damp(this.lateral,this.speed*sideRatio,this.shock>.09?2.9:mix(7.9,2.5,this.driftLoad),dt)
     this.drifting=!!sliding&&Math.abs(this.lateral)>1.25&&this.driftLoad>.15
     this.skid=clamp(Math.max(tyreSlip,this.driftLoad*Math.min(v/8,1)*.45+Math.abs(this.lateral)/Math.max(v,4)*.8),0,1)
-    this.roll=damp(this.roll,clamp(yaw*this.speed*.0024+this.spin*.065,-.17,.17),8,dt)
+    this.roll=damp(this.roll,this.type==='bike'?clamp(-Math.atan(yaw*this.speed/12),-.62,.62):clamp(yaw*this.speed*.0024+this.spin*.065,-.17,.17),8,dt)
     this.pitch=damp(this.pitch,this.braking?-.027:(target>0?.009:0),7,dt)
     rollWheels(this,this.speed*dt)
     const p=coord(this,this.speed*dt,this.lateral*dt)
@@ -363,7 +365,7 @@ export class Driver {
       }
     } else {
       this.x=p.x;this.z=p.z
-      if(enterLoop(this,specs[this.type])||enterRamp(this))return
+      if(canLoop(this.type)&&(enterLoop(this,specs[this.type])||enterRamp(this)))return
       if(!this.roof&&near&&near.d<near.s.width/2&&this.speed>2)
         this.lastSafe={x:this.x,z:this.z,heading:this.heading,lift:this.lift}
     }
@@ -372,7 +374,7 @@ export class Driver {
 
 export class Camera {
   constructor(w,player){
-    this.w=w;this.mode=0;this.rear=false;this.zoom=1;this.dragTime=0
+    this.w=w;this.mode=0;this.rear=false;this.dragTime=0
     this.snap(player)
   }
   snap(player){
@@ -421,7 +423,7 @@ export class Camera {
     if(this.fromRamp){this.fromRamp=false;this.snap(player)}
     if(this.dragTime===Infinity&&Math.abs(player.speed)>.4)this.dragTime=0
     this.dragTime-=dt
-    const speed=Math.abs(player.speed),bus=player.type==='bus'&&!player.walking
+    const speed=Math.abs(player.speed),bus=(player.type==='bus'||isAircraft(player.type))&&!player.walking
     if(this.dragTime<=0&&!player.walking){
       this.yaw=lerpAngle(this.yaw,player.heading,1-Math.exp(-dt*(speed>3?4.5:3.7)))
       this.up=damp(this.up,0,4,dt)
@@ -441,12 +443,13 @@ export class Camera {
       const xx=x+fx*d,zz=z+fz*d,yy=heightAt(xx,zz)+(hoodHeight[player.type]||1.55)
       this.eye=[xx,yy,zz]
       this.target=[xx+fx*14,heightAt(xx+fx*14,zz+fz*14)+1.08-this.up*8,zz+fz*14]
-      this.fov=1.13+portrait*.27+speed*.002
+      this.fov=1.13+portrait*.27
       return
     }
     const walk=player.walking
     let d=walk?(mode===1?5.5:3.85):bus?14.2:mode===1?10.5:6.9
-    d*=this.zoom*(1+portrait*.39)
+    if(!walk&&(player.type==='tank'||player.type==='apc'))d+=2.8
+    d*=1+portrait*.39
     const lookDist=walk?3.34:bus?7.6:5.8
     const high=walk?(mode===1?3.8:2.22):bus?(mode===1?8.16:5.38):mode===1?5.75:2.96
     const focus=walk?1.22+(player.jump||0)*.66:bus?1.93:1.05
@@ -477,11 +480,11 @@ export class Camera {
     const look=Math.min(lookDist,this.camDist*1.27)
     this.eye=[dx,y,dz]
     this.target=[x+fx*look,this.followY+focus+faceSlope*.78-this.up*1.27,z+fz*look]
-    this.fov=(walk?.93:1.0)+portrait*.25+Math.min(.115,speed*.00245)+(player.boosting?.05:0)
+    this.fov=(walk?.93:1.04)+portrait*.25
   }
   firstPerson(p,dt,aspect){
     const portrait=clamp(1.2-aspect,0,1)
-    const rear=this.rear?Math.PI:0
+    const rear=this.rear?Math.PI:0,bike=!p.walking&&p.type==='bike'
     let frame
     if(p.walking){
       const bob=p.jump||p.vy?0:Math.sin(p.phase*2)*(p.stride||0)*.024
@@ -496,14 +499,17 @@ export class Camera {
       const spec=specs[p.type],bus=p.type==='bus',truck=p.type==='truck'||flatbed(p.type)
       const eye=p.type==='semi'?2.49:bus?2.13:truck?1.75:(spec.height||1.5)-.285
       const front=p.type==='semi'?2.18:bus?spec.length*.5-1.17:truck?spec.axleFront:spec.length*.043
-      const seat=this.seat=multiply(vehicleFrame(this.w,p),pose(-spec.width*.21,eye,-front))
-      frame=multiply(seat,pose(0,0,0,this.headTurn+rear,-this.up-.065))
+      const [sx,sy,sz]=specialFleet[p.type]?.eye||[-spec.width*.21,eye,-front]
+      let base=vehicleFrame(this.w,p)
+      if(p.type==='bike'&&!p.flight)base=multiply(base,pose(0,0,0,0,p.pitch,p.roll))
+      const seat=this.seat=multiply(base,pose(sx,sy,sz))
+      frame=multiply(seat,pose(0,0,0,this.headTurn+rear,-this.up-(bike&&!rear?.266:.122)))
     }
     this.eye=[frame[12],frame[13],frame[14]]
     this.target=this.eye.map((x,i)=>x-frame[8+i]*14)
     this.viewUp=[frame[4],frame[5],frame[6]]
     this.fx=-frame[8];this.fz=-frame[10]
-    this.fov=(p.walking?1.08:1.025)+portrait*.3
+    this.fov=(p.walking?1.08:bike?1.32:1.14)+portrait*.3
     this.followY=p.y
   }
 }

@@ -1,6 +1,10 @@
 import {clamp,damp,mix,pose,smooth,TAU} from './math.js'
 import {rollWheels,specs} from './actors.js'
 import {roofAt} from './rooftops.js'
+import {isAircraft} from './fleet.js'
+import {pad} from './rocket-pad.js'
+
+export const airStart=type=>({x:pad.start,z:type==='plane'?pad.sprint:986,heading:-Math.PI/2,lift:0})
 
 // Free flight is an arcade mode. The separately staged wall and kickflip
 // runs use a fixed course, while here all positions live in the regular world.
@@ -16,7 +20,8 @@ function hint(p,message){
 }
 
 export function toggleFlight(p,flip=false){
-  if(p.walking||p.type!=='roadster'||p.demo||p.fall||p.wreck)return
+  const aircraft=isAircraft(p.type),plane=p.type==='plane'
+  if(p.walking||(!aircraft&&p.type!=='roadster')||p.demo||p.fall||p.wreck||aircraft&&flip)return
   const f=p.flight
   if(f){
     if(f.flip>0||f.mode==='stunt')return
@@ -29,10 +34,12 @@ export function toggleFlight(p,flip=false){
     }
     return
   }
+  if(plane&&p.speed<21){hint(p,'가속을 유지하세요 · 76 km/h에서 이륙');return}
   const overhead=p.w.viaducts?.nearestDeck(p.x,p.z,2.55,null,-1)
   if(overhead&&overhead.lift>p.lift+1.45){hint(p,'고가 아래입니다 · 트인 곳에서 이륙하세요');return}
   const target=p.roof?Math.min(ceiling,Math.max(cruise,p.lift+12)):cruise
-  p.flight={time:0,height:0,vy:16,target,mode:flip?'stunt':'cruise',flip:0,thrust:1,
+  p.departed=true
+  p.flight={time:0,height:0,vy:plane?3:aircraft?6:16,target,mode:flip?'stunt':'cruise',flip:0,thrust:1,
     spin:0,launchY:p.y,turn:0}
   p.roof=null
   p.drifting=false;p.driftLoad=0;p.driftDirection=0;p.driftAge=2
@@ -50,7 +57,8 @@ function landingClear(p,lift,collisions,roof){
   return !p.traffic.people?.some(v=>Math.abs(lift-(v.lift||0))<2.4&&Math.hypot(p.x-v.x,p.z-v.z)<3.2)
 }
 function touchdown(p,lift,roof){
-  p.roof=roof
+  p.roof=roof;p.departed=true
+  if(p.type==='plane')p.speed=clamp(p.speed,0,15)
   p.flight=null;p.lift=lift;p.y=p.w.height(p.x,p.z)+lift
   p.roll=0;p.pitch=0;p.steer=0;p.lateral=0;p.spin=0;p.shock=.07
   if(!roof)p.lastSafe={x:p.x,z:p.z,heading:p.heading,lift}
@@ -88,12 +96,14 @@ export function fly(p,input,dt,collisions){
   const stunt=f.mode==='stunt',landing=f.mode==='landing'
   const gas=landing||input.footBrake?0:input.forward
   p.throttle=Math.abs(gas);p.braking=landing||input.footBrake||p.speed*gas<0
-  const target=gas*(gas>0?83:16)
-  const accel=p.braking?38:stunt?3:gas?21:12
+  const plane=p.type==='plane',heli=p.type==='helicopter'
+  if(plane&&gas<0)p.braking=true
+  const target=plane?(landing?14:p.braking?19:gas>0?34+gas*34:31):gas*(gas>0?(heli?59:83):heli?13:16)
+  const accel=plane?(p.braking?10:7):heli?14:p.braking?38:stunt?3:gas?21:12
   p.speed=approach(p.speed,target,accel*dt)
   const v=Math.abs(p.speed)
   p.steer=damp(p.steer,input.turn,7,dt)
-  f.turn=damp(f.turn,p.steer*(stunt?.48:1.32)/(1+v*.014),6,dt)
+  f.turn=damp(f.turn,p.steer*(plane?.86:heli?1.42:stunt?.48:1.32)/(1+v*.014),6,dt)
   p.lateral=damp(p.lateral,-p.speed*f.turn*.19,5,dt)
   advance(p,f,dt)
   const ground=w.height(p.x,p.z)
@@ -115,10 +125,11 @@ export function fly(p,input,dt,collisions){
       f.target=clamp(f.target+climb*dt*27,clearance,ceiling)
     }
     const targetY=landing?floor:Math.max(ground+f.target,floor+clearance)
-    const desired=clamp((targetY-p.y)*3.5,-21,30)
+    const desired=clamp((targetY-p.y)*3.5,plane?-7:heli?-11:-21,plane?10:heli?13:30)
     f.vy=approach(f.vy,desired,dt*64)
     nextY=p.y+f.vy*dt
-    p.pitch=damp(p.pitch,clamp(f.vy*.009-.045*p.throttle,-.2,.24),5,dt)
+    const pitch=plane?Math.atan2(f.vy,Math.max(18,p.speed))+.046:heli?-.16*p.throttle*Math.sign(gas):f.vy*.009-.045*p.throttle
+    p.pitch=damp(p.pitch,clamp(pitch,-.23,.31),5,dt)
     if(f.flip>0){
       f.flip=Math.max(0,f.flip-dt)
       bank=TAU*smooth(0,1,1-f.flip/1.5)
@@ -168,7 +179,7 @@ export function flyingCamera(c,p,dt,aspect){
   const f=p.flight,angle=c.yaw+(c.rear?Math.PI:0)
   const fx=c.fx=Math.sin(angle),fz=c.fz=-Math.cos(angle)
   const high=c.mode===1,portrait=clamp(1.2-aspect,0,1)
-  const d=(high?14.5:8.8)*(1+portrait*.45)*c.zoom
+  const d=(isAircraft(p.type)?(high?21:14.9):high?14.5:8.8)*(1+portrait*.45)
   const pitch=c.up+(high?.61:.29)
   const y=p.y+.65
   if(c.mode===2)return rocketCamera(c,p,angle,aspect)

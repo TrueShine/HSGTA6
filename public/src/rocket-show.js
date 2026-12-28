@@ -207,7 +207,7 @@ export function showCamera(c,p,dt,aspect){
   c.dragTime-=dt
   const theta=facing*angle+orbit
   const portraitZoom=1+portrait*(wall?.46:mix(.55,.035+.2*apex,sweep))
-  const distance=(wide?(wall?23:12):mix(8.4,launch?12.6:wall?15.8:10.5+10.5*apex,sweep)*portraitZoom)*c.zoom
+  const distance=(wide?(wall?23:12):mix(8.4,launch?12.6:wall?15.8:10.5+10.5*apex,sweep)*portraitZoom)
   const groundEye=ground+(wide?(wall?14:17):mix(2.45,wall?5.1:3.4,sweep))
   const look=wide?0:(1-sweep)*3.4
   c.eye=[p.x+Math.cos(theta)*distance,groundEye+height*(wide?.52:.75)+c.up*distance,

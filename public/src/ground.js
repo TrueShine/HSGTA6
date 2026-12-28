@@ -1,4 +1,5 @@
 import {paintParking,paintMarket} from './parking.js'
+import {roadMarkings,paintRuns,paintCrossing} from './road-markings.js'
 import {paintDaeri} from './daeri.js'
 import {paintCourse} from './practice-paint.js'
 import {backgroundTerrain,terrainTile} from './terrain.js'
@@ -57,34 +58,40 @@ function stripe(g,x,z,length,width,color,dash=0){
   for(let i=x;i<end;i+=dash*2)g.fillRect(i,z-width*.5,Math.min(dash,end-i),width)
 }
 
-function paintSegment(g,s,full) {
-  if(s.kind<2||s.d<.3||s.circle)return
-  const w=s.width,d=s.d
-  const skipA=s.a.all.length>2&&s.a.all.filter(e=>e.kind>=2).length>=3
-  const skipB=s.b.all.length>2&&s.b.all.filter(e=>e.kind>=2).length>=3
-  const from=skipA?Math.min(d*.47,(s.a.rad||3)+1):0
-  const to=d-(skipB?Math.min(d*.47,(s.b.rad||3)+1):0)
-  if(to-from<.35)return
-  const l=to-from
+function paintSegment(g,s,full,plan) {
+  if(s.kind<2||s.d<.3||s.circle||s.kind<3&&s.width<=6)return
+  // Short turn connectors describe paths THROUGH the same paved junction.
+  // Painting a separate pair of kerbs around each path creates false islands.
+  const link=!!(s.flags&16)
+  if(link&&s.kind<=3)return
+  const w=s.width,phase=s.start+(s.ax-s.a.x)*s.dx+(s.az-s.a.z)*s.dz
   g.save();g.translate(s.ax,s.az);g.rotate(Math.atan2(s.dz,s.dx))
-  if(s.kind>=3||s.width>6) {
-    for(let side=-1;side<=1;side+=2){
-      const edge=side*(w*.5-.17)
-      if(s.name==='쌍충로')stripe(g,from,edge,l,.105,'#dfdfd5',2.0)
-      else stripe(g,from,edge,l,.15,s.kind===5?'#e0e1d6':'#f2dd82')
-      if(full&&s.kind>=3) {
+  for(const side of [-1,1]){
+    const edge=side*(w*.5-.17)
+    for(const [from,to] of paintRuns(plan,s,side)){
+      const l=to-from
+      if(s.name==='쌍충로'){
+        for(let x=from-((phase+from+4)%4);x<to;x+=4){
+          const a=Math.max(x,from),b=Math.min(x+2,to)
+          if(b>a)stripe(g,a,edge,b-a,.105,'#dfdfd5')
+        }
+      }else stripe(g,from,edge,l,.15,s.kind===5||link?'#e0e1d6':'#f2dd82')
+      if(full&&s.kind>=3&&s.kind<5&&!link) {
         stripe(g,from,edge+side*.39,l,.10,'#73767a')
         stripe(g,from,edge+side*.57,l,.18,'#deddd4')
         for(let x=from;x<to;x+=1.55)stripe(g,x,edge+side*1.53,.035,2,'#a7a59e')
-        if(s.kind<5)stripe(g,from,edge+side*2.15,l,.23,'#ddc071')
-        // Flush storm drains with individual slats in the kerb.
+        stripe(g,from,edge+side*2.15,l,.23,'#ddc071')
         for(let a=from+3.2;a<to-.85;a+=22){
           stripe(g,a,edge+side*.34,.75,.32,'#555c5e')
           for(let j=0;j<8;j++)stripe(g,a+.044+j*.087,edge+side*.34,.034,.247,'#303734')
         }
       }
     }
-    if(!s.one) {
+  }
+  const runs=paintRuns(plan,s,0)
+  for(const [from,to] of runs){
+    const l=to-from
+    if(!s.one&&s.lanes>=2) {
       if(s.lanes>=4){
         stripe(g,from,-.16,l,.14,'#ffc242');stripe(g,from,.16,l,.14,'#ffc242')
       }else stripe(g,from,0,l,.15,'#ffce60')
@@ -92,34 +99,27 @@ function paintSegment(g,s,full) {
     for(let j=1;j<s.lanes;j++){
       if(!s.one&&j===s.lanes/2)continue
       const z=(j/s.lanes-.5)*w
-      const start=from-((s.start+from)%8)
+      const start=from-((phase+from)%8)
       for(let x=start;x<to;x+=8){
         const a=Math.max(x,from),b=Math.min(to,x+4)
         if(b>a)stripe(g,a,z,b-a,.155,'#f6f5e9')
       }
     }
-    if(full&&s.kind>=3&&s.lanes>1&&l>24){
-      for(let j=0;j<s.lanes;j++) {
-        const z=((j+.5)/s.lanes-.5)*w,dir=s.one||z>0?1:-1
-        if(!((dir===1&&skipB)||(dir===-1&&skipA)||l>55))continue
-        g.save();g.translate(dir===1?to-14:from+14,z);g.scale(dir,dir)
-        g.fillStyle='#efefe5';g.fillRect(-2,-.12,3.45,.24)
-        g.beginPath();g.moveTo(.4,-.61);g.lineTo(2.6,0);g.lineTo(.4,.61);g.lineTo(1,0);g.fill()
-        g.restore()
-      }
+  }
+  if(full&&s.kind>=3&&s.lanes>1&&!link){
+    for(let j=0;j<s.lanes;j++){
+      const z=((j+.5)/s.lanes-.5)*w,dir=s.one||z>0?1:-1,n=dir>0?s.b:s.a
+      if(!n.large)continue
+      // Set a single arrow back from the nearest intact approach to the zebra.
+      const run=(dir>0?[...runs].reverse():runs).find(([a,b])=>b-a>=14)
+      if(!run)continue
+      const x=dir>0?run[1]-8:run[0]+8
+      g.save();g.translate(x,z);g.scale(dir,dir)
+      g.fillStyle='#efefe5';g.fillRect(-2,-.12,3.45,.24)
+      g.beginPath();g.moveTo(.4,-.61);g.lineTo(2.6,0);g.lineTo(.4,.61);g.lineTo(1,0);g.fill()
+      g.restore()
     }
   }
-  g.restore()
-}
-
-function paintCrossing(g,x,z,s) {
-  const width=s.width-.4
-  g.save();g.translate(x,z);g.rotate(Math.atan2(s.dz,s.dx))
-  g.fillStyle='#f0f0e7'
-  const count=Math.floor(width/.87)
-  for(let i=0;i<count;i++)g.fillRect(-1.86,(i-count/2)*.87+.11,3.72,.51)
-  g.fillRect(-3.75,.07,.28,width*.5-.1)
-  if(!s.one)g.fillRect(3.45,-width*.5,.28,width*.5-.1)
   g.restore()
 }
 
@@ -288,19 +288,11 @@ function roadArt(g,world,x,z,r,detail){
   }
   drawRoadSet(g,items,0)
   drawRoadSet(g,items,1)
-  for(const s of segments)paintSegment(g,s,detail)
-  if(!detail){observedRoads(g,x,z,r,false);return}
-  const near=world.props.near(x,z,r+28)
-  for(const p of near) {
-    if(p.type==='cross')paintCrossing(g,p.x,p.z,p.s)
-    if(p.type==='junction'&&p.large){
-      for(const s of p.all){
-        if(s.kind<3||s.d<10||s.one)continue
-        const d=(p.rad+4)*(s.a===p?1:-1)
-        const px=p.x+s.dx*d,pz=p.z+s.dz*d
-        if(!near.some(q=>q.type==='cross'&&Math.hypot(px-q.x,pz-q.z)<9))paintCrossing(g,px,pz,s)
-      }
-    }
+  const plan=roadMarkings(world)
+  for(const s of segments)paintSegment(g,s,detail,plan)
+  for(const p of world.props.near(x,z,r+28)) {
+    for(const c of plan.crossings.get(p)||[])paintCrossing(g,c)
+    if(!detail)continue
     if(p.type==='stop') {
       const s=p.s
       if(s.width<6)continue
@@ -314,7 +306,7 @@ function roadArt(g,world,x,z,r,detail){
       g.restore()
     }
   }
-  observedRoads(g,x,z,r,true)
+  observedRoads(g,x,z,r,detail)
 }
 
 function paint(g,world,bounds,x0,z0,size,pixels,detail) {

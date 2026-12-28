@@ -146,6 +146,7 @@ export class Lobby{
   }
   close(){
     this.pending=false
+    if(!this.online.id&&this.game.games)this.game.games.pending=''
     if(!this.online.id&&this.online.wanted)this.online.disconnect()
     if(this.voice.state==='requesting')this.voice.leave()
     this.dialog.close()
@@ -155,7 +156,8 @@ export class Lobby{
     const live=!!this.online.id
     el('joinRoom').hidden=live;el('inRoom').hidden=!live
     write('roomTitle',live?'화순읍 함께 주행':'닉네임을 정해 주세요')
-    if(live)this.voiceStatus()
+    if(live){this.voiceStatus();this.game.games?.panel()}
+    else if(this.game.games?.pending)write('roomTitle',this.game.games.pending==='tag'?'순찰차 술래잡기':'화순 택시 대결')
   }
   status(){
     const o=this.online,live=!!o.id
@@ -166,7 +168,7 @@ export class Lobby{
     el('roomCount').hidden=!live&&!o.wanted
     write('roomCount',live?String(o.count):'…')
     el('micQuick').hidden=!live
-    if(!live){el('selfName').hidden=true;this.clearTags()}
+    if(!live){el('selfName').hidden=true;this.clearTags();if(this.lastId)this.game.games?.disconnected()}
     if(this.dialog.open){
       this.panel();this.hint(o.state);this.buttons()
     }
@@ -177,6 +179,7 @@ export class Lobby{
       if(this.pending)this.close()
       if(departing)this.game.action('depart')
       this.game.ui.toast(o.name+' · 온라인 주행 '+o.count+'/10')
+      this.game.games?.connected()
       this.voiceStatus()
     }else if(!this.dialog.open&&this.lastId&&!live&&o.state!=='offline'){
       this.game.ui.toast('온라인 연결 끊김 · 다시 연결 중')
@@ -262,8 +265,12 @@ export class Lobby{
         tag=document.createElement('span');tag.className=self?'self':'peer'
         tag.textContent=name;el('nameTags').append(tag);this.tags.set(id,tag)
       }
+      const it=o.tag?.it===id
+      const display=it?'술래 · '+name:name
+      if(tag.textContent!==display)tag.textContent=display
+      tag.classList.toggle('it',it)
       tag.classList.toggle('speaking',this.voice.speaking.has(id))
-      const {x,y}=tagSlot((pt.x+1)*innerWidth/2,(1-pt.y)*innerHeight/2,name,placed,innerWidth,innerHeight)
+      const {x,y}=tagSlot((pt.x+1)*innerWidth/2,(1-pt.y)*innerHeight/2,display,placed,innerWidth,innerHeight)
       tag.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)'
       visible.add(id)
     }

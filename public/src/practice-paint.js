@@ -131,7 +131,7 @@ function loopLanes(g,detail){
       for(let j=x0+7;j<x1-5;j+=19)arrow(g,j,z,Math.PI,.62)
     }
   }
-  // Four painted chevrons guide drivers over the assisted entry strip.
+  // Four painted chevrons guide drivers over the approach to the loop.
   g.fillStyle='#dd792f'
   for(const dx of [28,24,20,16]){
     const x=loop.x+dx,z=loop.z

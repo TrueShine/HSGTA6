@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <meta name="theme-color" content="#141c22">
   <meta name="description" content="화순읍의 실제 도로에서 자동차와 농어촌버스를 운전하는 3D 웹 게임. 혼자 또는 최대 10명이 함께 화순을 달려 보세요.">
   <title>화순 드라이브 · HWASUN DRIVE</title>
@@ -30,9 +30,13 @@
   <div id="comms">
     <span id="selfName" hidden></span>
     <button id="micQuick" data-action="mic" hidden><span data-icon="mic"></span><b id="micLabel">음성 대화</b></button>
+    <button id="roofToggle" data-action="canopy" aria-keyshortcuts="O" title="정차 후 지붕 열기 또는 닫기 (O)" hidden><span id="roofLabel">지붕 닫기</span></button>
     <button id="siren" data-action="horn" hidden><span data-icon="siren"></span>사이렌</button>
   </div>
   <button id="missions" data-action="missions" aria-label="미션 선택"><span data-icon="flag"></span><span id="missionTitle">미션 선택</span><kbd>J</kbd></button>
+  <button id="matchHUD" data-action="missions" aria-label="대결 현황과 종료" hidden>
+    <strong id="matchTitle"></strong><span id="matchDetail"></span>
+  </button>
   <div id="stageInvites" role="group" aria-label="시연장 코스" hidden>
     <button id="showInvite" data-action="show"><span data-icon="bolt"></span>로드스터 시연장<kbd>Z</kbd></button>
     <button id="loopInvite" data-action="loop" aria-keyshortcuts="X" title="이 차로 루프 출발선에 서기">360° 루프<kbd>X</kbd></button>
@@ -99,6 +103,7 @@
   </div>
   <div class="touch" id="actions">
     <button data-action="interact" id="getIn">하차</button>
+    <button data-action="reset" id="loopReset" aria-label="루프 출발선으로">다시</button>
     <button data-pad="sprint" id="boostButton" aria-label="부스트"><span data-icon="bolt"></span><span class="walkOnly" aria-hidden="true">달리기</span><span class="flyOnly" aria-hidden="true">상승</span></button>
     <button data-pad="drift" id="driftButton" aria-label="드리프트 유지">드리프트</button>
     <button data-pad="brake" id="handbrake" aria-label="핸드브레이크">제동</button>
@@ -157,6 +162,14 @@
     <button class="roomPrimary" id="joinButton" type="submit">함께 달리기 <span data-icon="go"></span></button>
   </form>
   <div id="inRoom" hidden>
+    <div class="roomLine"><strong>함께 놀기</strong><span>2–10명</span></div>
+    <div class="matchButtons">
+      <div><button id="playTag">순찰차 술래잡기</button><small id="tagCount"></small></div>
+      <div><button id="playTaxi">화순 택시 대결</button><small id="taxiCount"></small></div>
+    </div>
+    <ol id="standings" hidden></ol>
+    <button id="stopMatch" hidden>대결 나가기</button>
+    <p id="gameHelp">순찰차에 부딪치면 술래가 됩니다. 택시 대결은 3분간 운행 수입을 겨룹니다. 참가하면 출발선으로 이동합니다.</p>
     <div class="roomLine"><strong>음성 대화</strong><span id="voiceState" role="status"></span></div>
     <p id="voiceHelp">마이크를 켜면 참여자끼리 직접 연결되며 서로의 IP 주소가 노출될 수 있습니다. 게임 서버는 음성을 녹음하지 않습니다.</p>
     <div class="roomActions">

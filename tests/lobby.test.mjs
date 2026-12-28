@@ -69,3 +69,19 @@ test('overlapping nicknames stack above cars and stay on a phone screen',()=>{
     }
   }
 })
+
+test('only active tag opponents get off-screen bearings on the small map',()=>{
+  const v={x:0,z:0,s:1,cx:110,cy:80,w:220,h:150,cos:1,sin:0}
+  const online={id:'me',tag:{it:'it',players:[{id:'it'},{id:'me'},{id:'runner'}]},
+    dots:new Map([['it',{x:900,z:0}],['runner',{x:-800,z:240}],['other',{x:0,z:-900}]]),peers:new Map()}
+  assert.deepEqual(driverMarkers(online,v),[])
+  let m=driverMarkers(online,v,true)
+  assert.equal(m.length,1);assert.equal(m[0].id,'it');assert.equal(m[0].edge,0)
+  assert.equal(m[0].x,v.w-13)
+  online.tag.it='me'
+  m=driverMarkers(online,v,true)
+  assert.deepEqual(m.map(p=>p.id),['it','runner'])
+  assert.ok(m[1].edge>Math.PI/2)
+  online.id='observer'
+  assert.deepEqual(driverMarkers(online,v,true),[])
+})
