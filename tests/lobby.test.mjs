@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {Driver,SPAWN} from '../public/src/driver.js'
 import {world} from './fixture.mjs'
 import {loopStart} from '../public/src/loop.js'
+import {westStart} from '../public/src/rocket-pad.js'
 import {onlineNames} from '../public/src/online.js'
 import {driverMarkers} from '../public/src/map.js'
 import {staggerSpawn,tagPoint,tagSlot} from '../public/src/lobby.js'
@@ -24,23 +25,24 @@ test('ten drivers selecting the same street together spread over distinct valid 
   assert.equal(staggerSpawn(p,{name:onlineNames[1],names:onlineNames,peers}),false)
   assert.equal(p.x,SPAWN.x)
 })
-test('ten drivers and a returning host queue on the loop straight facing the gate',()=>{
-  const peers=new Map(),p=new Driver(world,null)
+for(const start of [loopStart,westStart])test('ten drivers and a returning host face the loop gate at x='+start.x,()=>{
+  const peers=new Map(),p=new Driver(world,null),dir=Math.sign(start.heading)
   for(const name of onlineNames){
-    p.teleport(loopStart)
+    p.teleport(start)
     assert.equal(staggerSpawn(p,{name,names:onlineNames,peers}),peers.size>0)
-    assert.equal(p.heading,loopStart.heading)
-    assert.equal(p.z,loopStart.z)
-    assert.ok(p.x>=-113&&p.x<=-50)
+    assert.equal(p.heading,start.heading)
+    assert.equal(p.z,start.z)
+    const offset=(p.x-start.x)*dir
+    assert.ok(offset>=-7&&offset<=56)
     assert.ok([...peers.values()].every(peer=>Math.abs(peer.x-p.x)>=7))
     peers.set(name,{name,x:p.x,y:p.y,z:p.z,type:p.type,ready:true})
   }
   const name=onlineNames[0]
   peers.delete(name)
-  peers.get(onlineNames[1]).x=loopStart.x
-  p.teleport(loopStart)
+  peers.get(onlineNames[1]).x=start.x
+  p.teleport(start)
   assert.ok(staggerSpawn(p,{name,names:onlineNames,peers},true))
-  assert.equal(p.x,loopStart.x+7)
+  assert.equal(p.x,start.x-7*dir)
 })
 test('radar prefers the live position and includes distant drivers without the local driver',()=>{
   const online={id:'me',peers:new Map([['a',{x:5,z:0,name:'찌',ready:true}]]),

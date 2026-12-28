@@ -10,7 +10,7 @@ import {roofSupport} from './rooftops.js'
 import {tryFall,updateFall} from './fall.js'
 import {walkImpact} from './walker-bump.js'
 import {drivePower,tuning} from './powertrain.js'
-import {enterLoop,rideLoop,loopCamera} from './loop.js'
+import {enterLoop,rideLoop,loopCamera,blockLoopGround} from './loop.js'
 
 export const SPAWN={x:1132.43,z:349.2,heading:.005}
 const hoodHeight={bus:3.43,truck:2.16,rexton:1.94,x5:1.84,suv:1.8,sportage:1.75,countryman:1.66,...vehicleField('hood')}
@@ -364,8 +364,11 @@ export class Driver {
         }
       }
     } else {
+      const spec=specs[this.type]
+      if(canLoop(this.type)&&enterLoop(this,spec,p))return
+      if(!this.roof&&blockLoopGround(this,spec,p))return
       this.x=p.x;this.z=p.z
-      if(canLoop(this.type)&&(enterLoop(this,specs[this.type])||enterRamp(this)))return
+      if(canLoop(this.type)&&enterRamp(this))return
       if(!this.roof&&near&&near.d<near.s.width/2&&this.speed>2)
         this.lastSafe={x:this.x,z:this.z,heading:this.heading,lift:this.lift}
     }
@@ -415,7 +418,7 @@ export class Camera {
   follow(player,dt,aspect){
     this.viewUp=null;this.seat=null
     if(this.mode===3&&!player.fall&&!player.wreck)return this.firstPerson(player,dt,aspect)
-    if(player.flight?.mode==='loop')return loopCamera(this,player,dt,aspect,specs[player.type])
+    if(player.flight?.mode==='loop'||player.fall?.loop)return loopCamera(this,player,dt,aspect,specs[player.type])
     if(player.demo||player.flight?.mode==='ramp'){
       this.fromRamp=!!player.demo?.entry
       return showCamera(this,player,dt,aspect)

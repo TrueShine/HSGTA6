@@ -18,7 +18,7 @@ import {UI,el,bootError} from './ui.js'
 import {clamp,distance} from './math.js'
 import {drawRocketStage} from './rocket-display.js'
 import {enterShow,fireShow,shows} from './rocket-show.js'
-import {rocketBay,nearRocketPad} from './rocket-pad.js'
+import {rocketBay,nearRocketPad,loopLine,westStart} from './rocket-pad.js'
 import {toggleFlight,airStart} from './flight.js'
 import {isAircraft,canLoop,specialFleet} from './fleet.js'
 import {restoreBody} from './impact.js'
@@ -71,7 +71,7 @@ class Game {
     }
     if(shows.includes(show))this.startShow(show)
     else if(isAircraft(this.player.type)){this.player.teleport(airStart(car));this.cam.snap(this.player)}
-    else if(entry?.id==='loop'&&canLoop(this.player.type))this.startLoop()
+    else if(entry?.id==='loop'&&canLoop(this.player.type))this.startLoop(params.get('reverse')==='1')
     else if(entry&&entry.id!=='gwang')this.journey.travel(entry)
     this.last=performance.now();this.frame=this.frame.bind(this)
     if(entry||this.player.demo)this.draw(1/60)
@@ -108,7 +108,7 @@ class Game {
     else this.sound.play(event,p.speed)
     if(text)this.ui.toast(text)
   }
-  startLoop(){
+  startLoop(fromWest=false){
     const p=this.player,u=this.ui
     if(!canLoop(u.tab==='garage'?u.vehicle:p.type)){u.toast('승용차나 오토바이로 도전하세요');return}
     if(u.tab==='garage'){
@@ -119,7 +119,7 @@ class Game {
     }
     const entry=this.journey.places.find(place=>place.id==='loop')
     u.close()
-    this.journey.travel(entry)
+    this.journey.travel(fromWest?{...entry,...westStart,name:'360° 역방향 루프'}:entry)
     if(this.online.id)staggerSpawn(p,this.online,true)
     this.cam.mode=0;this.cam.snap(p)
     this.lobby.staggerUntil=performance.now()+2300
@@ -163,7 +163,9 @@ class Game {
     }
     if(this.games.mode&&a==='reset'&&(this.games.held||!this.games.cab))return
     if(a==='loop'&&!this.photo&&(u.tab==='garage'||u.tab==='start'||
-      !u.tab&&(p.demo||nearRocketPad(p)&&!j.target&&!p.fall&&!p.wreck))){this.startLoop();return}
+      !u.tab&&(p.demo||nearRocketPad(p)&&!j.target&&!p.fall&&!p.wreck))){
+      this.startLoop(!u.tab&&!p.demo&&loopLine(p)===1);return
+    }
     if(a==='show'&&!this.photo&&(u.tab==='start'||u.tab==='garage'||u.tab==='missions'||!u.tab&&nearRocketPad(p)&&!j.active)){
       this.startShow('kickflip');return
     }
@@ -224,7 +226,9 @@ class Game {
       }
       j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color);p.registration=u.number;u.close();return
     }
-    if(a==='reset'&&(p.flight?.mode==='loop'||p.fall?.loop)){this.startLoop();return}
+    if(a==='reset'&&(p.flight?.mode==='loop'||p.fall?.loop)){
+      this.startLoop((p.flight?.ride||p.fall).fromWest);return
+    }
     if(a==='reset'&&p.demo){this.startShow(p.demo.id);return}
     if(a==='reset'){u.close();p.reset();return}
     if(a==='repair'){u.close();p.repair();return}

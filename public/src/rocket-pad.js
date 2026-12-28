@@ -1,4 +1,4 @@
-import {loop} from './loop.js'
+import {loop,loopStart} from './loop-track.js'
 
 // The show occupies the unused infield, south of the Hanyang start gantry.
 // Coordinates are in metres. The three runs head west, towards the skidpad.
@@ -19,13 +19,19 @@ export const loopRoads=[
   {x0:loop.x,x1:-46,z:loop.z},
   {x0:-234,x1:loop.x,z:loop.exitZ}
 ]
-export const loopGate={x:loop.start-13,z:loop.z,width:loop.width+2.8}
+export const westStart={x:2*loop.x-loop.start,z:loop.exitZ,heading:Math.PI/2,lift:0}
+export const loopGates=[loopStart,westStart].map((start,i)=>{
+  const side=i?-1:1
+  return {start,x:start.x-13*side,z:start.z,width:loop.width+2.8,side}
+})
+export const loopLine=p=>Math.abs(p.speed||0)<.5?loopGates.find(g=>
+  Math.abs(p.x-g.start.x)<3.5&&Math.abs(p.z-g.z)<loop.width/2)?.side:undefined
 export const loopFeet=[-1,1].flatMap(side=>[-1,1].map(end=>[
   loop.x+end*(loop.radius+2.1),side<0?loop.z-loop.width/2-1.44:loop.exitZ+loop.width/2+1.44
 ]))
 export const padSolids=[
   ...loopFeet.map(([x,z])=>[x,z,1.44,1.35,.65]),
-  ...[-1,1].map(side=>[loopGate.x,loopGate.z+side*loopGate.width/2,1,1,6.8]),
+  ...loopGates.flatMap(g=>[-1,1].map(side=>[g.x,g.z+side*g.width/2,1,1,6.8])),
   // Keep the backs and the two side trusses solid. The open end is a road.
   [ramp.x-11.25,ramp.z,15.5,11.8,2*ramp.radius+1.2],
   ...[-1,1].map(side=>[ramp.x-1.75,ramp.z+side*(ramp.width/2+1),3.5,2,2*ramp.radius+1.2]),
@@ -34,4 +40,6 @@ export const padSolids=[
 export const onRocketPad=(x,z)=>x>=pad.x0&&x<=pad.x1&&z>=pad.z0&&z<=pad.z1||
   Math.abs(x-rocketBay.x)<=5.5&&z>=rocketBay.z-2.55&&z<pad.z0||
   loopRoads.some(s=>x>=s.x0&&x<=s.x1&&Math.abs(z-s.z)<=loop.width/2+.36)
-export const nearRocketPad=p=>!p.demo&&!p.walking&&!p.flight&&p.z>926&&p.z<1040&&p.x>-194&&p.x<-26
+export const nearRocketPad=p=>!p.demo&&!p.walking&&!p.flight&&(
+  p.z>926&&p.z<1040&&p.x>-194&&p.x<-26||
+  p.x>=loopRoads[1].x0&&p.x<=loop.x&&Math.abs(p.z-loop.exitZ)<loop.width/2)

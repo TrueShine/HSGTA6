@@ -1,6 +1,6 @@
 import {practiceLanes,skidpad,nearCourse,coursePoint} from './practice.js'
 import {loop,loopPoint} from './loop.js'
-import {pad,rocketBay,lineup,loopRoads} from './rocket-pad.js'
+import {pad,rocketBay,lineup,loopRoads,loopGates} from './rocket-pad.js'
 
 // One world-space drawing for the close asphalt overlay and the terrain tiles.
 const white='#f2efe5',red='#d93a35',tarmac='#555b60',gold='#f1bf4e'
@@ -127,21 +127,22 @@ function loopLanes(g,detail){
       for(let j=x0;j<x1;j+=4)g.fillRect(j,rail-.14,Math.min(2,x1-j),.28)
       g.fillRect(x0,z+side*(edge-.45)-.065,x1-x0,.13)
     }
-    if(detail){
-      for(let j=x0+7;j<x1-5;j+=19)arrow(g,j,z,Math.PI,.62)
+  }
+  // The two run-ups are mirrored. Leave the middle of each apron clear.
+  for(const {x,z,side} of loopGates){
+    g.save();g.translate(loop.x,z);if(side<0)g.rotate(Math.PI)
+    g.fillStyle='#dd792f'
+    for(const dx of [28,24,20,16]){
+      g.beginPath();g.moveTo(dx,-2.55);g.lineTo(dx+.82,-2.55)
+      g.lineTo(dx-1.12,0);g.lineTo(dx+.82,2.55)
+      g.lineTo(dx,2.55);g.lineTo(dx-1.94,0);g.closePath();g.fill()
     }
-  }
-  // Four painted chevrons guide drivers over the approach to the loop.
-  g.fillStyle='#dd792f'
-  for(const dx of [28,24,20,16]){
-    const x=loop.x+dx,z=loop.z
-    g.beginPath();g.moveTo(x,z-2.55);g.lineTo(x+.82,z-2.55)
-    g.lineTo(x-1.12,z);g.lineTo(x+.82,z+2.55)
-    g.lineTo(x,z+2.55);g.lineTo(x-1.94,z);g.closePath();g.fill()
-  }
-  if(detail){
-    g.save();g.translate(loop.start-9,loop.z);g.rotate(-Math.PI/2)
-    g.textAlign='center';g.font='900 1.35px sans-serif';g.fillStyle=white;g.fillText('360° LOOP',0,.45);g.restore()
+    if(detail){
+      for(const dx of [37,50,63])arrow(g,dx,0,Math.PI,.62)
+      g.translate(Math.abs(x-loop.x)+4,0);g.rotate(-Math.PI/2)
+      g.textAlign='center';g.font='900 1.35px sans-serif';g.fillStyle=white;g.fillText('360° LOOP',0,.45)
+    }
+    g.restore()
   }
 }
 function checks(g){

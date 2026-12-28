@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {buildLoop} from '../public/src/loop-scenery.js'
 import {loop,loopPoint} from '../public/src/loop.js'
-import {loopRoads,loopGate,loopFeet,onRocketPad} from '../public/src/rocket-pad.js'
+import {loopRoads,loopGates,loopFeet,onRocketPad,loopLine,nearRocketPad} from '../public/src/rocket-pad.js'
 import {world} from './fixture.mjs'
 import {Mesh} from '../public/src/mesh.js'
 
@@ -47,7 +47,7 @@ test('the inner asphalt surface and visible underside follow the full physical l
       assert.ok(floorVertices.has(key(loopPoint(world,frac*arc,across))),frac+' fraction lacks matching tyre surface')
     }
   }
-  assert.deepEqual(labels,['360° 수직 루프'])
+  assert.deepEqual(labels,['360° 수직 루프','360° 역방향 루프'])
   assert.ok(mesh.count/3<6400)
 })
 
@@ -63,6 +63,13 @@ test('the approach and exit remain paved and passable for a bus and join the pra
   const skidpadRoad=world.practiceAt(loopRoads[1].x0,loop.exitZ,15,0,null,true)
   assert.equal(circuit.s.index,1000001)
   assert.equal(skidpadRoad.s.index,1000005)
-  for(const [x,z] of [...loopFeet,...[-1,1].map(side=>[loopGate.x,loopGate.z+side*loopGate.width/2])])
-    assert.ok(world.blocked(x,z,.28,0))
+  for(const [x,z] of loopFeet)assert.ok(world.blocked(x,z,.28,0))
+  for(const gate of loopGates){
+    const {x,z,width,start,side}=gate
+    for(const s of [-1,1])assert.ok(world.blocked(x,z+s*width/2,.28,0))
+    assert.ok(nearRocketPad(start))
+    assert.equal(loopLine(start),side)
+    assert.equal(loopLine({...start,speed:8}),undefined)
+    assert.equal((loop.x-start.x)*Math.sin(start.heading),80)
+  }
 })

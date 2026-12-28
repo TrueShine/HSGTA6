@@ -1,14 +1,14 @@
 // The contact surface is sampled from the same curve as both vehicle axles.
 // Steelwork and fascia sit radially outside it, including over the ceiling.
-import {loop,loopPoint} from './loop.js'
-import {loopFeet,loopGate} from './rocket-pad.js'
+import {loop,loopPoint,loopLength as arc} from './loop-track.js'
+import {loopFeet,loopGates} from './rocket-pad.js'
 
-const segments=112
+const {segments,skin}=loop
 const asphalt='#41494c',orange='#ec682d',amber='#ffb441',chalk='#eeeee4'
 const iron='#384951',galvanized='#a4b2b4',concrete='#b1b2a3',marker='#ffe2a0'
 
 export function buildLoop(m,w,sign){
-  const arc=2*Math.PI*loop.radius,half=loop.width/2,skin=.24
+  const half=loop.width/2
   const at=(i,across,depth=0)=>loopPoint(w,i/segments*arc,across,depth)
   const p=(d,across,depth=0)=>loopPoint(w,d,across,depth)
   const sections=[-loop.apron,-loop.apron*.5,...Array.from({length:segments+1},(_,i)=>arc*i/segments),arc+loop.apron*.5,arc+loop.apron]
@@ -59,9 +59,10 @@ export function buildLoop(m,w,sign){
   }
   // Paint follows the inside of the ring all the way across its ceiling.
   for(let i=7;i<segments;i+=14)for(const side of [-1,1]){
-    const a=at(i,side*1.12,-.023),b=at(i+.55,side*1.12,-.023)
-    const c=at(i+1.88,0,-.023),d=at(i+1.33,0,-.023)
-    if(side>0)m.quad(a,d,c,b,chalk)
+    const up=i<segments/2?1:-1
+    const a=at(i,side*1.12,-.023),b=at(i+up*.55,side*1.12,-.023)
+    const c=at(i+up*1.88,0,-.023),d=at(i+up*1.33,0,-.023)
+    if(side*up>0)m.quad(a,d,c,b,chalk)
     else m.quad(a,b,c,d,chalk)
   }
 
@@ -81,8 +82,10 @@ export function buildLoop(m,w,sign){
     }
   }
 
-  // A real overhead start gate with clearance for the county bus.
-  const {x:gx,z:gz,width}=loopGate
+  for(const gate of loopGates)buildGate(m,w,sign,gate)
+}
+
+function buildGate(m,w,sign,{x:gx,z:gz,width,side:direction}){
   const floor=w.height(gx,gz),top=floor+6.60
   for(const side of [-1,1]){
     const z=gz+side*width/2,y=w.height(gx,z)
@@ -92,9 +95,11 @@ export function buildLoop(m,w,sign){
   }
   m.box(gx,top,gz,.45,.34,width+.40,iron,6)
   m.box(gx,top-.57,gz,.25,1.30,6.22,'#1d323a')
-  m.box(gx+.15,top+.025,gz,.08,.09,6.36,orange)
-  const face=(u,h)=>[gx+.139,top+h,gz-u]
-  sign(face(-2.99,-1.13),face(2.99,-1.13),face(2.99,-.055),face(-2.99,-.055),'360° 수직 루프','#1d323a',chalk)
-  for(const side of [-1,1])for(let i=0;i<3;i++)
-    m.box(gx+.17,top-.53,gz+side*(3.47+i*.24),.13,.20,.14,marker,5)
+  m.box(gx+.15*direction,top+.025,gz,.08,.09,6.36,orange)
+  const face=(u,h)=>[gx+.139*direction,top+h,gz-u*direction]
+  sign(face(-2.99,-1.13),face(2.99,-1.13),face(2.99,-.055),face(-2.99,-.055),direction===1?'360° 수직 루프':'360° 역방향 루프','#1d323a',chalk)
+  for(const side of [-1,1])for(let i=0;i<3;i++){
+    const u=side*(3.47+i*.24)
+    m.quad(face(u-.07,-.63),face(u+.07,-.63),face(u+.07,-.43),face(u-.07,-.43),marker,5)
+  }
 }

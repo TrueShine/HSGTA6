@@ -8,7 +8,7 @@ import {skies} from './renderer.js'
 import {fleet,specialFleet,isSpecial,isAircraft,isConvertible,canLoop,electricCar,isExotic} from './fleet.js'
 import {collectionSize,fullName} from './discoveries.js'
 import {onSkidpad} from './practice-nav.js'
-import {onRocketPad,nearRocketPad} from './rocket-pad.js'
+import {onRocketPad,nearRocketPad,loopLine} from './rocket-pad.js'
 import {showNames,shows} from './rocket-show.js'
 
 const garageModels={
@@ -409,6 +409,7 @@ export class UI {
     const flying=free&&!!f
     const invite=!this.g?.games?.mode&&canLoop(p.type)&&!d&&!p.fall&&!p.wreck&&!this.j.target&&nearRocketPad(p)&&el('rareCar').hidden
     if(this.invite!==invite){this.invite=invite;el('stageInvites').hidden=!invite}
+    if(invite)write('loopInviteLabel',loopLine(p)?'반대편 출발':'360° 루프')
     const canopy=isConvertible(p.type)&&!p.walking&&!p.wreck&&!p.fall&&!f
     el('roofToggle').hidden=!canopy
     if(canopy)write('roofLabel',p.canopyTarget?'지붕 열기':'지붕 닫기')
@@ -484,7 +485,7 @@ export class UI {
       write('village','화순읍 · '+ri)
       const church=Math.hypot(p.x+159,p.z-633)<37
       const office=Math.hypot(p.x-585,p.z+493)<37
-      write('road',p.flight?.mode==='loop'?'360° 루프':p.demo?'로드스터 시연장':p.flight?.mode==='ramp'?'수직 램프':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
+      write('road',p.flight?.mode==='loop'||p.fall?.loop?'360° 루프':p.demo?'로드스터 시연장':p.flight?.mode==='ramp'?'수직 램프':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
         church?'나눔의교회':office?'화순군청':onSkidpad(p.x,p.z)?'드리프트 연습장':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
       const now=[940,1125,1275,1015][g.weather]+Math.floor(time/12)%30
       write('clock',pad(Math.floor(now/60))+':'+pad(now%60))
@@ -505,14 +506,18 @@ export class UI {
     if(ride){
       this.lastLoop=ride;this.loopLife=p.life;this.loopFinish=0
     }else if(this.lastLoop){
-      if(this.lastLoop.progress>=1&&this.loopLife===p.life)this.loopFinish=time+1
+      if(!this.lastLoop.interrupted&&this.lastLoop.progress>=1&&this.loopLife===p.life)this.loopFinish=time+1
       this.lastLoop=null
     }
     const finished=this.loopLife===p.life&&time<this.loopFinish&&!p.flight&&!p.fall&&!p.walking
     const slide=!p.walking&&p.driftAge<1.7&&p.driftDistance>=1
-    el('driftReadout').hidden=!ride&&!finished&&!slide
-    if(ride||finished){
-      write('driftLabel',finished?'루프 완주':'루프 · '+Math.round(Math.max(0,p.flight.height??p.lift))+' m')
+    el('driftReadout').hidden=!ride&&!p.fall?.loop&&!finished&&!slide
+    if(p.fall?.loop){
+      write('driftLabel','루프 낙하')
+      write('driftMetres',Math.round(p.lift)+' m')
+    }else if(ride||finished){
+      const name=ride?.interrupted?'루프 재착지':ride?.fromWest?'역방향 루프':'루프'
+      write('driftLabel',finished?'루프 완주':name+' · '+Math.round(Math.max(0,p.flight.height??p.lift))+' m')
       write('driftMetres',(finished?360:Math.round(clamp(ride.progress,0,1)*360))+'°')
     }else if(slide){
       write('driftLabel',p.driftAge<.3?'드리프트':'활주 거리')

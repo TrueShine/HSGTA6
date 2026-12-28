@@ -1,5 +1,6 @@
 import {clamp,damp} from './math.js'
 import {specs} from './actors.js'
+import {catchLoopFall} from './loop.js'
 
 const gravity=9.81
 
@@ -57,6 +58,7 @@ export function tryFall(p,next,dt,block='',roofEdge=false){
 
 function stepFall(p,dt){
   const f=p.fall,w=p.w
+  const from={x:p.x,y:p.y,z:p.z}
   f.time+=dt
   const x=p.x+f.vx*dt,z=p.z+f.vz*dt
   if(!w.inside||w.inside(x,z)){p.x=x;p.z=z}
@@ -77,7 +79,11 @@ function stepFall(p,dt){
   p.y+=f.vy*dt-.5*gravity*dt*dt;f.vy-=gravity*dt
   const ground=w.height(p.x,p.z)
   p.lift=Math.max(0,p.y-ground)
-  p.pitch=damp(p.pitch||0,clamp(f.vy*.014,-.28,.08)*Math.sign(p.speed),2.5,dt)
+  if(catchLoopFall(p,from,specs[p.type])&&(p.flight||p.y>ground+.02))return
+  if(Number.isFinite(f.pitchRate)){
+    p.pitch+=f.pitchRate*dt
+    f.pitchRate*=Math.exp(-.55*dt)
+  }else p.pitch=damp(p.pitch||0,clamp(f.vy*.014,-.28,.08)*Math.sign(p.speed),2.5,dt)
   if(f.vy>0)return
   const deck=w.viaducts?.nearestDeck(p.x,p.z,0,null,-1)
   let rise=0
