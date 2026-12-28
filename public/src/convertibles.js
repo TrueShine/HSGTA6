@@ -5,6 +5,7 @@ import {m4} from './m4.js'
 import {trackSpecials} from './track-specials.js'
 import {clamp,mix,multiply,pose,smooth} from './math.js'
 import {Mesh,tint} from './mesh.js'
+import {buildSeatedDriver,buildDrivingArms,steeringHub} from './people.js'
 
 const up=[0,1,0],metal='#a9b7bb',dark='#151b20',black='#24292e'
 const bodies={dawn:britishGrand.phantom,m4c:m4,cabrio:trackSpecials.gt3rs}
@@ -24,6 +25,33 @@ function carModel(type,d){
     build:(m,paint)=>buildOpen(m,type,d,spec,paint)}
 }
 export const convertibles=Object.fromEntries(Object.entries(definitions).map(([id,d])=>[id,carModel(id,d)]))
+
+// Seat, pedals and steering wheel share the same hip point in all three cars.
+// The lower sports-car seats leave clearance for the cloth top when closed.
+const seat=d=>[-d.width*.235,d.height-.902,d.headerTop+.28]
+export function drawDriverArms(actors,frame,v,dist=0,inside=false){
+  const step=Math.round(clamp(v.steer||0,-1,1)*9)
+  const arms=actors.geometry('driver-arms-'+step,m=>buildDrivingArms(m,-step*.082))
+  actors.r.push(arms,frame,!inside&&dist<45)
+}
+export function drawConvertible(actors,body,v,dist,occupied){
+  const d=definitions[v.type]
+  drawCanopy(actors,v,body,dist)
+  // The windscreen blends after the driver, seats and road write depth.
+  const glass=actors.geometry('windscreen-'+v.type,m=>{
+    const pt=screenPoints(d)
+    for(let i=0;i<8;i++){
+      const a=i*.25-1,b=a+.25
+      face(m,[pt(a,0),pt(b,0),pt(b,1),pt(a,1)],[0,1,-1],'#94b4bd',44)
+    }
+  })
+  actors.r.contacts.push({model:body,mesh:glass,damage:v.damage})
+  if(!occupied||dist>=100)return
+  const [x,y,z]=seat(d)
+  const hips=multiply(body,pose(x,y,z))
+  actors.r.push(actors.geometry('seated-driver',buildSeatedDriver),hips,dist<45)
+  drawDriverArms(actors,multiply(hips,pose(steeringHub[0],steeringHub[1],steeringHub[2])),v,dist)
+}
 // Fit both axles exactly; the front and rear overhangs vary independently.
 function mapLength(z,from,to){
   const a=[-from.length/2,-from.axleFront,from.axleRear,from.length/2]
@@ -63,15 +91,16 @@ function buildOpen(m,type,d,s,paint){
     const mid=clip(clip(clip(tri,2,d.cowl,1),2,d.back,-1),1,d.belt+.026,-1)
     for(const sign of [-1,1])emit(clip(mid,0,sign*rim,sign))
   }
+  const floor=seat(d)[1]-.224
   for(const sign of [-1,1]){
     const x=sign*rim,y=d.belt+.018
-    face(m,[[x,y,d.cowl],[x,y,d.back],[x,.39,d.back],[x,.39,d.cowl]],[-sign,0,0],d.leather)
+    face(m,[[x,y,d.cowl],[x,y,d.back],[x,floor,d.back],[x,floor,d.cowl]],[-sign,0,0],d.leather)
     outline(m,[[x,y,d.cowl],[x,y,d.back]],.013,type==='dawn'?metal:black,type==='dawn'?6:0)
     const side=sign*w*.938
     face(m,[[x,y,d.cowl],[side,y-.009,d.cowl],[side,y-.009,d.back],[x,y,d.back]],up,paint,1)
   }
-  m.box(0,.39,(d.cowl+d.back)/2,rim*2,.10,d.back-d.cowl+.06,dark)
-  for(const z of [d.cowl,d.back])m.box(0,(d.belt+.40)/2,z,rim*2,d.belt-.40,.033,dark)
+  m.box(0,floor-.027,(d.cowl+d.back)/2,rim*2,.054,d.back-d.cowl+.06,dark)
+  for(const z of [d.cowl,d.back])m.box(0,(d.belt+floor)/2,z,rim*2,d.belt-floor,.033,dark)
   // Painted tonneau covers the folded fabric and closes the rear bulkhead.
   for(let j=0;j<12;j++){
     const a=j/6-1,b=a+1/6
@@ -80,15 +109,16 @@ function buildOpen(m,type,d,s,paint){
     outline(m,[deck(a,0),deck(b,0)],.011,black)
   }
   buildSeats(m,type,d,w)
-  glassFrame(m,d,w,paint)
+  glassFrame(m,d,paint)
 }
 
-function glassFrame(m,d,w,paint){
-  const foot=d.cowl,head=d.headerTop,high=d.height-.035
-  const pt=(u,t)=>[u*w*mix(.894,.751,t),mix(d.belt+.031,high,t)+.013*(1-u*u),mix(foot,head,t)-.053*(1-u*u)]
+function screenPoints(d){
+  return (u,t)=>[u*d.width*.5*mix(.894,.751,t),mix(d.belt+.031,d.height-.035,t)+.013*(1-u*u),mix(d.cowl,d.headerTop,t)-.053*(1-u*u)]
+}
+function glassFrame(m,d,paint){
+  const pt=screenPoints(d),head=d.headerTop,high=d.height-.035
   for(let i=0;i<8;i++){
     const a=i*.25-1,b=a+.25
-    face(m,[pt(a,0),pt(b,0),pt(b,1),pt(a,1)],[0,1,-1],'#7797a1',2)
     outline(m,[pt(a,1),pt(b,1)],.016,paint,1)
     outline(m,[pt(a,0),pt(b,0)],.010,black)
   }
@@ -97,12 +127,13 @@ function glassFrame(m,d,w,paint){
   m.box(0,high-.116,head+.076,.186,.055,.030,'#424a4c')
 }
 function buildSeats(m,type,d,w){
-  const front=d.headerTop+.28,rear=d.back-.31,seatY=d.belt-.38,seats=type==='cabrio'?.375:.425
+  const [x,hip,front]=seat(d),rear=d.back-.31,seats=type==='cabrio'?.375:.425
   for(const z of [front,rear])for(const sign of [-1,1]){
-    const x=sign*w*.47,small=z===rear,factor=small?.85:1,base=seatY+(small?.043:0)
+    const x=sign*w*.47,small=z===rear,factor=small?.85:1,base=small?d.belt-.337:hip-.11
     const sx=seats*factor,sz=(small?.38:.49)
     m.box(x,base,z,sx,.115,sz,d.leather)
-    const skin=tint(d.leather,.91),back=z+sz*.39,high=d.belt+(small?.015:.103)
+    m.box(x,(base+hip-.224)/2,z,sx*.91,base-hip+.224,sz*.91,dark)
+    const skin=tint(d.leather,.91),back=z+sz*.39,high=small?d.belt+.015:hip+.447
     for(let j=0;j<5;j++){
       const ax=x+sx*(j/5-.5),bx=ax+sx/5,depth=back-.044+.030*Math.sin(Math.PI*j/5)
       m.quad([ax,base+.05,back-.068],[bx,base+.05,back-.068],[bx,high,depth+.11],[ax,high,depth+.11],skin)
@@ -113,18 +144,19 @@ function buildSeats(m,type,d,w){
       m.beam([px,high-.24,back+.095],[px-side*.026,high,back+.103],.010,tint(d.leather,1.24))
     }
     for(let j=0;j<4;j++)m.beam([x-sx*.30,base+.079+j*.035,back-.069+j*.012],[x+sx*.30,base+.079+j*.035,back-.069+j*.012],.0028,tint(d.leather,.67))
-    const rest=high+(small?.074:.100)
+    const rest=high+(small?.074:.121)
     m.beam([x-.052,high,back+.082],[x-.052,rest,back+.10],.007,metal,6)
     m.beam([x+.052,high,back+.082],[x+.052,rest,back+.10],.007,metal,6)
     m.box(x,rest,back+.105,sx*.56,small?.104:.133,.098,d.leather)
   }
   const dashY=d.belt-.062
   m.box(0,dashY,d.cowl+.08,w*1.72,.165,.205,'#30383b')
-  const x=-w*.45,z=d.cowl+.26,r=.119
-  const ring=Array.from({length:28},(_,i)=>{const a=i*Math.PI/14;return [x+Math.cos(a)*r,dashY+.015+Math.sin(a)*r,z-.035*Math.sin(a)]})
+  const y=hip+steeringHub[1],z=front+steeringHub[2],r=.132
+  const ring=Array.from({length:28},(_,i)=>{const a=i*Math.PI/14;return [x+Math.cos(a)*r,y+Math.sin(a)*r,z-.26*r*Math.sin(a)]})
+  m.beam([x,y,z],[x,dashY-.043,d.cowl+.11],.041,black)
   outline(m,ring,.014,black,0,true)
-  for(const i of [0,14,21])m.beam([x,dashY+.015,z],ring[i],.012,metal,6)
-  m.box(x,dashY+.015,z,.093,.06,.035,black)
+  for(const i of [0,14,21])m.beam([x,y,z],ring[i],.012,metal,6)
+  m.box(x,y,z,.093,.06,.035,black)
   m.box(0,d.belt-.31,(d.cowl+d.back)*.43,.186,.16,.75,d.leather)
   m.box(0,d.belt-.20,d.cowl+.46,.065,.095,.074,black)
   const windscreen=d.headerTop+.01

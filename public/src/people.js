@@ -354,6 +354,21 @@ function arm(mesh,body,phase,stride,side,p,hero,airborne) {
   const elbow=add(shoulder,[side*(.044+.013*stride),-.274*Math.cos(upperAngle),.274*Math.sin(upperAngle)]);
   const lowerAngle=upperAngle-elbowFlex;
   const wrist=add(elbow,[-side*(.018+.009*stride),-.232*Math.cos(lowerAngle),.232*Math.sin(lowerAngle)]);
+  const forearm=sleeves(mesh,shoulder,elbow,wrist,side,p,hero);
+  const hand=([x,y,z])=>forearm.map([x,-.010+y,z-.004]);
+  rings(mesh,hand,[[-.107,.017,.023],[-.090,.029,.033],[-.045,.032,.036],[-.006,.024,.025]],
+    hero?7:5,p[6],.84,true,true);
+  if (hero) {
+    const thumb=q=>hand([q[0]-side*.022,q[1],q[2]-.021]);
+    rings(mesh,thumb,[[-.066,.009,.009],[-.044,.012,.014],[-.021,.009,.012]],6,p[6],.86,true,true);
+    for(let i=0;i<3;i++){
+      const z=-.017+i*.014;
+      ribbon(mesh,(z,y)=>hand([side*(.026-.21*Math.abs(z)),y,z]),[z,-.088],[z+.001,-.069],.0014,'#a87762',-side);
+    }
+  }
+}
+
+function sleeves(mesh,shoulder,elbow,wrist,side,p,hero) {
   const sides=hero?9:6;
   const sleeve=loftLimb(mesh,elbow,shoulder,hero?[
     [-.09,.063,.066],[.15,.067,.073],[.56,.075,.079],[.87,.082,.085],[1.03,.077,.079],[1.10,.060,.064],[1.14,.032,.034],
@@ -367,17 +382,7 @@ function arm(mesh,body,phase,stride,side,p,hero,airborne) {
     ribbon(mesh,sleevePatch,[-.016,.160],[.014,.177],.0066,p[5],-side);
     rings(mesh,forearm.map,[[.014,.044,.047],[.018,.045,.047]],sides,'#a38c6c');
   }
-  const hand=([x,y,z])=>forearm.map([x,-.010+y,z-.004]);
-  rings(mesh,hand,[[-.107,.017,.023],[-.090,.029,.033],[-.045,.032,.036],[-.006,.024,.025]],
-    hero?7:5,p[6],.84,true,true);
-  if (hero) {
-    const thumb=q=>hand([q[0]-side*.022,q[1],q[2]-.021]);
-    rings(mesh,thumb,[[-.066,.009,.009],[-.044,.012,.014],[-.021,.009,.012]],6,p[6],.86,true,true);
-    for(let i=0;i<3;i++){
-      const z=-.017+i*.014;
-      ribbon(mesh,(z,y)=>hand([side*(.026-.21*Math.abs(z)),y,z]),[z,-.088],[z+.001,-.069],.0014,'#a87762',-side);
-    }
-  }
+  return forearm;
 }
 
 /**
@@ -415,6 +420,17 @@ export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false) {
     const sole=trousers(mesh,hip,legPose(phase,stride,side,airborne),side,p,hero);
     soles.push(...sole.map(soleScale));
   }
+  jacket(mesh,body,sides,p,variant);
+  for(const side of [-1,1]) arm(mesh,body,phase,stride,side,p,hero,airborne);
+  const headBase=body([0,.609,-.003]);
+  const scale=variant===2||variant===6?.96:1;
+  const ny=yaw*.32,cy=Math.cos(ny),sy=Math.sin(ny);
+  head(mesh,([x,y,z])=>add(headBase,[scale*(x*cy+z*sy),scale*y,scale*(-x*sy+z*cy)]),p,variant,hero);
+  return soles;
+}
+
+function jacket(mesh,body,sides,p,variant) {
+  const hero=variant===0;
   rings(mesh,body,[[.042,.147,.100,.010],[.080,.157,.107,.009],[.107,.151,.101,.010]],sides,
     hero?'#d1cab7':p[2],.79);
   const levels=hero?jacketRings:[jacketRings[0],jacketRings[2],jacketRings[4],jacketRings[6],jacketRings[7]];
@@ -424,10 +440,58 @@ export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false) {
     rings(mesh,body,[[.491,.101,.083],[.518,.100,.083],[.542,.081,.067]],sides,p[2],.81);
   }
   jacketDetails(mesh,body,sides,p,variant);
-  for(const side of [-1,1]) arm(mesh,body,phase,stride,side,p,hero,airborne);
-  const headBase=body([0,.609,-.003]);
-  const scale=variant===2||variant===6?.96:1;
-  const ny=yaw*.32,cy=Math.cos(ny),sy=Math.sin(ny);
-  head(mesh,([x,y,z])=>add(headBase,[scale*(x*cy+z*sy),scale*y,scale*(-x*sy+z*cy)]),p,variant,hero);
-  return soles;
+}
+
+// The seated pose is relative to the driver's hips. Keep the walking avatar's
+// jacket, glasses and haircut, with the spine reclined but the head upright.
+const seated=([x,y,z])=>[x,y*.976-z*.218,y*.218+z*.976];
+export const steeringHub=[0,.319,-.419];
+export function buildSeatedDriver(mesh) {
+  const p=palettes[0];
+  rings(mesh,seated,[[-.066,.139,.090],[-.014,.163,.101],[.105,.147,.108]],10,p[3]);
+  for(const side of [-1,1]){
+    const hip=[side*.093,0,0],knee=[side*.122,.070,-.374],ankle=[side*.115,-.132,-.714];
+    loftLimb(mesh,knee,hip,[[-.09,.060,.059],[.1,.073,.070],[.8,.092,.083],[1.08,.087,.081]],8,p[3],true);
+    loftLimb(mesh,ankle,knee,[[.01,.049,.047],[.64,.063,.062],[1.1,.068,.068]],8,p[3],true);
+    sneaker(mesh,v=>add(ankle,v),p,false,side);
+  }
+  jacket(mesh,seated,12,p,0);
+  const chin=seated([0,.590,-.067]);
+  head(mesh,v=>add(chin,v),p,0,true);
+  const belt=(x,y)=>{
+    const [z,r]=skinSurface(jacketRings,x,y,.76);
+    return seated([x,y,z-r-.009]);
+  };
+  for(let i=0;i<9;i++){
+    const point=t=>[mix(-.145,.134,t),mix(.510,.106,t)];
+    ribbon(mesh,belt,point(i/9),point((i+1)/9),.046,'#20262a',-1);
+  }
+}
+
+// Wheel-local coordinates let the exterior and the cockpit share a grip.
+// A two-link solve bends the elbows down and out as the wrists follow the rim.
+export function buildDrivingArms(mesh,turn) {
+  const p=palettes[0];
+  for(const side of [-1,1]){
+    const a=turn+side*.24,c=Math.cos(a),s=Math.sin(a);
+    const grip=([x,y,z])=>{
+      const h=(side*.132+x)*s+y*c;
+      return [(side*.132+x)*c-y*s,h,z-h*.26];
+    };
+    const wrist=grip([side*.026,-.038,.069]);
+    const shoulder=sub(seated([side*.209,.470,0]),steeringHub);
+    const delta=sub(wrist,shoulder),axis=normalize(delta),d=Math.hypot(...delta);
+    const out=[side*.46,-1,0],bend=normalize(sub(out,mul(axis,dot(out,axis))));
+    const along=(d*d+.294**2-.264**2)/(2*d);
+    const elbow=add(shoulder,add(mul(axis,along),mul(bend,Math.sqrt(Math.max(0,.294**2-along**2)))));
+    sleeves(mesh,shoulder,elbow,wrist,side,p,true);
+    loftLimb(mesh,grip([side*.013,0,.015]),wrist,[[-.32,.027,.034],[.14,.033,.042],[.98,.026,.029]],8,p[6],true);
+    for(let i=0;i<4;i++){
+      const y=.029-i*.018;
+      rings(mesh,([x,h,z])=>grip([x+side*.009,y+h,z-.006]),
+        [[-.009,.021,.019],[0,.029,.022],[.009,.023,.021]],8,p[6],.85,true,true);
+    }
+    rings(mesh,([x,y,z])=>grip([x-side*.014,y,z+.021]),
+      [[-.028,.012,.010],[.008,.016,.013],[.038,.012,.011],[.045,.006,.006]],7,p[6],.8,true,true);
+  }
 }

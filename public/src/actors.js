@@ -20,7 +20,7 @@ import {buildPoliceCar} from './police-car.js'
 import {showCars,buildShowWheel} from './show-cars.js'
 import {drawDigits} from './cockpit-trim.js'
 import {buildCockpit,cabinProfile} from './cockpit.js'
-import {convertibles,drawCanopy} from './convertibles.js'
+import {convertibles,drawCanopy,drawConvertible,drawDriverArms} from './convertibles.js'
 
 export const specs={...carSpec,x5:x5Spec,countryman:countrymanSpec,rexton:rextonSpec,
   morning:morningSpec,sportage:sportageSpec,bus:busSpec,...vehicleField('spec')}
@@ -166,7 +166,14 @@ export class Actors {
     const {parts,wheelPivot,needlePivot,digitPivot,digitPitch}=this.interior
     const rotate=(p,a)=>multiply(seat,pose(p[0],p[1],p[2],0,0,a))
     this.r.push(parts[0],seat,false)
-    this.r.push(parts[1],rotate(wheelPivot,-v.steer*2.38),false)
+    const turn=-(v.steer||0)*2.38
+    if(Object.hasOwn(convertibles,v.type)){
+      // Rotate about the tilted column so the rim stays between both hands.
+      const hub=rotate(wheelPivot,0),rake=Math.atan(.26)
+      const spin=multiply(pose(0,0,0,0,-rake,turn),pose(0,0,0,0,rake))
+      this.r.push(parts[1],multiply(hub,spin),false)
+      drawDriverArms(this,hub,v,0,true)
+    }else this.r.push(parts[1],rotate(wheelPivot,turn),false)
     const speed=Math.min(999,Math.round(Math.abs(v.speed)*3.6))
     this.r.push(parts[2],rotate(needlePivot,2.27-4.54*clamp(speed/260,0,1)),false)
     drawDigits(this.r,seat,parts,3,digitPivot,digitPitch,speed)
@@ -209,7 +216,7 @@ export class Actors {
       const wing=this.geometry('wing-'+color,m=>buildRoadsterWing(m,color),'roadster-wing')
       this.r.push(wing,multiply(body,pose(0,.83+.30*v.wing,2.05+.045*v.wing,0,-.12*v.wing)),true)
     }
-    if(Object.hasOwn(convertibles,type))drawCanopy(this,v,body,dist)
+    if(Object.hasOwn(convertibles,type))drawConvertible(this,body,v,dist,occupied)
     if(type==='sport'&&v.taxi){
       const trim=this.geometry('taxi-trim',m=>buildTaxiTrim(m,this.atlas.writer(m)))
       this.r.push(trim,body,dist<80,0,v.damage)

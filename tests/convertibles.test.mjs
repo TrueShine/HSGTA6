@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {convertibles,drawCanopy} from '../public/src/convertibles.js'
 import {buildCockpit,cabinProfile} from '../public/src/cockpit.js'
+import {Actors} from '../public/src/actors.js'
 import {ID} from '../public/src/math.js'
 import {Mesh} from '../public/src/mesh.js'
 
@@ -29,6 +30,67 @@ for(const [type,car] of Object.entries(convertibles)){
     assert.ok(leather>40)
     const open=buildCockpit(cabinProfile(type,s.height),'#234657',s,true)
     assert.ok(open.cabin.count<buildCockpit(cabinProfile(type,s.height),'#234657',s,false).cabin.count)
+  })
+  test(type+' renders a seated driver for local and online occupants throughout the roof cycle',()=>{
+    let uploads=0
+    const draws=[]
+    const renderer={contacts:[],upload(mesh){return {id:++uploads,count:mesh.count}},
+      push(mesh){if(mesh.count)draws.push(mesh.id)}}
+    const actors=new Actors(renderer,{height:()=>0},{plate(){}})
+    const car={type,x:3,z:5,heading:.2,color:'#436784',registration:'123가 4567'}
+    for(const [hero,distance] of [[true,0],[false,8]]){
+      const draw=occupied=>{
+        draws.length=0;renderer.contacts.length=0
+        actors.vehicle(car,hero,distance,occupied)
+        return new Set(draws)
+      }
+      let driver
+      for(const position of [0,.45,1,0]){
+        car.canopy=position
+        const empty=draw(false)
+        // The main camera relies on the hero default. Online peers pass occupancy explicitly.
+        const seated=draw(hero?undefined:true)
+        const added=new Set([...seated].filter(id=>!empty.has(id)))
+        assert.ok(added.size>0,'boarding adds driver geometry')
+        for(const id of empty)assert.ok(seated.has(id),'boarding preserves the vehicle')
+        if(driver)assert.deepEqual(added,driver,'the driver stays seated while the roof moves')
+        driver=added
+        const count=uploads
+        assert.deepEqual(draw(false),empty,'stepping out leaves the seats empty')
+        assert.deepEqual(draw(true),seated,'getting back in shows the driver again')
+        assert.equal(uploads,count,'subsequent frames reuse the uploaded meshes')
+      }
+    }
+  })
+  test(type+' keeps the driver below the roof and both hands on the tilted wheel in first person',()=>{
+    const draws=new Map()
+    const gpu={contacts:[],upload:m=>m,push:(mesh,model)=>draws.set(mesh,model)}
+    const actors=new Actors(gpu,{height:()=>0},{plate(){}})
+    const v={type,x:0,z:0,heading:0,color:'#436784',registration:'123가 4567',steer:0,speed:0}
+    actors.vehicle(v,true)
+    const driver=actors.cache.get('seated-driver'),hips=draws.get(driver)
+    const {min,max}=bounds(driver),crown=hips[13]+max[1]-.045
+    assert.ok(crown>car.spec.height-.13&&crown<car.spec.height-.04)
+    assert.ok(hips[12]+max[0]<0&&hips[12]+min[0]>-car.spec.width/2)
+    assert.ok(hips[13]+min[1]>.1&&min[2]<-.7,'feet reach into the footwell')
+    for(const steer of [-1,0,1]){
+      draws.clear();v.steer=steer
+      actors.cockpit(v,ID)
+      assert.ok(!draws.has(driver),'the head stays outside the cockpit camera')
+      const wheel=draws.get(actors.interior.parts[1])
+      const arms=actors.cache.get('driver-arms-'+steer*9),hub=draws.get(arms)
+      assert.ok(wheel.every(Number.isFinite)&&hub.every(Number.isFinite))
+      assert.deepEqual(wheel.slice(12,15),hub.slice(12,15))
+      // The wheel's normal vector is invariant under steering.
+      for(const i of [0,1,2])assert.ok(Math.abs(wheel[4+i]*.26+wheel[8+i]-[0,.26,1][i])<1e-5)
+      const hands=[0,0]
+      for(let i=0;i<arms.count;i++){
+        const j=i*6,x=arms.f[j],y=arms.f[j+1],z=arms.f[j+2]
+        if(arms.u[j+4]===0xc89375&&Math.abs(Math.hypot(x,y)-.132)<.019&&Math.abs(z+.26*y)<.02)
+          hands[Number(x>0)]++
+      }
+      assert.ok(hands.every(n=>n>40),'both hands grip the rim')
+    }
   })
   test(type+' animates cached roof bows from their joined hinges and leaves the rear glass clear inside',()=>{
     const cache=new Map(),draws=[]

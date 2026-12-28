@@ -9,6 +9,7 @@ import {registrationFor} from '../public/src/registration.js'
 import {Mesh} from '../public/src/mesh.js'
 import {finishNormals} from '../public/src/finish.js'
 import {buildWheel} from '../public/src/vehicles.js'
+import {convertibles} from '../public/src/convertibles.js'
 import {cubeFaces} from '../public/src/reflections.js'
 
 test('regular additions are drivable, boardable and available in normal traffic',()=>{
@@ -51,11 +52,11 @@ test('front and rear plate faces match, and both axles meet the same plane',()=>
     draws.length=plates.length=0;gpu.contacts.length=0
     const spec=car.spec,v={type,x:0,z:0,heading:0,color:paints[2]}
     rollWheels(v,.78)
-    actors.vehicle(v,true)
+    actors.vehicle(v,true,0,false)
     const dual=flatbed(type),display=['cybercab','cybertruck','semi'].includes(type)
     assert.equal(draws.length,dual||type==='semi'?8:isExotic(type)||type==='m4'?10:6)
     assert.equal(plates.length,2)
-    assert.equal(gpu.contacts.length,1)
+    assert.equal(gpu.contacts.length,Object.hasOwn(convertibles,type)?2:1) // shadow and optional windscreen
     for(const [k,plate] of plates.entries()){
       assert.equal(plate.number,v.registration)
       assert.equal(plate.ev,electricCar(type))

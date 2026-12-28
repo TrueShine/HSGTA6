@@ -282,6 +282,11 @@ void main(){
       spec=1.05;
       c*=.89+.15*n.y;
     }
+  } else if(m==44){
+    // Clear laminated glass on the open cars, reflective at grazing angles.
+    vec3 sky=streetLight(refl,1.2);
+    outColor=vec4(mix(c*(.75-.53*uNight),sky,.66),.17+.43*fres+.06*uRain);
+    return;
   } else if(m==43){
     // Copper-coated visor glass. Keep the sky coloured even at grazing angles.
     c*=vec3(.64,.54,.5);
