@@ -466,3 +466,79 @@ canvas{display:block;touch-action:none;outline:none}
   #pane.showroom{padding-block:4px}
   .vehiclePreview{gap:4px}
 }
+/* The infield has its own numbered course selector. Keep the normal
+   joystick, pedals, weather and camera controls in their familiar places. */
+.starting #placeList .rocketStart,.starting #placeList .rocketStart i{color:#f2cd8f}
+#showInvite,#showPanel,#showActions,#flightPanel{position:absolute}
+#showInvite{top:calc(var(--pad) + env(safe-area-inset-top) + 115px);left:calc(var(--pad) + env(safe-area-inset-left));background:var(--glass);border:1px solid #e7bb695e;color:#ffdc9d;display:flex;align-items:center;gap:8px;font-size:14px;padding:10px 12px;border-radius:10px}
+#showInvite svg{width:16px;height:16px}
+#showPanel,#showActions,#flightPanel{left:50%;transform:translateX(-50%);width:max-content;max-width:96vw}
+#showPanel{top:calc(var(--pad) + env(safe-area-inset-top));display:grid;justify-items:center;gap:7px}
+.rocketBar,#showGuide{display:flex;align-items:center;gap:3px;padding:4px;background:#0e191fee;box-shadow:0 4px 17px #06142129;backdrop-filter:blur(12px);border-radius:13px;border:1px solid var(--border);font-size:14px;font-weight:750;white-space:nowrap}
+.rocketBar button{padding:0 14px;height:38px;border-radius:9px;display:flex;align-items:center;justify-content:center;gap:8px;touch-action:none}
+.rocketBar button[aria-pressed=true],#showFire,#takeOff{background:var(--lime);color:var(--ink)}
+.rocketBar button[aria-pressed=true] kbd,#showFire kbd,#takeOff kbd{background:transparent;border-color:#19251b70;color:inherit}
+.rocketBar button:disabled{opacity:.7;cursor:default}
+#showGuide{padding:8px 13px;font-size:13px;font-weight:600;border-radius:10px;background:#101c22dc;gap:14px}
+#showValue,#altitude{color:var(--lime);font-variant-numeric:tabular-nums}
+#altitude{padding:0 10px;border-left:1px solid #ffffff36;min-width:95px;text-align:center}
+.flyKeys{display:none}
+@media(min-width:1050px) and (pointer:fine){
+  .flying .flyKeys{display:flex;align-items:center;gap:7px;margin-right:9px;font-size:12px}
+}
+#showActions{bottom:calc(var(--pad) + env(safe-area-inset-bottom) + 7px)}
+#flightPanel{bottom:calc(var(--pad) + env(safe-area-inset-bottom) + 60px)}
+#hud.moving #flightPanel,#hud.flying #flightPanel{bottom:calc(var(--pad) + env(safe-area-inset-bottom) + 5px)}
+#hud.showing :is(#radar,#missions,#actions,.shortcuts,#charge),#hud.flying #getIn,.flyOnly,.flying #boostButton [data-icon],.flying .shortcuts{display:none}
+.flying #boostButton .flyOnly{display:inline}
+.showing #toast{top:calc(var(--pad) + 103px + env(safe-area-inset-top))}
+.showing #toast:not(.visible){transition:none}
+@media(pointer:coarse),(max-width:930px){
+  .rocketBar kbd,#showInvite kbd{display:none}
+  #showInvite{top:calc(106px + env(safe-area-inset-top));font-size:12px;padding:9px;gap:6px}
+  #showPanel{top:calc(14px + env(safe-area-inset-top));gap:5px}
+  .rocketBar{font-size:13px;padding:3px}
+  .rocketBar button{height:38px;min-width:65px;padding:0 12px}
+  #showGuide{font-size:12px;gap:9px;padding:7px 11px}
+  #showActions{bottom:calc(25px + env(safe-area-inset-bottom))}
+  #hud #flightPanel,#hud.moving #flightPanel,#hud.flying #flightPanel{bottom:calc(95px + env(safe-area-inset-bottom))}
+}
+@media(max-width:810px){
+  .showing #location{display:none}
+  #showPanel{left:calc(var(--pad) + env(safe-area-inset-left));transform:none;justify-items:start}
+}
+@media(max-width:630px) and (orientation:portrait){
+  #showPanel{left:50%;top:calc(65px + env(safe-area-inset-top));transform:translateX(-50%);justify-items:center}
+  .showing #location{display:flex}
+  .showing #road{font-size:17px}
+  .showing #showActions{bottom:calc(149px + env(safe-area-inset-bottom))}
+  .showing #speed{bottom:calc(201px + env(safe-area-inset-bottom))}
+  #hud #flightPanel,#hud.moving #flightPanel,#hud.flying #flightPanel{top:calc(61px + env(safe-area-inset-top));right:calc(var(--pad) + env(safe-area-inset-right));left:auto;bottom:auto;transform:none}
+  #hud:has(#flightPanel:not([hidden])) :is(#radar,#speed){width:clamp(94px,28vw,120px);top:calc(max(26dvh,165px) + env(safe-area-inset-top));bottom:auto}
+  #hud:has(#flightPanel:not([hidden])) #toast{top:calc(150px + env(safe-area-inset-top));bottom:auto;font-size:11px}
+  #hud.showing #speed{width:clamp(85px,23vw,110px);top:calc(160px + env(safe-area-inset-top));bottom:auto}
+  #hud.showing #toast{top:calc(159px + env(safe-area-inset-top));bottom:auto}
+}
+@media(max-width:380px){
+  #showGuide{font-size:11px;gap:6px;padding:7px}
+  .rocketBar button{padding:0 9px}
+  #flightPanel button{padding:0 7px;min-width:50px;font-size:12px}
+  #altitude{min-width:0;padding:0 6px;font-size:11px}
+  #hud.flying #missions{max-width:82px}
+  #hud.flying #missions [data-icon]{display:none}
+}
+@media(max-height:550px) and (orientation:landscape){
+  .showing #location{display:none}
+  .rocketBar{font-size:12px}
+  .rocketBar button{height:35px}
+  #hud #flightPanel,#hud.moving #flightPanel,#hud.flying #flightPanel{right:calc(var(--pad) + env(safe-area-inset-right));top:calc(60px + env(safe-area-inset-top));left:auto;bottom:auto;transform:none}
+  #hud:has(#flightPanel:not([hidden])) #toast{top:calc(108px + env(safe-area-inset-top));max-width:49%}
+  #hud.showing #toast{top:calc(99px + env(safe-area-inset-top))}
+  #showPanel{top:calc(11px + env(safe-area-inset-top))}
+  #showInvite{left:calc(var(--pad) + env(safe-area-inset-left) + 96px);top:calc(66px + env(safe-area-inset-top))}
+}
+@media(max-height:550px) and (orientation:landscape) and (max-width:610px){
+  .showing #weather,.showing #sound{display:none}
+  #showActions button{padding:0 8px;min-width:50px}
+  #showGuide{font-size:11px}
+}

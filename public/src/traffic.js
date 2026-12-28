@@ -4,6 +4,7 @@ import {rng,pick,clamp,distance,wrap,closestSegment,len,mix,lerpAngle,inRing} fr
 import {specs,randomPaint,rollWheels} from './actors.js'
 import {collisions} from './driver.js'
 import {regularFleet} from './fleet.js'
+import {rocketBay,onRocketPad} from './rocket-pad.js'
 
 const models=['sedan','morning','sport','truck','suv','sportage','rexton','compact',
   'sport','sportage','truck','morning','countryman','x5',...Object.keys(regularFleet),
@@ -231,6 +232,7 @@ export class Traffic {
   }
   reset(pos) {
     this.finds?.clear()
+    this.display=null
     this.cars=[];this.people=[];this.near=[];this.parked=[]
     this.refresh(pos)
     for(const v of this.buses)if(!v.impact)locate(this.w,v,-1)
@@ -388,9 +390,13 @@ export class Traffic {
   }
   parking(pos){
     const existing=this.parked
-    this.parked=this.userParked.slice()
+    this.parked=pos.demo?this.userParked.filter(v=>!onRocketPad(v.x,v.z)):this.userParked.slice()
     const rare=this.finds?.active
     if(rare&&!rare.path&&distance(pos,rare)<205)this.parked.push(rare)
+    if(pos.type!=='roadster'&&distance(pos,rocketBay)<225&&!this.userParked.some(v=>distance(v,rocketBay)<5)){
+      this.display??={...rocketBay,display:true,length:specs[rocketBay.type].length}
+      this.parked.push(this.display)
+    }
     for(const car of this.forecourt){
       if(distance(car,pos)<225&&!this.userParked.some(v=>distance(v,car)<5))this.parked.push(car)
     }

@@ -18,9 +18,9 @@ function dashboard(){
   return sound
 }
 
-test('all eight electric cars have silent idle, variable motor pitch and no engine pulses',()=>{
+test('all nine electric cars have silent idle, variable motor pitch and no engine pulses',()=>{
   const ev=Object.keys(specs).filter(electricCar)
-  assert.deepEqual(ev.sort(),['ev6','ev9','ioniq5','ioniq6','model3','modely','nevera','taycan'])
+  assert.deepEqual(ev.sort(),['ev6','ev9','ioniq5','ioniq6','model3','modely','nevera','roadster','taycan'])
   assert.equal(Object.keys(motors).length,ev.length)
   const s=dashboard(),signatures=new Set()
   for(const type of ev){

@@ -282,6 +282,10 @@ void main(){
       spec=1.05;
       c*=.89+.15*n.y;
     }
+  } else if(m==43){
+    // Copper-coated visor glass. Keep the sky coloured even at grazing angles.
+    c*=vec3(.64,.54,.5);
+    gloss=.37+fres*.55;spec=1.05;
   } else if(m==2) {
     c*=uVehicle?vec3(.30,.39,.44):vec3(.57);
     gloss=uVehicle?.34+fres*.52:.42+fres*.42;
@@ -397,9 +401,10 @@ void main(){
   vec3 lit=c*(amb*ambient*(.91+.1*n.y)+direct*ndl*shadow);
   if(gloss>0.){
     if(uVehicle){
-      float blur=m==2?.65:(m==1?1.25:1.6);
+      float blur=m==2||m==43?.65:(m==1?1.25:1.6);
       vec3 env=streetLight(refl,blur);
       if(m==2)env*=vec3(.83,.93,1.);
+      if(m==43)env*=mix(vec3(1.29,.84,.44),vec3(1.25,.99,.69),fres);
       lit=mix(lit,env*(.74+.26*shadow),gloss);
       float alignment=max(0.,dot(refl,uSun));
       float shine=.69*pow(alignment,430.)+.13*pow(alignment,34.);

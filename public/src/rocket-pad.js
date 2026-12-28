@@ -1,0 +1,21 @@
+// The show occupies the unused infield, south of the Hanyang start gantry.
+// Coordinates are in metres. The three runs head west, towards the skidpad.
+export const pad={x0:-184,x1:-46,z0:964,z1:1023,start:-58,flip:976,wall:996,sprint:1015}
+export const ramp={x:-113,z:996,radius:10,lip:5,width:7.8}
+export const rocketBay={x:-71.8,z:959.25,heading:-Math.PI/2,type:'roadster',color:'#eeefeb',speed:0,lift:0}
+export const lineup=[
+  ['cybercab',-110,1.90,4.49,1.46,'#deb046'],
+  ['model3',-113.2,1.85,4.72,1.44,'#b51928'],
+  ['semi',-116.7,2.57,7.20,3.80,'#eef0ea'],
+  ['cybertruck',-120.4,2.20,5.70,1.81,'#939797'],
+  ['modely',-123.7,1.92,4.79,1.62,'#e0e4e1']
+].map(([type,x,width,length,height,color])=>({type:String(type),x:Number(x),z:pad.flip,width:Number(width),
+  length:Number(length),height:Number(height),color:String(color),heading:0,lift:0,speed:0}))
+export const padSolids=[
+  ...lineup.map(p=>[p.x,p.z,p.width,p.length,p.height]),
+  [ramp.x-9,ramp.z,20,11.8,2*ramp.radius+1.2],
+  ...[-180,-139,-87,-50].flatMap(x=>[965,1022].map(z=>[x,z,.8,.8,11]))
+]
+export const onRocketPad=(x,z)=>x>=pad.x0&&x<=pad.x1&&z>=pad.z0&&z<=pad.z1||
+  Math.abs(x-rocketBay.x)<=5.5&&z>=rocketBay.z-2.55&&z<pad.z0
+export const nearRocketPad=p=>!p.demo&&!p.walking&&!p.flight&&p.z>926&&p.z<1040&&p.x>-194&&p.x<-26

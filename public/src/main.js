@@ -14,6 +14,10 @@ import {Sound} from './sound.js'
 import {Input} from './input.js'
 import {UI,el,bootError} from './ui.js'
 import {clamp,distance} from './math.js'
+import {drawRocketStage} from './rocket-display.js'
+import {enterShow,fireShow,shows} from './rocket-show.js'
+import {rocketBay,nearRocketPad} from './rocket-pad.js'
+import {toggleFlight} from './flight.js'
 
 class Game {
   constructor(world) {
@@ -52,9 +56,11 @@ class Game {
       this.player.color=randomPaint(car,0)
       this.player.registration=registrationFor(car,this.player.route)
     }
-    if(entry&&entry.id!=='gwang')this.journey.travel(entry)
+    const show=params.get('show')
+    if(shows.includes(show))this.startShow(show)
+    else if(entry&&entry.id!=='gwang')this.journey.travel(entry)
     this.last=performance.now();this.frame=this.frame.bind(this)
-    if(entry)this.draw(1/60)
+    if(entry||this.player.demo)this.draw(1/60)
     else {this.ui.open('start');this.previewScene()}
     el('loading').hidden=true
     requestAnimationFrame(this.frame)
@@ -85,8 +91,32 @@ class Game {
     else this.sound.play(event,p.speed)
     if(text)this.ui.toast(text)
   }
+  startShow(id){
+    const p=this.player,u=this.ui
+    if(u.tab==='garage'&&u.vehicle==='roadster'){
+      p.type=u.vehicle;p.color=u.color;p.registration=u.number
+    }
+    this.journey.clear();this.patrol.reset();u.close()
+    enterShow(p,id)
+    this.cam.mode=0;this.cam.zoom=1;this.cam.snap(p);this.warp=true
+    u.updateControls();u.rocketHUD()
+    el('toast').classList.remove('visible')
+  }
+  leaveShow(){
+    const p=this.player
+    this.input.clear()
+    // A car left behind during an earlier swap can still occupy the bay.
+    const spot=[0,6,-6,12,-12,18,-18,24,-24].map(dx=>({...rocketBay,x:rocketBay.x+dx}))
+      .find(b=>!this.traffic.userParked.some(v=>distance(v,b)<5.5))
+    p.teleport(spot||rocketBay)
+    this.cam.mode=0;this.cam.snap(p);this.warp=true
+    this.ui.rocketHUD()
+  }
   action(a){
     const u=this.ui,p=this.player,j=this.journey
+    if(a==='show'&&!this.photo&&(u.tab==='start'||u.tab==='garage'||u.tab==='missions'||!u.tab&&nearRocketPad(p)&&!j.active)){
+      this.startShow('kickflip');return
+    }
     if(u.tab==='start'){
       if(a==='depart'){
         if(u.pick.id!=='gwang')j.travel(u.pick,u.spawn)
@@ -128,7 +158,10 @@ class Game {
       u.settings();return
     }
     if(a==='quality'){this.ren.quality=1-this.ren.quality;this.ren.scale=this.ren.quality?1:.76;u.settings();return}
-    if(a==='navigate'){j.goTo(u.pick);u.close();return}
+    if(a==='navigate'){
+      if(p.demo)this.leaveShow()
+      j.goTo(u.pick);u.close();return
+    }
     if(a==='travel'){j.travel(u.pick);u.close();return}
     if(a==='cancel'){j.clear();u.close();u.toast('자유 주행');return}
     if(a==='fit'){u.maps.overview();return}
@@ -138,9 +171,21 @@ class Game {
       if(u.tab!=='garage'||!this.finds.available(u.vehicle))return
       j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color);p.registration=u.number;u.close();return
     }
+    if(a==='reset'&&p.demo){this.startShow(p.demo.id);return}
     if(a==='reset'){u.close();p.reset();return}
     if(a==='repair'){u.close();p.repair();return}
     if(this.paused)return
+    if(p.demo){
+      if(shows.includes(a)){this.startShow(a);return}
+      if(a==='flip'){
+        if(p.demo.phase==='done')this.startShow(p.demo.id)
+        fireShow(p)
+        return
+      }
+      if(a==='leaveShow'||a==='flight'){
+        this.leaveShow();u.toast('자유 주행 · 로드스터 탑승');return
+      }
+    }else if(a==='flight'||a==='flip'){toggleFlight(p,a==='flip');return}
     if(a==='camera'){
       this.cam.mode=(this.cam.mode+1)%(p.walking?2:3);this.cam.snap(p)
       u.toast(['추적 시점','높은 시점','전방 시점'][this.cam.mode])
@@ -173,6 +218,8 @@ class Game {
     if(!canvas?.clientWidth||!canvas.clientHeight)return
     const p=start?{...u.spawn,type:base.type,color:base.color,registration:base.registration}:
       {...(base.walking?base.car:base),type:u.vehicle,color:u.color,registration:u.number,route:'220',destination:'주도리',damage:[]}
+    if(!start&&(base.flight||base.demo))Object.assign(p,base.demo?rocketBay:base.lastSafe,
+      {type:u.vehicle,color:u.color,flight:null,demo:null,wing:0})
     p.y=this.world.height(p.x,p.z)+(p.lift||0)
     const aspect=canvas.clientWidth/canvas.clientHeight
     canvas.width=start?800:clamp(Math.round(canvas.clientWidth*2),560,1152)
@@ -203,6 +250,7 @@ class Game {
     this.ground.update(p,true)
     this.ground.draw(c)
     this.scenery.update(c,p,true)
+    drawRocketStage(this.actors,p)
     this.actors.vehicle(p,true)
     this.ren.render(c,p,this.time,this.weather,1/60,canvas)
     canvas.getContext('2d').drawImage(this.canvas,0,0)
@@ -214,12 +262,15 @@ class Game {
     this.ground.draw(c)
     this.scenery.update(c,p,this.warp)
     this.scenery.waterShow(p,this.time)
+    drawRocketStage(this.actors,p)
     this.traffic.draw(this.actors,c,p)
     if(p.shower)this.actors.sparks(p.shower)
+    let model=null
     if(p.walking){
       if(distance(p,p.car)<300)this.actors.vehicle(p.car,true)
       this.actors.person(p)
-    }else if(c.mode!==2)this.actors.vehicle(p,true)
+    }else if(c.mode!==2)model=this.actors.vehicle(p,true)
+    r.thrusters.update(p,model,this.time,this.warp)
     r.skidmarks.update(this.world,p,this.time,this.warp)
     r.dust.update(this.world,p,this.time,this.warp)
     const matrix=r.render(c,p,this.time,this.weather,dt)
@@ -251,7 +302,7 @@ class Game {
       this.journey.update(dt)
     }
     this.sound.update({speed:p.speed,throttle:p.throttle,skid:p.skid,walking:p.walking,rain:this.weather===3?1:0,
-      type:p.type,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
+      type:p.type,flight:p.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
       siren:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),0)},dt)
     if(!this.paused)this.draw(dt)
     else if(this.preview)this.previewScene()

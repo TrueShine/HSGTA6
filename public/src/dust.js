@@ -89,7 +89,7 @@ export class TyreDust {
   update(w,p,time,warp=false){
     if(warp||time>=this.expires)this.count=this.next=0
     const speed=Math.abs(p.speed)
-    if(warp||p.walking||speed<=1.8||p.lift>.1){this.last=null;return}
+    if(warp||p.walking||p.flight||p.demo||speed<=1.8||p.lift>.1){this.last=null;return}
     const last=this.last,dt=last?time-last.time:0
     if(!last||last.type!==p.type||dt>.24||Math.hypot(p.x-last.x,p.z-last.z)>12){
       this.last={x:p.x,z:p.z,heading:p.heading,time,type:p.type}

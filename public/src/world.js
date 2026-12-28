@@ -6,6 +6,7 @@ import {forecourtSolids} from './parking.js'
 import {lookoutFooting} from './landmarks.js'
 import {buildPracticeGraph,onSkidpad,outsidePracticeLots} from './practice-nav.js'
 import {practiceBridge} from './practice-bridge.js'
+import {onRocketPad,padSolids} from './rocket-pad.js'
 import {nanumFloor} from './nanum.js'
 import {clamp, mix, len, distance, closestSegment, polyBounds, inRing, ringsDistance} from './math.js'
 
@@ -203,7 +204,7 @@ export class World {
     }
     this.practiceWalls=practiceWalls(this)
     for(const wall of this.practiceWalls)solid(wall.ring,.85)
-    for(const [x,z,w,d,h] of [...forecourtSolids,...practicePillars,[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
+    for(const [x,z,w,d,h] of [...forecourtSolids,...practicePillars,...padSolids,[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
       [-36.15,764.2,.95,1.94,5.55],[-51.92,766.92,4.32,3.43,3.08],[-45.76,764.31,.71,3.72,1.32]]){
       solid([x-w/2,z-d/2,x+w/2,z-d/2,x+w/2,z+d/2,x-w/2,z+d/2],h)
     }
@@ -284,7 +285,7 @@ export class World {
     },r)
   }
   isPracticePavement(x,z,lift=0){
-    if(lift<1.65&&onSkidpad(x,z))return true
+    if(lift<1.65&&(onSkidpad(x,z)||onRocketPad(x,z)))return true
     // At a merge the nearer centreline can belong to the narrower lane.
     return !!this.practiceAt(x,z,12,lift,null,true)
   }

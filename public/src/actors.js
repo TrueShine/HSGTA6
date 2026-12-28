@@ -11,6 +11,7 @@ import {buildSportage,sportageSpec} from './sportage.js'
 import {registrationFor,buildPlates} from './registration.js'
 import {vehicleField,flatbed,isExotic} from './fleet.js'
 import {finishNormals} from './finish.js'
+import {buildRoadsterWing} from './roadster.js'
 
 export const specs={...carSpec,x5:x5Spec,countryman:countrymanSpec,rexton:rextonSpec,
   morning:morningSpec,sportage:sportageSpec,bus:busSpec,...vehicleField('spec')}
@@ -27,7 +28,9 @@ const rarePaints=['#12161d','#f2f0eb','#abb7bf','#484c56','#e41828','#ff7914','#
 const rareNames=['블랙','펄 화이트','실버','그라파이트','레이싱 레드','파파야 오렌지','스피드 옐로','라임 그린','터쿼이즈','코발트 블루','레이싱 그린','미드나이트 퍼플']
 const m4Paints=['#00836b','#dce92d','#eae9e4','#17191d','#a7abad','#2253a1','#aa352c','#22304f']
 const m4Names=['아일 오브 맨 그린','상파울루 옐로','알파인 화이트','블랙 사파이어','브루클린 그레이','포르티마오 블루','토론토 레드','탄자나이트 블루']
-export const paintOptions=type=>type==='m4'?[m4Paints,m4Names]:isExotic(type)?[rarePaints,rareNames]:[paints,paintNames]
+const rocketPaints=['#eeefeb','#b61528','#24292e','#98a5ac','#172e60','#54585c','#bd9044','#12695c']
+const rocketNames=['아노 화이트','울트라 레드','제트 블랙','티타늄 실버','딥 블루','스텔스 그레이','샴페인 골드','레이싱 그린']
+export const paintOptions=type=>type==='roadster'?[rocketPaints,rocketNames]:type==='m4'?[m4Paints,m4Names]:isExotic(type)?[rarePaints,rareNames]:[paints,paintNames]
 const signature={
   revuelto:[5,5,7,6,1,11],sf90:[4,4,4,6,2,0],aventador:[7,5,11,6,1,8],f40:[4,4,4,4,6,0],urus:[6,6,5,1,0,3,7],
   phantom:[0,0,1,1,2,3,11],continental:[10,10,4,3,1,9],dbs:[2,10,3,0,4],amggt:[3,2,5,7,1],
@@ -38,6 +41,7 @@ const signature={
 // Neutral finishes appear more often. A finite palette also lets NPCs share body meshes.
 const common=[1,1,1,1,0,0,0,2,2,3,3,4]
 const finishes={
+  roadster:[0,0,0,0,1,1,2,3,4,5,6,7],
   m4:[0,0,0,1,2,2,3,3,4,4,5,5,6,7],
   ioniq6:[1,1,2,2,0,3,5,6,9],ev9:[...common,5,5,6],model3:[1,1,1,1,3,3,0,7,4],modely:[1,1,1,0,3,3,2,4,7],
   sport:[...common,3,5,7],x5:[...common,0,4,6],sportage:[...common,5,7,8],
@@ -157,9 +161,20 @@ export class Actors {
         m.box(0,1.6,-.05,.36,.097,.287,'#d3e5ed')
       }
     },police?'patrol':type)
-    const model=groundPose(this.w,x,z,heading,v.lift||0,spec)
-    const body=hero||v.impact?multiply(model,pose(0,0,0,0,v.pitch||0,v.roll||0)):model
+    // Rotate the complete car about its centre, including axles, number plates
+    // and nozzles. Tyres must not stay glued to the road during a barrel roll.
+    const flying=!!v.flight
+    const model=flying?pose(x,v.y+.045,z,heading,v.pitch,v.roll):groundPose(this.w,x,z,heading,v.lift||0,spec)
+    if(flying){
+      const pivot=spec.height*.5
+      model[12]-=model[4]*pivot;model[13]+=(1-model[5])*pivot;model[14]-=model[6]*pivot
+    }
+    const body=!flying&&(hero||v.impact)?multiply(model,pose(0,0,0,0,v.pitch||0,v.roll||0)):model
     this.r.push(mesh,body,dist<100,v.braking?1:0,v.damage)
+    if(type==='roadster'&&v.wing>.02){
+      const wing=this.geometry('wing-'+color,m=>buildRoadsterWing(m,color),'roadster-wing')
+      this.r.push(wing,multiply(body,pose(0,.83+.30*v.wing,2.05+.045*v.wing,0,-.12*v.wing)),true)
+    }
     if(hero||dist<40){
       const number=v.registration??=registrationFor(type,v.route,police)
       let plate=this.plates.get(number)
@@ -178,15 +193,19 @@ export class Actors {
       this.plates.set(number,plate)
       this.r.push(plate,body,false,0,v.damage)
     }
-    if(dist<100)this.shadow(model,spec.width,spec.length,spec)
+    if(dist<100&&!flying)this.shadow(model,spec.width,spec.length,spec)
+    if(flying&&v.flight.height<5&&v.flight.mode!=='ramp'){
+      const under=groundPose(this.w,x,z,heading,Math.max(0,v.lift-v.flight.height),spec)
+      this.shadow(under,spec.width,spec.length)
+    }
     const detail=hero||dist<16
     const rim=isBus?'buswheel':detail?'wheel-'+type:'trafficwheel'
     const wheel=this.geometry(rim,m=>isBus?buildBusWheel(m):buildWheel(m,detail,type),rim)
-    const staggered=detail&&type==='m4'
+    const staggered=detail&&(type==='m4'||type==='roadster')
     const rearRim=rim+'-rear'
     const rearWheel=staggered?this.geometry(rearRim,m=>buildWheel(m,true,type,true),rearRim):wheel
-    const brakes=detail&&(staggered||isExotic(type))?this.geometry('caliper-'+type,m=>brakeHardware(m,caliperColors[type]||'#d52a27')):null
-    const rearBrakes=staggered?this.geometry('caliper-m4-rear',m=>brakeHardware(m,caliperColors.m4,true)):brakes
+    const brakes=detail&&(type==='m4'||isExotic(type))?this.geometry('caliper-'+type,m=>brakeHardware(m,caliperColors[type]||'#d52a27')):null
+    const rearBrakes=staggered&&brakes?this.geometry('caliper-m4-rear',m=>brakeHardware(m,caliperColors.m4,true)):brakes
     for(const side of [-1,1])for(const front of [true,false]){
       const steer=front?(v.steer||0)*.37:0
       const twin=!front&&flatbed(type)
@@ -209,6 +228,7 @@ export class Actors {
         this.r.push(wheel,multiply(model,transform),dist<65)
       }
     }
+    return body
   }
   sparks(hit){
     const particle=this.geometry('impact-sparks',m=>m.box(0,0,0,.034,.032,.135,'#ffb646',17))

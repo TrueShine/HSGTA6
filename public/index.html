@@ -26,6 +26,26 @@
     <button data-action="pause" title="일시정지 (Esc)" aria-label="일시정지"><span data-icon="pause"></span></button>
   </div>
   <button id="missions" data-action="missions" aria-label="미션 선택"><span data-icon="flag"></span><span id="missionTitle">미션 선택</span><kbd>J</kbd></button>
+  <button id="showInvite" data-action="show" hidden><span data-icon="bolt"></span>로드스터 시연장<kbd>Z</kbd></button>
+  <section id="showPanel" aria-label="로드스터 시연장" hidden>
+    <div class="rocketBar" id="showLanes" role="group" aria-label="시연 코스">
+      <button data-action="kickflip"><kbd>1</kbd>킥플립</button>
+      <button data-action="ramp"><kbd>2</kbd>수직 램프</button>
+      <button data-action="launch"><kbd>3</kbd>가속 시험</button>
+    </div>
+    <div id="showGuide"><span id="showTip" role="status"></span><strong id="showValue"></strong></div>
+  </section>
+  <div id="showActions" class="rocketBar" hidden>
+    <button id="showFire" data-action="flip"><kbd>Q</kbd><span id="fireLabel">자동 시연</span></button>
+    <button data-action="reset"><kbd>R</kbd>다시</button>
+    <button data-action="leaveShow"><kbd>E</kbd>자유 주행</button>
+  </div>
+  <div id="flightPanel" class="rocketBar" hidden>
+    <button id="takeOff" data-action="flight"><kbd>E</kbd><span id="flightLabel">이륙</span></button>
+    <button id="freeFlip" data-action="flip"><kbd>Q</kbd>킥플립</button>
+    <span id="altitude" hidden></span>
+    <span class="flyKeys"><kbd>Shift</kbd> 상승 <kbd>Space</kbd> 하강</span>
+  </div>
   <button id="rareCar" data-action="hail" hidden>
     <i aria-hidden="true"></i><span><strong id="rareName"></strong><small><b id="rareDistance"></b> · <span id="rareAction"></span></small></span>
   </button>
@@ -68,7 +88,7 @@
   </div>
   <div class="touch" id="actions">
     <button data-action="interact" id="getIn">하차</button>
-    <button data-pad="sprint" id="boostButton" aria-label="부스트"><span data-icon="bolt"></span><span class="walkOnly" aria-hidden="true">달리기</span></button>
+    <button data-pad="sprint" id="boostButton" aria-label="부스트"><span data-icon="bolt"></span><span class="walkOnly" aria-hidden="true">달리기</span><span class="flyOnly" aria-hidden="true">상승</span></button>
     <button data-pad="drift" id="driftButton" aria-label="드리프트 유지">드리프트</button>
     <button data-pad="brake" id="handbrake" aria-label="핸드브레이크">제동</button>
   </div>

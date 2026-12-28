@@ -115,6 +115,7 @@ export class Sound {
       this.resetOverrun();
       if (this.context) {
         const now=this.context.currentTime;
+        this.fadeThrusters(now);
         timeConstant(this.master.gain,0,now,.019);
         for (const source of this.voices) {
           try { source.stop(now+.09); } catch { /* A short effect may have already ended. */ }
@@ -180,6 +181,8 @@ export class Sound {
     this.wind=noiseLayer(ctx,this.master,this.noise,'lowpass',514,.63,.681);
     this.rain=noiseLayer(ctx,this.master,this.noise,'highpass',1480,.62,.94);
     this.skid=noiseLayer(ctx,this.master,this.noise,'bandpass',1340,1.12,1.19);
+    this.thrusters=null;
+    this.thrustAudible=false;
     this.waves=new Map();
     for (const [name,engine] of Object.entries(engines)) {
       const real=new Float32Array(engine.wave.length+1), imag=new Float32Array(engine.wave.length+1);
@@ -199,7 +202,10 @@ export class Sound {
     if (paused!==this.paused) {
       this.paused=paused;
       this.accumulated=0;
-      if(audible)timeConstant(this.master.gain,paused?0:.64,now,paused?.021:.055);
+      if(audible){
+        if(paused)this.fadeThrusters(now);
+        timeConstant(this.master.gain,paused?0:.64,now,paused?.021:.055);
+      }
     }
     if (paused || (!audible && state.type!=='m4' && this.vehicle!=='m4')) return;
     this.accumulated+=limit(finite(dt,1/60),0,.15);
@@ -211,10 +217,12 @@ export class Sound {
     const speed=Math.abs(finite(state.speed)), throttle=level(state.throttle);
     const walking=Boolean(state.walking), wet=level(state.rain);
     const type=state.type,ev=electricCar(type),bus=type==='bus';
+    const flight=type==='roadster'&&!walking?state.flight:null;
+    const airborne=flight&&flight.mode!=='ramp';
     const electric=!walking&&(ev||bus),combustion=!walking&&!electric;
     const voice=engineVoices[type]||(Object.hasOwn(engines,type)?type:'sport');
     const moving=walking?0:limit(speed/33,0,1.30);
-    const slide=walking?0:level(state.skid)*Math.min(1,speed/4.2);
+    const slide=walking||airborne?0:level(state.skid)*Math.min(1,speed/4.2);
     if (type!==this.vehicle) {
       this.vehicle=type; this.gear=0; this.shift=0; this.rpm=engines[voice].idle;
     }
@@ -262,21 +270,25 @@ export class Sound {
         timeConstant(layer.gain,0,now,.05);
     }
     if(!audible)return;
+    if(flight)this.updateThrusters(flight,now);
+    else this.fadeThrusters(now);
     const rotation=Math.min(ev?96:32,speed);
     const pull=.10+.90*throttle;
     const motor=motors[type];
     const levelEV=ev?motor[2]*Math.min(1,speed/2):1;
     timeConstant(this.inverter.source.frequency,ev?212+rotation*motor[0]:164+rotation*19.5,now,.080);
-    timeConstant(this.electricRotor.source.frequency,ev?69+rotation*motor[1]:47+rotation*5.2,now,.085);
-    timeConstant(this.inverter.gain,electric?levelEV*(.002+.033*pull)*Math.min(1,.17+speed/4):0,now,.065);
-    timeConstant(this.electricRotor.gain,electric?levelEV*(.021+.048*pull*Math.min(1,speed/5)):0,now,.07);
+    timeConstant(this.electricRotor.source.frequency,flight?68+52*level(flight.thrust):
+      ev?69+rotation*motor[1]:47+rotation*5.2,now,.085);
+    timeConstant(this.inverter.gain,electric&&!airborne?levelEV*(.002+.033*pull)*Math.min(1,.17+speed/4):0,now,.065);
+    timeConstant(this.electricRotor.gain,flight ? .018+.025*level(flight.thrust) :
+      electric?levelEV*(.021+.048*pull*Math.min(1,speed/5)):0,now,.07);
     const siren=level(state.siren);
     timeConstant(this.siren.gain,.068*siren*siren,now,.12);
     if(siren>.005)timeConstant(this.siren.source.frequency,750+320*Math.sin(this.phase*4.7),now,.045);
     const nearby=(bus&&!walking?0:level(state.nearBus))*(walking?1:.48);
     timeConstant(this.nearby.source.frequency,166+nearby*81+3.2*Math.sin(this.phase*.9),now,.24);
     timeConstant(this.nearby.gain,.026*nearby*nearby,now,.19);
-    timeConstant(this.road.gain,moving**.70*(.075+.034*wet),now,.16);
+    timeConstant(this.road.gain,airborne?0:moving**.70*(.075+.034*wet),now,airborne ? .04 : .16);
     timeConstant(this.road.filter.frequency,270+730*moving+180*wet,now,.16);
     timeConstant(this.wind.gain,.12*moving*moving,now,.18);
     timeConstant(this.wind.filter.frequency,370+620*moving,now,.17);
@@ -287,6 +299,30 @@ export class Sound {
     timeConstant(this.squeal.source.frequency,598+225*slide+31*Math.sin(this.phase*12),now,.053);
     timeConstant(this.squeal.gain,.032*slide*slide,now,.042);
     this.wet=wet;
+  }
+
+  updateThrusters(flight,now) {
+    // Mix the rumble of displaced air with the brighter jet at the nozzle.
+    // Independent offsets avoid comb filtering when their passbands overlap.
+    this.thrusters??={
+      wash:noiseLayer(this.context,this.master,this.noise,'lowpass',500,.65,.252),
+      jet:noiseLayer(this.context,this.master,this.noise,'bandpass',1350,.74,.814)
+    };
+    const {wash,jet}=this.thrusters,thrust=level(flight.thrust);
+    const ramp=flight.mode==='ramp',ground=1-limit(finite(flight.height)/4,0,1);
+    const flutter=1+.045*Math.sin(this.phase*17.8)+.026*Math.sin(this.phase*27.3);
+    timeConstant(wash.filter.frequency,ramp?460:340+690*thrust,now,.08);
+    timeConstant(wash.gain,(ramp ? .14 : .07+.25*thrust+.045*ground)*flutter,now,.065);
+    timeConstant(jet.filter.frequency,830+1530*thrust,now,.075);
+    timeConstant(jet.gain,ramp?0:(.025+.17*thrust)*flutter,now,.045);
+    this.thrustAudible=true;
+  }
+
+  fadeThrusters(now) {
+    if(!this.thrustAudible)return;
+    timeConstant(this.thrusters.wash.gain,0,now,.06);
+    timeConstant(this.thrusters.jet.gain,0,now,.043);
+    this.thrustAudible=false;
   }
 
   // Load must build under power. Releasing the accelerator consumes it once,
@@ -419,6 +455,18 @@ export class Sound {
       case 'jump':
         timeConstant(this.feet.gain,0,now,.003);
         this.burst('bandpass',now,.13,.055,680,1750,.64);
+        break;
+      case 'liftoff':
+        this.burst('lowpass',now,.46,.34,1040,165,.68);
+        this.burst('bandpass',now+.009,.35,.23,3100,990,.77);
+        break;
+      case 'kickflip':
+        this.burst('bandpass',now,.26,.22,2650,720,.84);
+        this.burst('lowpass',now+.072,.22,.17,780,250,.67);
+        break;
+      case 'touchdown':
+        this.burst('lowpass',now,.31,.22,650,115,.69);
+        this.burst('bandpass',now+.024,.38,.13,1830,510,.72);
         break;
     }
   }

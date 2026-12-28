@@ -4,6 +4,7 @@ import {Reflections,captureVS,captureFS} from './reflections.js'
 import {specs} from './actors.js'
 import {Skidmarks} from './skidmarks.js'
 import {TyreDust} from './dust.js'
+import {Thrusters} from './thrusters.js'
 
 // Program-local uniform state. Shared, undamaged meshes require no uploads until
 // the previous body in this pass actually had contact data.
@@ -89,6 +90,7 @@ export class Renderer {
     this.objects=[];this.contacts=[]
     this.skidmarks=new Skidmarks(gl,program,()=>this.quality>0)
     this.dust=new TyreDust(gl,program)
+    this.thrusters=new Thrusters(gl,program)
     this.shadowSize=gl.getParameter(gl.MAX_TEXTURE_SIZE)>=2048?2048:1024
     this.makeShadow()
     this.light={...skies[0]}
@@ -186,7 +188,7 @@ export class Renderer {
     const aspect=preview?preview.width/preview.height:this.resize()
     this.draws=0;this.triangles=0
     const {eye,target,fov}=camera
-    const view=look(eye,target)
+    const view=look(eye,target,camera.viewUp)
     const matrix=this.matrix=multiply(projection(fov,aspect,.11,9500),view)
     const targetLight=skies[weather],light=this.light
     const t=1-Math.exp(-dt*2.6)
@@ -283,6 +285,8 @@ export class Renderer {
     if(smokeTriangles){this.draws++;this.triangles+=smokeTriangles}
     const dustTriangles=preview?0:this.dust.draw(matrix,view,time,light,this.quality)
     if(dustTriangles){this.draws++;this.triangles+=dustTriangles}
+    const jets=preview?0:this.thrusters.draw(matrix,view,time,light,this.quality)
+    if(jets){this.draws++;this.triangles+=jets}
     gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null)
     this.objects.length=this.contacts.length=0
     return matrix

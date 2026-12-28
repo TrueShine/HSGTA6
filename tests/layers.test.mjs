@@ -36,7 +36,7 @@ function session(t){
 test('each of 23 map starts admits every garage model on the selected level',t=>{
   const {driver,j}=session(t)
   assert.equal(j.places.length,23)
-  assert.equal(Object.keys(specs).length,45)
+  assert.equal(Object.keys(specs).length,46)
   for(const p of j.places)for(const type of Object.keys(specs)){
     driver.type=type
     const spawn=driver.roadSpot(p,p.heading,true)

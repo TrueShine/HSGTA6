@@ -1,7 +1,7 @@
 // Interpolate reflection normals within a curved panel. Keep creases, seals,
 // lamp housings and edges between different materials sharp. Weight by the
 // corner angle so subdividing a thin strip does not change the highlight.
-const cutoff={1:.72,2:.84,6:.91,19:.74}
+const cutoff={1:.72,2:.84,6:.91,19:.74,43:.81}
 export function finishNormals(mesh,stored){
   const {u,f,count}=mesh
   if(stored?.length===count){

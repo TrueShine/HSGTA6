@@ -4,6 +4,8 @@ import {strikeVehicle,strikeWall,tickImpacts} from './impact.js'
 import {specs,paints,vehicleNames,rollWheels} from './actors.js'
 import {vehicleField,flatbed} from './fleet.js'
 import {clamp,damp,distance,lerpAngle,len,mix,wrap} from './math.js'
+import {fly,flyingCamera} from './flight.js'
+import {driveShow,showCamera} from './rocket-show.js'
 
 export const SPAWN={x:1132.43,z:349.2,heading:.005}
 const tuning={
@@ -44,7 +46,8 @@ export class Driver {
     this.route='220';this.destination='주도리';this.speed=0
     this.teleport(SPAWN)
   }
-  teleport(p){
+  teleport(p,demo=null){
+    this.flight=null;this.demo=demo;this.wing=0
     this.walking=false;this.car=null;this.spin=0;this.shock=0;this.shower=null
     this.x=p.x;this.z=p.z;this.heading=p.heading??0
     this.speed=0;this.lateral=0;this.steer=0;this.jump=0;this.boosting=false;this.offroad=false
@@ -121,9 +124,10 @@ export class Driver {
     return !(this.car&&inside(this.car)||this.traffic?.near?.some(inside)||this.traffic?.parked?.some(inside))
   }
   interact(){
+    if(this.flight||this.demo){this.emit('hint','주행 모드에서 정차한 뒤 내릴 수 있습니다');return}
     if(this.walking){
       const target=this.nearCar()
-      const other=target&&target!==this.car&&!this.traffic?.userParked?.includes(target)
+      const other=target&&!target.display&&target!==this.car&&!this.traffic?.userParked?.includes(target)
       if(!target||!boardVehicle(this,target)){
         this.emit('hint','정차한 차량의 문 가까이 다가가세요')
         return
@@ -166,8 +170,14 @@ export class Driver {
     this.cooldown-=dt
     tickImpacts(this,dt,collisions)
     const oldX=this.x,oldZ=this.z
-    if(this.walking)this.walk(input,dt,yaw)
+    if(this.demo)driveShow(this,input,dt)
+    else if(this.flight)fly(this,input,dt,collisions)
+    else if(this.walking)this.walk(input,dt,yaw)
     else this.drive(input,dt,wet)
+    if(this.type==='roadster'){
+      const deploy=!this.walking&&(this.boosting||Math.abs(this.speed)>30||this.braking&&this.speed>15)
+      this.wing=damp(this.wing,deploy?1:0,6,dt)
+    }
     const travelled=len(this.x-oldX,this.z-oldZ)
     this.odometer+=travelled
     if(this.drifting){
@@ -175,7 +185,7 @@ export class Driver {
       this.driftDistance=(this.driftAge<.3?this.driftDistance:0)+travelled
       this.driftAge=0
     }else this.driftAge+=dt
-    this.setHeight()
+    if(!this.demo&&!this.flight)this.setHeight()
   }
   walk(input,dt,yaw) {
     const x=input.turn,z=input.forward,len2=Math.min(1,Math.hypot(x,z))
@@ -303,7 +313,7 @@ export class Camera {
     this.snap(player)
   }
   snap(player){
-    this.yaw=player.heading;this.angle=0;this.up=0;this.dragTime=0
+    this.yaw=player.demo?-Math.PI/2:player.heading;this.angle=0;this.up=0;this.dragTime=0
     this.followY=player.y;this.camDist=6.6
     this.eye=[0,0,0];this.target=[0,0,0]
   }
@@ -324,12 +334,18 @@ export class Camera {
     }
   }
   follow(player,dt,aspect){
+    this.viewUp=null
+    if(player.demo)return showCamera(this,player,dt,aspect)
     if(this.dragTime===Infinity&&Math.abs(player.speed)>.4)this.dragTime=0
     this.dragTime-=dt
     const speed=Math.abs(player.speed),bus=player.type==='bus'&&!player.walking
     if(this.dragTime<=0&&!player.walking){
       this.yaw=lerpAngle(this.yaw,player.heading,1-Math.exp(-dt*(speed>3?4.5:3.7)))
       this.up=damp(this.up,0,4,dt)
+    }
+    if(player.flight){
+      this.followY=player.y
+      return flyingCamera(this,player,dt,aspect)
     }
     const mode=this.mode,hood=mode===2&&!player.walking
     const yaw=this.yaw+(this.rear?Math.PI:0)

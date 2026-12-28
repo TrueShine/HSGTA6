@@ -167,6 +167,12 @@ export class Journey {
   }
   update(dt){
     const player=this.player
+    if(player.flight||player.demo){
+      if(this.active)this.elapsed+=dt
+      this.wait=0
+      if(this.target)this.remaining=distance(player,this.target)
+      return
+    }
     this.visitTime-=dt
     if(this.visitTime<=0){
       this.visitTime=.5

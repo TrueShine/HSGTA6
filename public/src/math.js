@@ -93,12 +93,12 @@ export function unit(x,y,z) {
   const k=1/(Math.hypot(x,y,z)||1)
   return [x*k,y*k,z*k]
 }
-export function look(eye,center) {
+export function look(eye,center,up=null) {
   const [x,y,z]=eye, [fx,fy,fz]=unit(x-center[0],y-center[1],z-center[2])
-  const [rx,ry,rz]=unit(fz,0,-fx)
-  const ux=fy*rz, uy=fz*rx-fx*rz, uz=-fy*rx
+  const [rx,ry,rz]=up?unit(up[1]*fz-up[2]*fy,up[2]*fx-up[0]*fz,up[0]*fy-up[1]*fx):unit(fz,0,-fx)
+  const ux=fy*rz-fz*ry, uy=fz*rx-fx*rz, uz=fx*ry-fy*rx
   return new Float32Array([rx,ux,fx,0, ry,uy,fy,0, rz,uz,fz,0,
-    -rx*x-rz*z, -ux*x-uy*y-uz*z, -fx*x-fy*y-fz*z,1])
+    -rx*x-ry*y-rz*z, -ux*x-uy*y-uz*z, -fx*x-fy*y-fz*z,1])
 }
 export function screenPoint(m,x,y,z) {
   const w=m[3]*x+m[7]*y+m[11]*z+m[15]
