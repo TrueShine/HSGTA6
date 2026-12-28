@@ -1,7 +1,7 @@
 // The show occupies the unused infield, south of the Hanyang start gantry.
 // Coordinates are in metres. The three runs head west, towards the skidpad.
 export const pad={x0:-184,x1:-46,z0:964,z1:1023,start:-58,flip:976,wall:996,sprint:1015}
-export const ramp={x:-113,z:996,radius:10,lip:5,width:7.8}
+export const ramp={x:-113,z:996,radius:10,lip:5,width:7.8,apron:2}
 export const rocketBay={x:-71.8,z:959.25,heading:-Math.PI/2,type:'roadster',color:'#eeefeb',speed:0,lift:0}
 export const lineup=[
   ['cybercab',-110,1.90,4.49,1.46,'#deb046'],
@@ -13,7 +13,9 @@ export const lineup=[
   length:Number(length),height:Number(height),color:String(color),heading:0,lift:0,speed:0}))
 export const padSolids=[
   ...lineup.map(p=>[p.x,p.z,p.width,p.length,p.height]),
-  [ramp.x-9,ramp.z,20,11.8,2*ramp.radius+1.2],
+  // Keep the backs and the two side trusses solid. The open end is a road.
+  [ramp.x-11.25,ramp.z,15.5,11.8,2*ramp.radius+1.2],
+  ...[-1,1].map(side=>[ramp.x-1.75,ramp.z+side*(ramp.width/2+1),3.5,2,2*ramp.radius+1.2]),
   ...[-180,-139,-87,-50].flatMap(x=>[965,1022].map(z=>[x,z,.8,.8,11]))
 ]
 export const onRocketPad=(x,z)=>x>=pad.x0&&x<=pad.x1&&z>=pad.z0&&z<=pad.z1||

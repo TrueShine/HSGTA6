@@ -5,7 +5,7 @@ import {specs,paints,vehicleNames,rollWheels} from './actors.js'
 import {vehicleField,flatbed} from './fleet.js'
 import {clamp,damp,distance,lerpAngle,len,mix,wrap} from './math.js'
 import {fly,flyingCamera} from './flight.js'
-import {driveShow,showCamera} from './rocket-show.js'
+import {driveShow,enterRamp,coastRamp,showCamera} from './rocket-show.js'
 
 export const SPAWN={x:1132.43,z:349.2,heading:.005}
 const tuning={
@@ -171,6 +171,7 @@ export class Driver {
     tickImpacts(this,dt,collisions)
     const oldX=this.x,oldZ=this.z
     if(this.demo)driveShow(this,input,dt)
+    else if(this.flight?.mode==='ramp')coastRamp(this,input,dt)
     else if(this.flight)fly(this,input,dt,collisions)
     else if(this.walking)this.walk(input,dt,yaw)
     else this.drive(input,dt,wet)
@@ -301,6 +302,7 @@ export class Driver {
       }
     } else {
       this.x=p.x;this.z=p.z
+      if(enterRamp(this))return
       if(near&&near.d<near.s.width/2&&this.speed>2)
         this.lastSafe={x:this.x,z:this.z,heading:this.heading,lift:this.lift}
     }
@@ -335,7 +337,11 @@ export class Camera {
   }
   follow(player,dt,aspect){
     this.viewUp=null
-    if(player.demo)return showCamera(this,player,dt,aspect)
+    if(player.demo||player.flight?.mode==='ramp'){
+      this.fromRamp=!!player.demo?.entry
+      return showCamera(this,player,dt,aspect)
+    }
+    if(this.fromRamp){this.fromRamp=false;this.snap(player)}
     if(this.dragTime===Infinity&&Math.abs(player.speed)>.4)this.dragTime=0
     this.dragTime-=dt
     const speed=Math.abs(player.speed),bus=player.type==='bus'&&!player.walking

@@ -383,7 +383,7 @@ export class UI {
       tip=(wall?'거꾸로 고정 · ':'점프선 도착 · ')+(d.armed?'분사 대기':trigger+'로 분사')
       readout=wall?'180°':'READY'
     }else{
-      tip=d.armed?name+' · 자동 시연 중':(wall?'램프 끝에서 ':'점프선에서 ')+trigger+'로 분사'
+      tip=d.entry?'직접 진입 · 자동 등반 중':d.armed?name+' · 자동 시연 중':(wall?'램프 끝에서 ':'점프선에서 ')+trigger+'로 분사'
       readout=wall&&p.pitch>0?Math.round(p.pitch*180/Math.PI)+'°':Math.round(p.speed*3.6)+' km/h'
     }
     write('showTip',tip);write('showValue',readout)
@@ -401,7 +401,7 @@ export class UI {
       write('village','화순읍 · '+ri)
       const church=Math.hypot(p.x+159,p.z-633)<37
       const office=Math.hypot(p.x-585,p.z+493)<37
-      write('road',p.demo?'로드스터 시연장':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
+      write('road',p.demo?'로드스터 시연장':p.flight?.mode==='ramp'?'수직 램프':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
         church?'나눔의교회':office?'화순군청':onSkidpad(p.x,p.z)?'드리프트 연습장':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
       const now=[940,1125,1275,1015][g.weather]+Math.floor(time/12)%30
       write('clock',pad(Math.floor(now/60))+':'+pad(now%60))

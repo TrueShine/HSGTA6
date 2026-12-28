@@ -166,7 +166,7 @@ export class Actors {
     const flying=!!v.flight
     const model=flying?pose(x,v.y+.045,z,heading,v.pitch,v.roll):groundPose(this.w,x,z,heading,v.lift||0,spec)
     if(flying){
-      const pivot=spec.height*.5
+      const pivot=(spec.height??(isBus?3.4:1.5))*.5
       model[12]-=model[4]*pivot;model[13]+=(1-model[5])*pivot;model[14]-=model[6]*pivot
     }
     const body=!flying&&(hero||v.impact)?multiply(model,pose(0,0,0,0,v.pitch||0,v.roll||0)):model

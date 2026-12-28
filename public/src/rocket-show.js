@@ -1,5 +1,5 @@
 import {pad,ramp,rocketBay} from './rocket-pad.js'
-import {rollWheels} from './actors.js'
+import {rollWheels,specs} from './actors.js'
 import {clamp,damp,mix,smooth,TAU,wrap} from './math.js'
 import {rocketCamera} from './flight.js'
 
@@ -35,19 +35,71 @@ function fire(p,d){
   p.emit('liftoff')
 }
 
-// The two axles run on chords inside the half-loop. Rotate about the body
-// centre, offset inwards by the sagitta, so the tyres meet the running face.
+// Enter from free driving at the front axle. No respawn or vehicle swap.
+export function enterRamp(p){
+  if(p.x>ramp.x+6||p.x<ramp.x-1.5||Math.abs(p.z-ramp.z)>ramp.width/2||
+    p.lift>.1||p.speed<=0||Math.sin(p.heading)>-.79)return false
+  const spec=specs[p.type]
+  if(p.x>ramp.x+spec.axleFront+ramp.apron||Math.abs(p.z-ramp.z)>(ramp.width-spec.width)/2)return false
+  const run=pad.start-p.x,entry={run,z:p.z,heading:p.heading}
+  const d={id:'ramp',entry,phase:'drive',run,clock:0,armed:true,elapsed:0,peak:0}
+  p.spin=0;p.roll=0;p.lateral=0;p.skid=0;p.drifting=false;p.driftLoad=0;p.driftDirection=0
+  p.boosting=false
+  if(p.type==='roadster')p.demo=d
+  wallPose(p,d)
+  return true
+}
+// Sample each axle independently so the car tips up progressively when
+// only the front wheels are on the bend, and levels out again at the lip.
 function wallPose(p,d){
-  const r=ramp.radius,a=clamp((d.run-wallStart)/r,0,Math.PI)
-  const overhang=Math.max(0,d.run-wallStart-arcLength)
-  const y=p.w.height(ramp.x,ramp.z)
-  const sin=Math.sin(a),cos=Math.cos(a)
-  const offset=.56+mix(.015,.099,smooth(0,.15,a)*smooth(0,.15,Math.PI-a))
-  p.x=ramp.x-(r-offset)*sin+overhang
-  p.y=y+.03+r-(r-offset)*cos-.605
-  p.pitch=a
-  p.flight={mode:'ramp',height:p.y-y,vy:p.speed*sin,time:d.clock,thrust:0}
+  const r=ramp.radius,s=d.run-wallStart,spec=specs[p.type]
+  const base=p.w.height(ramp.x,ramp.z)+.03
+  if(d.entry){
+    p.heading=-Math.PI/2+wrap(d.entry.heading+Math.PI/2)*(1-smooth(d.entry.run,wallStart+3,d.run))
+    p.z=mix(d.entry.z,ramp.z,smooth(d.entry.run,wallStart+10,d.run))
+  }
+  const contact=u=>{
+    if(u<0)return [ramp.x-u,mix(p.w.height(ramp.x-u,p.z),base,smooth(-ramp.apron,0,u))]
+    if(u>=arcLength)return [ramp.x+u-arcLength,base+2*r]
+    return [ramp.x-r*Math.sin(u/r),base+r*(1-Math.cos(u/r))]
+  }
+  const [ax,ay]=contact(s-spec.axleRear),[bx,by]=contact(s+spec.axleFront)
+  const t=spec.axleRear/(spec.axleFront+spec.axleRear)
+  const pivot=(spec.height??(p.type==='bus'?3.4:1.5))*.5
+  const a=p.pitch=Math.atan2(by-ay,ax-bx)
+  const offset=pivot+mix(.045,.015,smooth(-ramp.apron,0,s))
+  p.x=mix(ax,bx,t)+offset*Math.sin(a)
+  p.y=mix(ay,by,t)+offset*Math.cos(a)-pivot-.045
+  p.lift=Math.max(0,p.y-p.w.height(p.x,p.z))
+  p.flight={mode:'ramp',height:p.lift,vy:p.speed*Math.sin(a),time:d.clock,thrust:0,ride:d}
   d.peak=Math.max(d.peak,p.flight.height)
+}
+
+function backDown(p,d){
+  if(!d.entry||d.run>d.entry.run||p.speed>=0)return
+  p.flight=null;p.demo=null;p.lift=0;p.pitch=0
+}
+
+// Unpowered cars can use the curved lower face, but cannot stick to the
+// ceiling. Shed excess speed over the bend, then roll back under gravity.
+export function coastRamp(p,input,dt){
+  const d=p.flight.ride,before=p.speed
+  d.clock+=dt
+  p.braking=!!(input.footBrake||input.brake)
+  p.throttle=p.braking?0:Math.abs(input.forward)
+  if(p.braking)p.speed=approach(before,0,24*dt)
+  else{
+    const grade=Math.max(0,Math.sin(p.pitch))
+    const power=input.forward<0?5*input.forward:d.rolling?0:6*input.forward*(1-grade)
+    const remaining=Math.max(.1,wallStart+12-d.run)
+    const slow=before>0?before*before/(2*remaining):0
+    p.speed=Math.max(-10,before+Math.min(power-9.81*grade,-slow+Math.max(0,power))*dt)
+    if(p.speed<0)d.rolling=true
+  }
+  const step=(before+p.speed)*.5*dt
+  rollWheels(p,step);d.run+=step
+  wallPose(p,d)
+  backDown(p,d)
 }
 function stunt(p,d,dt){
   const wall=d.id==='ramp',duration=wall?2.65:2.35
@@ -78,6 +130,7 @@ function stunt(p,d,dt){
     p.flight=null;p.pitch=0;p.roll=0;p.y=ground;p.shock=.10
     d.phase='brake';d.clock=0
     p.emit('touchdown')
+    if(d.entry)p.demo=null
   }
 }
 
@@ -94,7 +147,10 @@ export function driveShow(p,input,dt){
     const cap=Math.min(launch?49:wall?mix(15,7,smooth(37,56,d.run)):20,
       slow?Math.sqrt(2*15*(stop-d.run)):Infinity)
     const before=p.speed
-    p.speed=approach(before,cap*gas,dt*(cap*gas<before?24:launch?mph60/.81:12))
+    const target=d.entry&&input.forward<0&&!input.footBrake&&!input.brake?-6:cap*gas
+    const braking=d.entry?Math.max(24,(before*before-cap*cap)/Math.max(1,2*(stop-d.run-3))):24
+    p.speed=approach(before,target,dt*(target<before?braking:launch?mph60/.81:12))
+    if(d.entry)p.braking=!!(input.brake||input.footBrake||target<0)
     if(launch){
       if(!d.mph&&p.speed>=mph60)d.mph=d.elapsed-dt+dt*(mph60-before)/(p.speed-before)
       p.boosting=gas>.5&&p.speed<cap
@@ -102,7 +158,10 @@ export function driveShow(p,input,dt){
     }
     const step=Math.min(stop-d.run,(before+p.speed)*dt*.5)
     rollWheels(p,step);d.run+=step
-    if(wall&&d.run>=wallStart)wallPose(p,d)
+    if(wall&&(d.entry||d.run>=wallStart-specs[p.type].axleFront-ramp.apron)){
+      wallPose(p,d)
+      backDown(p,d)
+    }
     else {p.x=pad.start-d.run;p.y=p.w.height(p.x,p.z)}
     if(d.run>=stop-.00001){
       d.clock=0
@@ -130,10 +189,10 @@ export function driveShow(p,input,dt){
 // The second view pulls back far enough to see the top of the entire ramp.
 export function showCamera(c,p,dt,aspect){
   if(c.mode===2)return rocketCamera(c,p,p.heading,aspect)
-  const d=p.demo,wall=d.id==='ramp',launch=d.id==='launch'
+  const d=p.demo||p.flight.ride,wall=d.id==='ramp',launch=d.id==='launch'
   const ground=p.w.height(p.x,p.z),height=Math.max(0,p.y-ground)
   const portrait=clamp((1.3-aspect)/.85,0,1)
-  const sweep=smooth(wall?19:10,wall?53:36,d.run)
+  const sweep=d.entry?smooth(d.entry.run,d.entry.run+10,d.run):smooth(wall?19:10,wall?53:36,d.run)
   const wide=c.mode===1
   const facing=wall?1:-1
   const apex=d.id==='kickflip'?smooth(.3,10,height):0

@@ -19,6 +19,11 @@ function buildRamp(m,w,sign){
   const ranges=[-half,-half+.10,-half+.34,-half+.41,-half+.46,
                  half-.46,half-.41,half-.34,half-.10,half]
   const skin=.22,back=1.18
+  const toe=u=>[x+ramp.apron,w.height(x+ramp.apron,z+u)+.002,z+u]
+  for(let j=0;j<ranges.length-1;j++){
+    const a=ranges[j],b=ranges[j+1]
+    m.quad(toe(a),at(0,0,a),at(0,0,b),toe(b),j===4?'#424b50':j===1||j===7?red:silver)
+  }
   for(let i=0;i<end;i++){
     const slab=Math.floor(i/4)
     const grip=slab%2?'#444d52':'#41494e'
