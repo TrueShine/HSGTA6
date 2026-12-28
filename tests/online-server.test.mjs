@@ -263,3 +263,26 @@ test('one sweep transfers momentum to the first car in a queue in either roster 
   tick(400);move(a,driving(-13,100,{life:5}))
   assert.equal(impacts(a).length,2);assert.equal(impacts(a)[1].peer,b.data.id)
 })
+
+test('an intersection uses the time of travel across jitter and unequal uplinks, not the packet arrival order',t=>{
+  const epoch=Date.now()
+  let now=epoch
+  t.mock.method(Date,'now',()=>now)
+  for(const lagging of [0,1])for(const delay of [0,500]){
+    const {room,add}=setup(),drivers=[add(),add()],frames=[]
+    for(const i of [0,1])for(let n=0;n<23;n++){
+      const sent=epoch+n*100+i*37
+      const time=(sent-epoch-1040-i*delay)/1000
+      const state=i?driving(0,60,{x:60*time,heading:Math.PI/2}):driving(-60*time,60)
+      const received=sent+(i===lagging?160:0)+(n%2?40:0)
+      frames.push({i,sent,received,state})
+    }
+    for(const {i,sent,received,state} of frames.sort((a,b)=>a.received-b.received)){
+      now=received
+      room.webSocketMessage(drivers[i],JSON.stringify({op:'state',state,sent}))
+    }
+    assert.deepEqual(drivers.map(s=>impacts(s).length),delay?[0,0]:[1,1])
+    if(!delay)assert.ok(drivers.every(s=>impacts(s)[0].peerLife===4))
+    now=epoch
+  }
+})

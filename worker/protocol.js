@@ -1,7 +1,7 @@
 // One public room. High-rate state travels only between nearby drivers.
 import {bodies} from './bodies.js'
 export const LIMIT=10,visibleLimit=LIMIT-1,range=320,idleMs=120000
-const modes=new Set(['cruise','landing','stunt','ramp','fall','sink'])
+const modes=new Set(['cruise','landing','stunt','ramp','loop','fall','sink'])
 const bounds={x:[-16000,16000],y:[-1500,4000],z:[-16000,16000],lift:[-500,2000],speed:[-300,300],lateral:[-100,100],lean:[-1.6,1.6],stride:[0,3],jump:[0,30],steer:[-1,1],wing:[0,1],explosion:[0,1]}
 export const names=['뽕','찌','르','고','팡','화','순','쥐','티','에']
 export function displayName(raw){
@@ -59,7 +59,7 @@ export function readMessage(data){
     if(!Number.isFinite(v[key]))return null
     state[key]=v[key]%(2*Math.PI)
   }
-  for(const key of ['walking','braking','patrol','siren','descending','smoking','solid']){
+  for(const key of ['walking','braking','patrol','siren','descending','smoking','solid','demo']){
     if(v[key]===undefined)continue
     if(typeof v[key]!=='boolean')return null
     state[key]=v[key]
@@ -87,5 +87,5 @@ export function readMessage(data){
       !d.every((n,i)=>Number.isFinite(n)&&Math.abs(n)<=[2.5,8,.67,.67][i%4]))return null
     state.damage=d
   }
-  return {op:'state',state}
+  return Number.isSafeInteger(m.sent)?{op:'state',state,sent:m.sent}:{op:'state',state}
 }

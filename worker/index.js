@@ -104,16 +104,23 @@ export class DriveRoom {
       return
     }
   }
-  move(socket,m,next,now){
-    const prev=m.state,dt=now-(m.moved??now)
-    m.moved=now;m.state=next
+  move(socket,m,next,now,sent){
+    // Align simultaneous paths by capture time. Ignore clocks outside a short
+    // window, and never allow a packet to rewind its own socket's timeline.
+    const prev=m.state,at=sent>=now-400&&sent<=now+40?sent:now
+    const time=Math.max(m.moved??at,at),dt=time-(m.moved??time)
+    m.moved=time;m.state=next
     if(!prev||prev.life!==next.life)m.grace=now+300
     this.refreshVisibility(now,!prev)
     if(!prev)this.dotTime=0
+    const motion=movement(prev,next,dt)
+    let recent=this.segments.get(m)
+    if(!recent||!motion||!m.links.length)recent=[]
+    recent.push({time,next,motion})
+    if(recent.length>6)recent.shift()
+    this.segments.set(m,recent)
     if(!m.links.length)return
     const encoded=JSON.stringify({op:'state',id:m.id,state:next})
-    const motion=movement(prev,next,dt)
-    this.segments.set(m,motion)
     let first=null
     for(const [target,o] of this.members){
       if(!m.links.includes(o.id))continue
@@ -121,8 +128,14 @@ export class DriveRoom {
       if(!motion||now<m.grace||now<o.grace)continue
       const key=m.id<o.id?m.id+':'+o.id:o.id+':'+m.id
       if(now<this.contacts.get(key))continue
-      const hit=contact(prev,next,o.state,motion,now-o.moved,this.segments.get(o))
-      if(hit&&(!first||hit.at<first.at))first={...hit,key,target,o}
+      // One late packet can overlap several already received movement steps.
+      // Keep the short history in memory only, outside the socket attachment.
+      const frames=this.segments.get(o)||[{time:o.moved,next:o.state,motion:null}]
+      for(const frame of frames){
+        if(frame!==frames.at(-1)&&(!frame.motion||frame.time<=time-motion.dt))continue
+        const hit=contact(prev,next,frame.next,motion,time-frame.time,frame.motion)
+        if(hit&&(!first||hit.at<first.at))first={...hit,key,target,o}
+      }
     }
     if(!first)return
     // Only the earliest hit is valid for this motion. A later contact must
@@ -150,7 +163,7 @@ export class DriveRoom {
       m.voice=msg.on
       this.voiceRoster()
     }else if(msg.op==='signal')this.signal(m,msg)
-    else if(msg.op==='state')this.move(socket,m,msg.state,now)
+    else if(msg.op==='state')this.move(socket,m,msg.state,now,msg.sent)
     else send(socket,'{"op":"pong"}')
     if(this.members.size>1&&now-this.dotTime>=5000){
       // The observing driver may be stopped and not sending state updates.

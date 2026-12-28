@@ -212,7 +212,7 @@ export class Actors {
       this.r.push(plate,body,false,0,v.damage)
     }
     if(dist<100&&!flying)this.shadow(model,spec.width,spec.length,spec)
-    if(v.flight&&v.flight.height<5&&v.flight.mode!=='ramp'){
+    if(v.flight&&v.flight.height<5&&v.flight.mode!=='ramp'&&v.flight.mode!=='loop'){
       const under=groundPose(this.w,x,z,heading,Math.max(0,v.lift-v.flight.height),spec)
       this.shadow(under,spec.width,spec.length)
     }

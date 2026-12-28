@@ -1,5 +1,6 @@
 import {Online,onlineNames,onlineNickname} from './online.js'
 import {Voice} from './voice.js'
+import {loopStart} from './loop.js'
 import {specs} from './actors.js'
 import {distance,screenPoint} from './math.js'
 
@@ -18,16 +19,18 @@ const stored='hs-drive-nickname'
 
 // When two people select the same spot, only the newcomer yields. Never move
 // a driver who is already running, in the air, or intentionally parked.
-export function staggerSpawn(player,online){
-  const me=online.names.indexOf(online.name)
+export function staggerSpawn(player,online,returning=false){
+  const me=returning?online.names.length:online.names.indexOf(online.name)
   if(me<1||player.walking||player.flight||player.demo||player.roof||player.fall||player.wreck||Math.abs(player.speed)>.1)return false
   const near=[...online.peers.values()].filter(p=>p.ready&&Math.abs(p.y-player.y)<2.4)
   const gap=p=>((specs[p.type]?.length||5)+(specs[player.type]?.length||5))*.5+1.25
   if(!near.some(p=>online.names.indexOf(p.name)<me&&distance(p,player)<gap(p)))return false
-  const offsets=[-8,8,-16,16,-24,24,-32,32,-40,40,-50,50]
+  // The loop's launch straight is inside the circuit, away from mapped streets.
+  const gate=distance(player,loopStart)<.3
+  const offsets=gate?[-7,7,14,21,28,35,42,49,56]:[-8,8,-16,16,-24,24,-32,32,-40,40,-50,50]
   for(let i=0;i<offsets.length;i++){
-    const d=offsets[(me-1+i)%offsets.length]
-    const target={x:player.x+Math.sin(player.heading)*d,z:player.z-Math.cos(player.heading)*d,lift:player.lift}
+    const d=offsets[((returning?0:me-1)+i)%offsets.length]
+    const target={x:player.x+Math.sin(player.heading)*d,z:player.z-Math.cos(player.heading)*d,lift:player.lift,driveway:gate}
     const site=player.roadSpot(target,player.heading,true)
     if(!site||distance(site,target)>4||Math.abs(site.lift-player.lift)>1.8||near.some(p=>distance(p,site)<gap(p)))continue
     player.teleport(site)

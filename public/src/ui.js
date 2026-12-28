@@ -45,7 +45,7 @@ const write=(id,value)=>{const e=el(id);if(e.textContent!==value)e.textContent=v
 const btn=(text,action,primary=false)=>'<button class="btn '+(primary?'primary':'')+'" data-action="'+action+'">'+text+'</button>'
 const escapeText=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]))
 const bindings=[['W A S D','주행 · 걷기'],['Shift','부스트 · 달리기'],['Space','핸드브레이크 · 점프'],['조향 + Space','주행 중 드리프트'],['F','승하차'],['R / T','도로 복귀 · 차체 수리'],['드래그 / 휠','시점 회전 · 확대'],['C / V','1인칭 등 시점 변경 · 뒤 보기'],['H / N','경적 또는 순찰차 사이렌 · 음향'],['B / P','날씨 · 사진 모드'],['M / J / G','지도 · 미션 · 차고']]
-bindings.push(['E / Q','로드스터 이착륙 · 킥플립'],['Shift / Space','비행 중 상승 · 하강'],['1 / 2 / 3','시연 코스 변경'])
+bindings.push(['X','시연장 근처에서 360° 루프 출발선으로'],['E / Q','로드스터 이착륙 · 킥플립'],['Shift / Space','비행 중 상승 · 하강'],['1 / 2 / 3 / 4','시연 코스 변경'])
 function makeDial(){
   const pt=(f,r)=>{const a=(148+244*f)*Math.PI/180;return [125+r*Math.cos(a),122+r*Math.sin(a)].join(' ')}
   let html=''
@@ -151,6 +151,7 @@ export class UI {
       const driftHint=matchMedia('(pointer:coarse)').matches?'조향하며 드리프트 버튼을 길게 누르세요':'조향하며 Space를 길게 누르세요'
       write('pickHint',p.id==='practice'?'고가를 건너면 한양립스 앞 연습 코스로 이어집니다':
         p.id==='drift'?'시속 25km 이상에서 '+driftHint:
+        p.id==='loop'?'시속 25km 이상으로 직진하면 트랙을 따라 한 바퀴 돕니다':
         p.offset>5?'가까운 도로로 '+formatDistance(p.offset)+' 이동했습니다':'지도에서 원하는 출발 지점을 눌러 보세요')
       el('selected').innerHTML='<div><div class="kicker">출발 위치</div><h2>'+escapeText(p.name)+'</h2><p>화순읍 · '+escapeText(ri)+desc+'</p></div>'
       write('placeCount',this.j.places.length+'곳')
@@ -209,7 +210,7 @@ export class UI {
       '<div class="modelName" aria-live="polite"><div><small id="modelYear"></small><h3 id="modelTitle"></h3></div><details class="plateEditor"><summary aria-label="번호판 편집"><b id="modelPlate"></b> ✎</summary><div class="plateFields"><label for="plateText">차량번호</label><input id="plateText" autocomplete="off" maxlength="20" aria-describedby="plateHint"><small id="plateHint" role="status"></small><div><button type="button" id="randomPlate">무작위</button><button type="button" id="resetPlate">자동 복원</button><button type="button" id="plateDone">완료</button></div></div></details></div>'+
       '<div class="swatches" id="vehiclePaint" role="group" aria-label="차체 색상"></div>'+
       '<p class="garageNote" id="garageNote"></p>'+
-      '<div class="buttons">'+btn('이 차량으로 출발','choose',true)+btn('현재 차량 수리','repair')+btn('시연장으로','show')+'</div></section></div>'
+      '<div class="buttons">'+btn('이 차량으로 출발','choose',true)+btn('현재 차량 수리','repair')+btn('시연장으로','show')+btn('360° 루프','loop')+'</div></section></div>'
     const input=/** @type {HTMLInputElement} */(el('plateText'))
     const applyNumber=value=>{
       this.number=value
@@ -230,6 +231,7 @@ export class UI {
       }
       write('plateHint',number?'앞뒤 번호판에 적용됨':this.vehicle==='bus'?'예시 · 전남 72바 1234 또는 광주 72바 1234':'예시 · 12가 3456 또는 123가 4567')
       el('pane').querySelector('[data-action="choose"]').toggleAttribute('disabled',!number||!this.g.finds.available(this.vehicle))
+      el('pane').querySelector('[data-action="loop"]').toggleAttribute('disabled',!number||!this.g.finds.available(this.vehicle))
     }
     input.oninput=e=>{if(!('isComposing' in e&&e.isComposing))edit()}
     input.addEventListener('compositionend',edit)
@@ -310,6 +312,8 @@ export class UI {
     drive.textContent=locked?'◇ 거리에서 타면 등록':'이 차량으로 출발'
     el('pane').querySelector('button[data-action="repair"]').toggleAttribute('hidden',rocket)
     el('pane').querySelector('button[data-action="show"]').toggleAttribute('hidden',!rocket)
+    const loop=el('pane').querySelector('[data-action="loop"]')
+    loop.toggleAttribute('hidden',locked);loop.toggleAttribute('disabled',locked)
     write('garageNote',id==='police'?'H 키나 모바일 사이렌 버튼으로 사이렌을 켜고 끌 수 있습니다.':rocket?'자유 주행 중 이륙과 킥플립이 가능합니다. 시연장은 한양립스 서킷 옆에 있습니다.':
       locked?'지도에서 금색 자동차를 찾으세요. 85m 안에서 H를 누르거나 차량 알림을 누르면 멈춥니다.':'차량을 바꾸면 미션이 끝나고 가까운 도로로 이동합니다.')
     for(const b of el('pane').querySelectorAll('button[data-vehicle],button[data-paint]')){
@@ -321,7 +325,7 @@ export class UI {
   settings(){
     const controls=matchMedia('(pointer:coarse)').matches?[
       ['조이스틱 ↕','가속 · 제동 및 후진'],['조이스틱 ↔','차량 조향'],['도보 조이스틱','밀어서 이동 · 거리로 속도 조절'],
-      ['오른쪽 페달','가속 · 브레이크로 정차'],['드리프트','주행 중 좌우로 조향하며 길게 누르기'],['화면 드래그','시점 회전'],['하차 · 탑승','정차 후 차량에서 내리거나 타기']
+      ['오른쪽 페달','가속 · 브레이크로 정차'],['드리프트','주행 중 좌우로 조향하며 길게 누르기'],['360° 루프','시연장 또는 차고에서 선택 · 가속 페달로 진입'],['화면 드래그','시점 회전'],['하차 · 탑승','정차 후 차량에서 내리거나 타기']
     ]:bindings
     el('pane').innerHTML='<div class="kicker">PAUSED</div><h2>잠시 정차 중</h2><div class="settings"><div><h3>조작 방법</h3>'+controls.map(([k,v])=>'<div class="binding"><kbd>'+k+'</kbd><b>'+v+'</b></div>').join('')+'</div><div><h3>시간과 날씨</h3><div class="choices">'+skies.map((s,i)=>'<button data-sky="'+i+'" class="btn '+(this.g.weather===i?'selected':'')+'">'+s.name+'</button>').join('')+'</div><h3>게임 설정</h3><div class="choices">'+btn(this.g.sound.enabled?'소리 끄기':'소리 켜기','sound')+btn('화질 '+(this.g.ren.quality?'높음':'절전'),'quality')+btn('순찰차 추격 '+(this.g.patrol.enabled?'켜짐':'꺼짐'),'patrol')+btn('사진 모드','photo')+btn('도로 복귀','reset')+btn('전체 화면','fullscreen')+'</div><p>전남광주통합특별시 화순군 화순읍<br>69.46 km² · 실제 도로 기반의 게임용 재구성</p><a href="/credits.html" target="_blank" rel="noopener">지도·지형 자료와 저작권 안내 ↗</a></div></div><div class="buttons">'+btn('계속 주행','resume',true)+(this.j.target?btn('경로 종료','cancel'):'')+'</div>'
   }
@@ -375,15 +379,17 @@ export class UI {
   }
   rocketHUD(){
     const p=this.p,d=p.demo,f=p.flight
-    const free=p.type==='roadster'&&!p.walking&&!d&&!p.fall&&!p.wreck
+    const looping=f?.mode==='loop'
+    const free=p.type==='roadster'&&!looping&&!p.walking&&!d&&!p.fall&&!p.wreck
     const flying=free&&!!f
     const invite=!d&&!p.fall&&!p.wreck&&!this.j.target&&nearRocketPad(p)&&el('rareCar').hidden
-    if(this.invite!==invite){this.invite=invite;el('showInvite').hidden=!invite}
-    const mode=d?d.id:flying?'fly':free?'car':''
+    if(this.invite!==invite){this.invite=invite;el('stageInvites').hidden=!invite}
+    const mode=looping?'loop':d?d.id:flying?'fly':free?'car':''
     if(mode!==this.rocketMode){
       this.rocketMode=mode
       el('hud').classList.toggle('showing',!!d)
       el('hud').classList.toggle('flying',flying)
+      el('hud').classList.toggle('looping',looping)
       el('showPanel').hidden=el('showActions').hidden=!d
       el('flightPanel').hidden=!free
       el('altitude').hidden=!flying
@@ -449,7 +455,7 @@ export class UI {
       write('village','화순읍 · '+ri)
       const church=Math.hypot(p.x+159,p.z-633)<37
       const office=Math.hypot(p.x-585,p.z+493)<37
-      write('road',p.demo?'로드스터 시연장':p.flight?.mode==='ramp'?'수직 램프':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
+      write('road',p.flight?.mode==='loop'?'360° 루프':p.demo?'로드스터 시연장':p.flight?.mode==='ramp'?'수직 램프':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
         church?'나눔의교회':office?'화순군청':onSkidpad(p.x,p.z)?'드리프트 연습장':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
       const now=[940,1125,1275,1015][g.weather]+Math.floor(time/12)%30
       write('clock',pad(Math.floor(now/60))+':'+pad(now%60))
@@ -466,9 +472,20 @@ export class UI {
       el('hud').classList.toggle('moving',Math.abs(p.speed)>3.5)
     }
     const speed=Math.round(Math.abs(p.speed)*3.6)
+    const ride=p.flight?.mode==='loop'?p.flight.ride:null
+    if(ride){
+      this.lastLoop=ride;this.loopLife=p.life;this.loopFinish=0
+    }else if(this.lastLoop){
+      if(this.lastLoop.progress>=1&&this.loopLife===p.life)this.loopFinish=time+1
+      this.lastLoop=null
+    }
+    const finished=this.loopLife===p.life&&time<this.loopFinish&&!p.flight&&!p.fall&&!p.walking
     const slide=!p.walking&&p.driftAge<1.7&&p.driftDistance>=1
-    el('driftReadout').hidden=!slide
-    if(slide){
+    el('driftReadout').hidden=!ride&&!finished&&!slide
+    if(ride||finished){
+      write('driftLabel',finished?'루프 완주':'루프 · '+Math.round(Math.max(0,p.flight.height??p.lift))+' m')
+      write('driftMetres',(finished?360:Math.round(clamp(ride.progress,0,1)*360))+'°')
+    }else if(slide){
       write('driftLabel',p.driftAge<.3?'드리프트':'활주 거리')
       write('driftMetres',Math.floor(p.driftDistance)+' m')
     }

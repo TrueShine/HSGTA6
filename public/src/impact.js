@@ -39,7 +39,7 @@ function contact(a,b,next){
   const ar=extent(u,-nz,nx),br=extent(v,-nz,nx),offset=dz*nx-dx*nz
   const side=(Math.max(-ar,offset-br)+Math.min(ar,offset+br))*.5
   const length=extent(u,nx,nz)-depth*.5
-  return {nx,nz,x:next.x+length*nx-side*nz,z:next.z+length*nz+side*nx}
+  return {nx,nz,depth,x:next.x+length*nx-side*nz,z:next.z+length*nz+side*nx}
 }
 
 export function dent(v,x,z,nx,nz,strength){
@@ -90,6 +90,49 @@ function flash(p,point,strength){
   p.cooldown=.22
   p.emit('impact')
   p.shower={x:point.x,z:point.z,y:p.w.height(point.x,point.z)+(p.lift||0)+.62,age:0,size:Math.min(1,strength/14)}
+}
+
+// Both endpoints here are what the two people can see this frame. Sweep
+// short substeps so slow rendering or interpolation cannot skip a side hit.
+export function occupiedContact(p,b,from,prior){
+  if(!from||!prior||p.life!==from.life||b.life!==prior.life||b.type!==prior.type||
+    Math.abs(p.y-b.y)>2.35||Math.abs((p.lift||0)-(b.lift||0))>2.6)return null
+  const ax=p.x-from.x,az=p.z-from.z,bx=b.x-prior.x,bz=b.z-prior.z
+  const dx=ax-bx,dz=az-bz
+  if(Math.abs(p.x-b.x)>12+Math.abs(dx)||Math.abs(p.z-b.z)>12+Math.abs(dz)||
+    Math.hypot(ax,az)>14||Math.hypot(bx,bz)>18)return null
+  const steps=Math.max(1,Math.ceil(Math.hypot(dx,dz)/.40))
+  const still=b.solid===false||b.life===undefined
+  const [vx,vz]=velocity(p),[wx,wz]=still?[0,0]:velocity(b)
+  for(let i=1;i<=steps;i++){
+    const t=i/steps
+    const a={x:from.x+ax*t,z:from.z+az*t,heading:lerpAngle(from.heading,p.heading,t)}
+    const other={x:prior.x+bx*t,z:prior.z+bz*t,heading:lerpAngle(prior.heading,b.heading,t),type:b.type}
+    const {depth,x,z,nx,nz}=contact(p,other,a)
+    if(depth<0)continue
+    const gap=depth+(dx*nx+dz*nz)*(1-t)
+    if(gap<0)return null
+    const closing=(vx-wx)*nx+(vz-wz)*nz
+    if(closing<=.01&&dx*nx+dz*nz<=.001)return null
+    const ra=(x-a.x)*nz-(z-a.z)*nx,rb=(x-other.x)*nz-(z-other.z)*nx
+    const compliance=1/mass[p.type]+ra*ra/inertia(p)+(still?0:1/mass[b.type]+rb*rb/inertia(b))
+    const kick=Math.max(0,closing)*(1+.42*clamp(closing/10,0,1))/(mass[p.type]*compliance)
+    return {t,gap,block:Math.max(0,Math.min(closing,vx*nx+vz*nz)),
+      life:p.life,peerLife:b.life,walking:false,otherWalking:false,closing:Math.max(0,closing),kick,launch:0,
+      nx:-nx,nz:-nz,x:p.x-gap*nx,z:p.z-gap*nz,rx:x-a.x,rz:z-a.z}
+  }
+  return null
+}
+
+// Contact can last longer than the sound / damage cooldown. Enforce the
+// surface every frame while allowing tangential movement and backing away.
+export function holdContact(p,hit){
+  const {nx,nz,block,gap}=hit
+  p.separate(nx,nz,gap+.012)
+  if(block<=0)return
+  const s=Math.sin(p.heading),c=Math.cos(p.heading)
+  p.speed+=block*(nx*s-nz*c)
+  p.lateral+=block*(nx*c+nz*s)
 }
 
 export function strikeVehicle(p,b,next){

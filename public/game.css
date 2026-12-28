@@ -403,6 +403,7 @@ canvas{display:block;touch-action:none;outline:none}
 .garage .swatches button.active{outline-offset:2px}
 #pane .garageNote{font-size:12px;margin:0;color:#9eafbb}
 .garage .buttons{display:grid;grid-template-columns:1.25fr 1fr;gap:8px;flex-shrink:0}
+.garage .buttons:has([data-action="loop"]:not([hidden])){grid-template-columns:1.35fr 1.1fr 1fr}
 #pane .garage .btn{padding:14px 6px;white-space:nowrap}
 @media(max-width:900px){
   .garage{gap:16px}
@@ -467,8 +468,10 @@ canvas{display:block;touch-action:none;outline:none}
 /* The infield has its own numbered course selector. Keep the normal
    joystick, pedals, weather and camera controls in their familiar places. */
 .starting #placeList .rocketStart,.starting #placeList .rocketStart i{color:#f2cd8f}
-#showInvite,#showPanel,#showActions,#flightPanel{position:absolute}
-#showInvite{top:calc(var(--pad) + env(safe-area-inset-top) + 115px);left:calc(var(--pad) + env(safe-area-inset-left));background:var(--glass);border:1px solid #e7bb695e;color:#ffdc9d;display:flex;align-items:center;gap:8px;font-size:14px;padding:10px 12px;border-radius:10px}
+#stageInvites,#showPanel,#showActions,#flightPanel{position:absolute}
+#stageInvites{top:calc(var(--pad) + env(safe-area-inset-top) + 115px);left:calc(var(--pad) + env(safe-area-inset-left));display:flex;gap:6px}
+#stageInvites button{background:var(--glass);border:1px solid #e7bb695e;color:#ffdc9d;display:flex;align-items:center;gap:8px;font-size:14px;padding:10px 12px;border-radius:10px}
+#stageInvites #loopInvite{color:var(--lime);border-color:#d6fb555e}
 #showInvite svg{width:16px;height:16px}
 #showPanel,#showActions,#flightPanel{left:50%;transform:translateX(-50%);width:max-content;max-width:96vw}
 #showPanel{top:calc(var(--pad) + env(safe-area-inset-top));display:grid;justify-items:center;gap:7px}
@@ -488,12 +491,14 @@ canvas{display:block;touch-action:none;outline:none}
 #flightPanel{bottom:calc(var(--pad) + env(safe-area-inset-bottom) + 60px)}
 #hud.moving #flightPanel,#hud.flying #flightPanel{bottom:calc(var(--pad) + env(safe-area-inset-bottom) + 5px)}
 #hud.showing :is(#radar,#missions,#actions,.shortcuts,#charge),#hud.flying #getIn,.flyOnly,.flying #boostButton [data-icon],.flying .shortcuts{display:none}
+#hud.looping :is(#actions,.shortcuts){display:none}
 .flying #boostButton .flyOnly{display:inline}
 .showing #toast{top:calc(var(--pad) + 103px + env(safe-area-inset-top))}
 .showing #toast:not(.visible){transition:none}
 @media(pointer:coarse),(max-width:930px){
-  .rocketBar kbd,#showInvite kbd{display:none}
-  #showInvite{top:calc(106px + env(safe-area-inset-top));font-size:12px;padding:9px;gap:6px}
+  .rocketBar kbd,#stageInvites kbd{display:none}
+  #stageInvites{top:calc(106px + env(safe-area-inset-top))}
+  #stageInvites button{min-height:38px;font-size:12px;padding:8px;gap:6px}
   #showPanel{top:calc(14px + env(safe-area-inset-top));gap:5px}
   .rocketBar{font-size:13px;padding:3px}
   .rocketBar button{height:38px;min-width:65px;padding:0 12px}
@@ -533,7 +538,7 @@ canvas{display:block;touch-action:none;outline:none}
   #hud:has(#flightPanel:not([hidden])) #toast{top:calc(108px + env(safe-area-inset-top));max-width:49%}
   #hud.showing #toast{top:calc(99px + env(safe-area-inset-top))}
   #showPanel{top:calc(11px + env(safe-area-inset-top))}
-  #showInvite{left:calc(var(--pad) + env(safe-area-inset-left) + 96px);top:calc(66px + env(safe-area-inset-top))}
+  #stageInvites{left:calc(var(--pad) + env(safe-area-inset-left) + 96px);top:calc(66px + env(safe-area-inset-top))}
 }
 @media(max-height:550px) and (orientation:landscape) and (max-width:610px){
   .showing #weather,.showing #sound{display:none}

@@ -1,7 +1,7 @@
 import {specs} from './actors.js'
 import {clamp,lerpAngle,mix,wrap} from './math.js'
 import {drawWreck} from './wreck-effects.js'
-import {applyBump} from './impact.js'
+import {applyBump,occupiedContact,holdContact} from './impact.js'
 
 export const onlineNames=[...'뽕찌르고팡화순쥐티에']
 export function onlineNickname(raw){
@@ -10,7 +10,7 @@ export function onlineNickname(raw){
 }
 const angles=['heading','pitch','roll','phase','wheel']
 const limits={x:16000,y:4000,z:16000,lift:2000,speed:300,lateral:100,lean:1.6,stride:3,jump:30,steer:1,wing:1}
-const modes=new Set(['cruise','landing','stunt','ramp','fall','sink'])
+const modes=new Set(['cruise','landing','stunt','ramp','loop','fall','sink'])
 const validId=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(v)
 const finite=(v,n)=>Number.isFinite(v)&&Math.abs(v)<=n
 const quant=(v,n)=>Math.round(v*n)/n
@@ -21,6 +21,11 @@ function state(v,local=false){
   for(const [k,n] of Object.entries(limits))s[k]=quant(finite(v[k],n)?v[k]:0,100)
   for(const k of angles)s[k]=quant(wrap(Number.isFinite(v[k])?v[k]:0),1000)
   for(const k of ['walking','braking','descending'])s[k]=v[k]===true
+  s.demo=!!v.demo
+  if(!local){
+    s.life=Number.isInteger(v.life)?v.life:undefined
+    s.solid=v.solid
+  }
   s.patrol=car.patrol===true;s.smoking=car.smoking===true
   if(s.patrol&&car.siren===true)s.siren=true
   if(typeof car.registration==='string'&&/^[가-힣\d ]{1,15}$/.test(car.registration))s.registration=car.registration
@@ -70,10 +75,21 @@ function blend(p,now){
 }
 function sample(p,s,now){
   const prev=p.samples.at(-1)
-  if(prev&&(prev.s.walking!==s.walking||prev.s.type!==s.type||Math.hypot(prev.s.x-s.x,prev.s.y-s.y,prev.s.z-s.z)>40))p.samples.length=0
+  if(prev&&(prev.s.life!==s.life||prev.s.walking!==s.walking||prev.s.type!==s.type||Math.hypot(prev.s.x-s.x,prev.s.y-s.y,prev.s.z-s.z)>40))p.samples.length=0
   if(p.samples.at(-1)?.t===now)p.samples.pop()
   p.samples.push({s,t:now});if(p.samples.length>5)p.samples.shift()
   if(p.samples.length===1)blend(p,now)
+}
+
+const driving=p=>p&&!p.walking&&!p.flight&&!p.fall&&!p.wreck&&!p.demo
+const pose=p=>({x:p.x,z:p.z,heading:p.heading,life:p.life,type:p.type})
+function recentlyHit(peer,p,now){
+  const h=peer.recent
+  return h&&h.mine===p.life&&h.theirs===peer.life&&h.until>now
+}
+function markHit(peer,p,now,hard){
+  peer.recent={mine:p.life,theirs:peer.life,until:now+(hard?670:270)}
+  peer.contactUntil=now+500
 }
 
 export class Online{
@@ -83,7 +99,7 @@ export class Online{
     this.wanted=false;this.socket=null;this.retry=null;this.watch=null;this.heartbeat=null;this.failures=0
     this.bumps=[]
     this.visible=()=>{
-      this.bumps.length=0
+      this.bumps.length=0;this.previous=null
       if(this.env.document?.hidden){
         if(this.id&&this.lastWire){
           const packet=JSON.parse(this.lastWire)
@@ -116,7 +132,7 @@ export class Online{
     const s=this.socket;this.socket=null
     if(s){s.onopen=s.onclose=s.onmessage=s.onerror=null;try{s.close()}catch{}}
   }
-  clear(){this.siren=0;this.bumps.length=0;this.peers.clear();this.dots.clear();this.id='';this.name='';this.count=0}
+  clear(){this.previous=null;this.siren=0;this.bumps.length=0;this.peers.clear();this.dots.clear();this.id='';this.name='';this.count=0}
   schedule(full=false){
     this.close();this.clear()
     if(!this.wanted)return
@@ -214,32 +230,58 @@ export class Online{
       }
     }
   }
-  update(p,dt,playing=true){
-    if(!this.id||this.env.document?.hidden)return
-    const now=this.env.performance.now()
-    if(playing&&p)for(const {msg,at} of this.bumps){
-      const peer=this.peers.get(msg.peer)
-      if(now-at<350&&peer&&applyBump(p,msg)){
-        peer.contactUntil=now+500
-        this.lastChecked=-Infinity
-      }
-    }
-    this.bumps.length=0
-    this.siren=0
-    for(const peer of this.peers.values()){
-      blend(peer,now)
-      if(peer.ready&&peer.patrol&&peer.siren&&!peer.walking&&p)
-        this.siren=Math.max(this.siren,1-Math.hypot(peer.x-p.x,peer.z-p.z)/132)
-    }
-    const interval=this.peers.size?100:1000
-    if(now-this.lastChecked+.01<interval||!p)return
-    this.lastChecked=now
+  broadcast(p,playing,now){
     const snapshot=state(p,true)
     if(!snapshot)return
     snapshot.life=p.life??0
     snapshot.solid=!!(playing&&!p.demo&&!p.flight&&!p.fall&&!p.wreck&&!p.impact?.launched)
     const wire=JSON.stringify({op:'state',state:snapshot})
-    if(wire!==this.lastWire&&this.send(wire))this.lastWire=wire
+    this.lastChecked=now
+    if(wire!==this.lastWire&&this.send(JSON.stringify({op:'state',state:snapshot,sent:Date.now()})))this.lastWire=wire
+  }
+  update(p,dt,playing=true){
+    if(!this.id||this.env.document?.hidden)return
+    const now=this.env.performance.now()
+    if(playing&&p)for(const {msg,at} of this.bumps){
+      const peer=this.peers.get(msg.peer)
+      if(!peer||now-at>=350||msg.peerLife!==undefined&&msg.peerLife!==peer.samples.at(-1)?.s.life)continue
+      const cars=!msg.walking&&!msg.otherWalking
+      if(cars&&recentlyHit(peer,p,now))continue
+      if(applyBump(p,msg)){
+        if(cars)markHit(peer,p,now,msg.closing>4)
+        else peer.contactUntil=now+500
+        this.lastChecked=-Infinity
+        this.previous=null
+      }
+    }
+    this.bumps.length=0
+    this.siren=0
+    let first=null
+    const solid=playing&&driving(p)&&p.separate
+    for(const peer of this.peers.values()){
+      blend(peer,now)
+      if(peer.ready&&peer.patrol&&peer.siren&&!peer.walking&&p)
+        this.siren=Math.max(this.siren,1-Math.hypot(peer.x-p.x,peer.z-p.z)/132)
+      if(!solid||!peer.ready||!driving(peer)){peer.previous=null;continue}
+      const hit=occupiedContact(p,peer,this.previous,peer.previous)
+      peer.previous=pose(peer)
+      if(hit&&(!first||hit.t<first.hit.t))first={peer,hit}
+    }
+    if(first){
+      const {peer,hit}=first
+      if(!recentlyHit(peer,p,now)&&hit.closing>.12){
+        // Send the actual contact position before resolving locally, so the
+        // room can also see the crossing. Never write into the remote car.
+        if(now-(this.lastContact??-Infinity)>200){
+          this.broadcast(p,true,now);this.lastContact=now
+        }
+        if(applyBump(p,hit))markHit(peer,p,now,hit.closing>4)
+        else holdContact(p,hit)
+      }else holdContact(p,hit)
+    }
+    this.previous=solid?pose(p):null
+    const interval=this.peers.size?100:1000
+    if(now-this.lastChecked+.01>=interval&&p)this.broadcast(p,playing,now)
   }
   draw(actors,camera,player){
     if(!this.id)return

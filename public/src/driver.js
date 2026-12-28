@@ -9,6 +9,7 @@ import {driveShow,enterRamp,coastRamp,showCamera} from './rocket-show.js'
 import {roofSupport} from './rooftops.js'
 import {tryFall,updateFall} from './fall.js'
 import {walkImpact} from './walker-bump.js'
+import {enterLoop,rideLoop,loopCamera} from './loop.js'
 
 export const SPAWN={x:1132.43,z:349.2,heading:.005}
 const tuning={
@@ -201,6 +202,7 @@ export class Driver {
     if(this.fall)updateFall(this,dt)
     else if(this.demo)driveShow(this,input,dt)
     else if(this.flight?.mode==='ramp')coastRamp(this,input,dt)
+    else if(this.flight?.mode==='loop')rollWheels(this,rideLoop(this,input,dt,specs[this.type]))
     else if(this.flight)fly(this,input,dt,collisions)
     else if(this.walking){if(!walkImpact(this,dt))this.walk(input,dt,yaw)}
     else this.drive(input,dt,wet)
@@ -361,7 +363,7 @@ export class Driver {
       }
     } else {
       this.x=p.x;this.z=p.z
-      if(enterRamp(this))return
+      if(enterLoop(this,specs[this.type])||enterRamp(this))return
       if(!this.roof&&near&&near.d<near.s.width/2&&this.speed>2)
         this.lastSafe={x:this.x,z:this.z,heading:this.heading,lift:this.lift}
     }
@@ -411,6 +413,7 @@ export class Camera {
   follow(player,dt,aspect){
     this.viewUp=null;this.seat=null
     if(this.mode===3&&!player.fall&&!player.wreck)return this.firstPerson(player,dt,aspect)
+    if(player.flight?.mode==='loop')return loopCamera(this,player,dt,aspect,specs[player.type])
     if(player.demo||player.flight?.mode==='ramp'){
       this.fromRamp=!!player.demo?.entry
       return showCamera(this,player,dt,aspect)

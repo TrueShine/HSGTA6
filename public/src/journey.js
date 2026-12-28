@@ -1,6 +1,7 @@
 import {SPAWN} from './driver.js'
 import {distance,closestSegment,mix,wrap} from './math.js'
 import {practiceStart,driftStart,courseMission} from './practice.js'
+import {loopStart} from './loop.js'
 
 const storeEntrance={x:-216,z:822,heading:0,lift:0}
 const westGate={x:-182.76,z:731.2,heading:0,lift:0}
@@ -46,6 +47,7 @@ function destinations(w){
   })
   return [...places.slice(0,2),
     {...practiceStart,real:practiceStart,id:'practice',name:'한양립스 운전연습장',road:'강변 연습 서킷'},
+    {...loopStart,real:loopStart,id:'loop',name:'360° 수직 루프',road:'로드스터 시연장 남쪽',driveway:true},
     {...driftStart,real:driftStart,id:'drift',name:'원형 드리프트장',road:'한양립스 운전연습장'},
     {...westGate,real:westGate,id:'lips105',name:'한양립스 105동',road:'서쪽 출입구',roadIndex:635},
     {...storeEntrance,real:storeEntrance,id:'nonghyup',name:'화순농협 서부지점',road:'서양로 41',driveway:true},...places.slice(2)]

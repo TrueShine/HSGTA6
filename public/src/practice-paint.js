@@ -1,5 +1,6 @@
 import {practiceLanes,skidpad,nearCourse,coursePoint} from './practice.js'
-import {pad,rocketBay,lineup} from './rocket-pad.js'
+import {loop,loopPoint} from './loop.js'
+import {pad,rocketBay,lineup,loopRoads} from './rocket-pad.js'
 
 // One world-space drawing for the close asphalt overlay and the terrain tiles.
 const white='#f2efe5',red='#d93a35',tarmac='#555b60',gold='#f1bf4e'
@@ -22,6 +23,10 @@ function paths(){
 function disk(g,x,z,r,col){
   g.fillStyle=col;g.beginPath();g.arc(x,z,r,0,Math.PI*2);g.fill()
 }
+const loopMapShape=Array.from({length:41},(_,i)=>{
+  const [x,,z]=loopPoint({height:()=>0},2*Math.PI*loop.radius*i/40)
+  return [x,z]
+})
 export function paintCourseMap(g,x,z,size,scale){
   if(scale<.0625||!nearCourse(x+size/2,z+size/2,size/2))return
   g.save()
@@ -32,6 +37,18 @@ export function paintCourseMap(g,x,z,size,scale){
   g.fillStyle='#9bd6d2'
   for(const z of [pad.flip,pad.wall,pad.sprint])g.fillRect(pad.x0+4,z-1,128,2)
   if(scale>.1)disk(g,rocketBay.x,rocketBay.z,Math.min(6,3/scale),'#60e9df')
+  for(const {x0,x1,z:line} of loopRoads){
+    g.fillStyle=outline;g.fillRect(x0,line-loop.width/2,x1-x0,loop.width)
+    g.fillStyle='#f1a855';g.fillRect(x0,line-.9,x1-x0,1.8)
+  }
+  if(scale>.13){
+    g.strokeStyle='#ffad52';g.lineWidth=1.4/scale
+    g.beginPath()
+    for(const [i,[ax,az]] of loopMapShape.entries()){
+      if(i)g.lineTo(ax,az);else g.moveTo(ax,az)
+    }
+    g.stroke()
+  }
   disk(g,a,b,r+1/scale,outline);disk(g,a,b,r,'#67594a')
   if(scale>=.2){
     g.strokeStyle=branch;g.lineWidth=Math.max(1/scale,1.8)
@@ -98,6 +115,35 @@ function rocketLanes(g,detail){
   for(let j=0;j<4;j++)for(let k=j%2;k<24;k+=2)g.fillRect(-139-j*.5,pad.sprint-6+k*.5,.5,.5)
   g.restore()
 }
+function loopLanes(g,detail){
+  const edge=loop.width/2,orange='#ee702f'
+  for(const {x0,x1,z} of loopRoads){
+    g.fillStyle='#888c86';g.fillRect(x0,z-edge-.36,x1-x0,loop.width+.72)
+    g.fillStyle='#41494c';g.fillRect(x0,z-edge,x1-x0,loop.width)
+    for(const side of [-1,1]){
+      const rail=z+side*(edge-.21)
+      g.fillStyle=orange;g.fillRect(x0,rail-.14,x1-x0,.28)
+      g.fillStyle=white
+      for(let j=x0;j<x1;j+=4)g.fillRect(j,rail-.14,Math.min(2,x1-j),.28)
+      g.fillRect(x0,z+side*(edge-.45)-.065,x1-x0,.13)
+    }
+    if(detail){
+      for(let j=x0+7;j<x1-5;j+=19)arrow(g,j,z,Math.PI,.62)
+    }
+  }
+  // Four painted chevrons guide drivers over the assisted entry strip.
+  g.fillStyle='#dd792f'
+  for(const dx of [28,24,20,16]){
+    const x=loop.x+dx,z=loop.z
+    g.beginPath();g.moveTo(x,z-2.55);g.lineTo(x+.82,z-2.55)
+    g.lineTo(x-1.12,z);g.lineTo(x+.82,z+2.55)
+    g.lineTo(x,z+2.55);g.lineTo(x-1.94,z);g.closePath();g.fill()
+  }
+  if(detail){
+    g.save();g.translate(loop.start-9,loop.z);g.rotate(-Math.PI/2)
+    g.textAlign='center';g.font='900 1.35px sans-serif';g.fillStyle=white;g.fillText('360° LOOP',0,.45);g.restore()
+  }
+}
 function checks(g){
   // An offset pair of starting boxes followed by a three-row finish line.
   for(const [x,z] of [[-77,949.45],[-85,944.55],[-93,949.45]]){
@@ -113,6 +159,7 @@ export function paintCourse(g,x,z,r,detail){
   g.save();g.lineJoin='round';g.lineCap='butt'
   const roads=paths().filter(v=>v.id!=='bridge')
   if(x+r>=pad.x0&&x-r<=pad.x1&&z+r>=rocketBay.z-2.55&&z-r<=pad.z1)rocketLanes(g,detail)
+  if(x+r>=loopRoads[1].x0&&x-r<=loopRoads[0].x1&&z+r>=loop.z-loop.width/2-.36&&z-r<=loop.exitZ+loop.width/2+.36)loopLanes(g,detail)
   // Drawing all outlines before all interiors leaves gaps at genuine junctions.
   for(const [delta,color] of layers){
     if(color===red)g.setLineDash([3,3])

@@ -5,7 +5,7 @@ import {Scenery} from './scenery.js'
 import {Ground} from './ground.js'
 import {Actors,specs,randomPaint,garageCar} from './actors.js'
 import {registrationFor,platePreferences} from './registration.js'
-import {Lobby} from './lobby.js'
+import {Lobby,staggerSpawn} from './lobby.js'
 import {Patrol} from './patrol.js'
 import {Traffic} from './traffic.js'
 import {Discoveries} from './discoveries.js'
@@ -19,6 +19,7 @@ import {drawRocketStage} from './rocket-display.js'
 import {enterShow,fireShow,shows} from './rocket-show.js'
 import {rocketBay,nearRocketPad} from './rocket-pad.js'
 import {toggleFlight} from './flight.js'
+import {restoreBody} from './impact.js'
 import {drawSplash} from './splash.js'
 import {drawWreck} from './wreck-effects.js'
 
@@ -55,8 +56,9 @@ class Game {
       this.last=performance.now()
     })
     const params=new URLSearchParams(location.search)
-    const entry=this.journey.places.find(p=>p.id===params.get('place'))
-    const car=params.get('car')
+    const show=params.get('show')
+    const entry=this.journey.places.find(p=>p.id===(show==='loop'?'loop':params.get('place')))
+    const car=params.get('car')||(show==='loop'?'roadster':null)
     if(entry&&car==='police'){
       Object.assign(this.player,garageCar(car,null),{registration:platePreferences.get(car)??registrationFor(car)})
     }else if(entry&&car&&car!=='sport'&&Object.hasOwn(specs,car)&&this.finds.available(car)){
@@ -64,8 +66,8 @@ class Game {
       this.player.color=randomPaint(car,0)
       this.player.registration=platePreferences.get(car)??registrationFor(car,this.player.route)
     }
-    const show=params.get('show')
     if(shows.includes(show))this.startShow(show)
+    else if(entry?.id==='loop')this.startLoop()
     else if(entry&&entry.id!=='gwang')this.journey.travel(entry)
     this.last=performance.now();this.frame=this.frame.bind(this)
     if(entry||this.player.demo)this.draw(1/60)
@@ -100,6 +102,22 @@ class Game {
     else this.sound.play(event,p.speed)
     if(text)this.ui.toast(text)
   }
+  startLoop(){
+    const p=this.player,u=this.ui
+    if(u.tab==='garage'){
+      if(!this.finds.available(u.vehicle)||el('pane').querySelector('[data-action="choose"]:disabled'))return
+      Object.assign(p,garageCar(u.vehicle,u.color),{registration:u.number,showSlot:null,route:'220',destination:'주도리'})
+      restoreBody(p)
+    }
+    const entry=this.journey.places.find(place=>place.id==='loop')
+    u.close()
+    this.journey.travel(entry)
+    if(this.online.id)staggerSpawn(p,this.online,true)
+    this.cam.mode=0;this.cam.zoom=1;this.cam.snap(p)
+    this.lobby.staggerUntil=performance.now()+2300
+    u.updateControls();u.rocketHUD()
+    u.toast((matchMedia('(pointer:coarse)').matches?'가속 페달':'W')+'로 직진 · 시속 25km 이상에서 루프 진입')
+  }
   startShow(id){
     const p=this.player,u=this.ui
     if(u.tab==='garage'&&u.vehicle==='roadster'){
@@ -127,6 +145,8 @@ class Game {
     if(a==='room'){this.lobby.open();return}
     if(a==='mic'){this.lobby.quick();return}
     if(this.lobby.dialog.open)return
+    if(a==='loop'&&!this.photo&&(u.tab==='garage'||u.tab==='start'||
+      !u.tab&&(p.demo||nearRocketPad(p)&&!j.target&&!p.fall&&!p.wreck))){this.startLoop();return}
     if(a==='show'&&!this.photo&&(u.tab==='start'||u.tab==='garage'||u.tab==='missions'||!u.tab&&nearRocketPad(p)&&!j.active)){
       this.startShow('kickflip');return
     }
@@ -187,6 +207,7 @@ class Game {
       }
       j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color);p.registration=u.number;u.close();return
     }
+    if(a==='reset'&&p.flight?.mode==='loop'){this.startLoop();return}
     if(a==='reset'&&p.demo){this.startShow(p.demo.id);return}
     if(a==='reset'){u.close();p.reset();return}
     if(a==='repair'){u.close();p.repair();return}
@@ -201,7 +222,10 @@ class Game {
       if(a==='leaveShow'||a==='flight'){
         this.leaveShow();u.toast('자유 주행 · 로드스터 탑승');return
       }
-    }else if(a==='flight'||a==='flip'){toggleFlight(p,a==='flip');return}
+    }else if(a==='flight'||a==='flip'){
+      if(p.flight?.mode!=='loop')toggleFlight(p,a==='flip')
+      return
+    }
     if(a==='camera'){
       u.toast(this.cam.cycle(p))
     }
@@ -247,7 +271,7 @@ class Game {
     canvas.height=Math.round(canvas.width/aspect)
     const special=start?u.pick.id:''
     const target=landmarkViews[special]
-    const road=['flyover','underpass','ramp','exit','seoyang','gyori','practice'].includes(special)
+    const road=['flyover','underpass','ramp','exit','seoyang','gyori','practice','loop'].includes(special)
     let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+.75
     const length=specs[p.type].length
     const height=specs[p.type].height||({bus:3.23,truck:2.06,suv:1.74}[p.type]||1.50)
@@ -332,7 +356,7 @@ class Game {
     }
     this.lobby.update(p,dt)
     this.sound.update({speed:p.speed,throttle:p.throttle,skid:p.skid,walking:p.walking,rain:this.weather===3?1:0,
-      type:p.type,flight:p.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
+      type:p.type,flight:p.flight?.mode==='loop'?null:p.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
       siren:p.siren?1:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),this.online.siren||0)},dt)
     if(!this.paused)this.draw(dt)
     else if(this.preview)this.previewScene()

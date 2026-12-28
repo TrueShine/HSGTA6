@@ -2,7 +2,7 @@ import {bodies} from './bodies.js'
 
 const walker={height:1.66,kg:78,width:.66,length:.66}
 const body=s=>s.walking?walker:bodies[s.type]
-const active=s=>s?.solid&&s.life!==undefined&&!s.flight&&(s.walking||s.explosion===undefined)
+const active=s=>s?.solid&&s.life!==undefined&&!s.flight&&!s.demo&&(s.walking||s.explosion===undefined)
 const speed=s=>Math.min(s.walking?6.5:110,Math.hypot(s.speed||0,s.lateral||0))
 
 // A segment starts afresh on respawn, a seat change or returning from a menu.
@@ -64,7 +64,7 @@ function normalSpeed(s,nx,nz){
 }
 const round=n=>Math.round(n*1000)/1000
 function message(a,b,x,z,nx,nz,rx,rz,closing,kick,launch=0){
-  return {op:'bump',life:a.life,walking:!!a.walking,otherWalking:!!b.walking,
+  return {op:'bump',life:a.life,peerLife:b.life,walking:!!a.walking,otherWalking:!!b.walking,
     x:round(x),z:round(z),nx:round(nx),nz:round(nz),rx:round(rx),rz:round(rz),
     closing:round(closing),kick:round(kick),launch:round(launch)}
 }
@@ -74,26 +74,28 @@ export function contact(prev,a,b,motion,otherAge,prior=null){
   if(Math.abs(x)>12+Math.abs(dx)+Math.abs(prior?.dx||0)||Math.abs(z)>12+Math.abs(dz)+Math.abs(prior?.dz||0))return null
   // For two moving sockets, sweep only the time their recorded segments
   // share. The next packet covers the rest. Idle bodies stay at their anchor.
-  let start=0,span=1,bSpan=0
+  let start=0,span=1,bSpan=0,tail=0
   const moving=prior?.dt>0&&dt>0&&otherAge<300&&speed(b)>.1
   if(moving){
-    const overlap=Math.min(dt-otherAge,prior.dt)
-    if(overlap<=0)return null
-    start=(dt-otherAge-overlap)/dt;span=overlap/dt;bSpan=overlap/prior.dt
-  }
+    // Relative to this segment's end, either actor's packet can be newer.
+    const lo=Math.max(-dt,-otherAge-prior.dt),hi=Math.min(0,-otherAge)
+    if(hi<=lo)return null
+    start=1+lo/dt;span=(hi-lo)/dt;bSpan=(hi-lo)/prior.dt;tail=(-otherAge-hi)/prior.dt
+  }else if(otherAge<0)return null
   const mx=(prior?.dx||0)*bSpan,mz=(prior?.dz||0)*bSpan
+  const endX=b.x-(prior?.dx||0)*tail,endZ=b.z-(prior?.dz||0)*tail
   const u=axes(a),v=axes(b)
-  const hit=sweep(x-mx-dx*start,z-mz-dz*start,dx*span-mx,dz*span-mz,u,v)
+  const hit=sweep(endX-prev.x-mx-dx*start,endZ-prev.z-mz-dz*start,dx*span-mx,dz*span-mz,u,v)
   if(!hit)return null
   const {nx,nz,depth}=hit,A=body(a),B=body(b)
-  const at=start+hit.t*span,back=bSpan*(1-hit.t)
+  const at=start+hit.t*span,back=tail+bSpan*(1-hit.t)
   const floor=prev.y+motion.dy*at,otherFloor=b.y-(prior?.dy||0)*back
   const ay=floor+(prev.jump||0)+motion.dj*at,by=otherFloor+(b.jump||0)-(prior?.dj||0)*back
   if(Math.abs(floor-otherFloor)>2.4||ay>=by+B.height-.06||by>=ay+A.height-.06)return null
   const va=vx*nx+vz*nz,vb=moving?prior.vx*nx+prior.vz*nz:otherAge>400?0:normalSpeed(b,nx,nz)
   const closing=va-vb
   if(closing<.12)return null
-  const ax=prev.x+dx*at,az=prev.z+dz*at,bx=b.x-mx*(1-hit.t),bz=b.z-mz*(1-hit.t)
+  const ax=prev.x+dx*at,az=prev.z+dz*at,bx=endX-mx*(1-hit.t),bz=endZ-mz*(1-hit.t)
   const split=B.kg/(A.kg+B.kg)
   const first=(kick,launch=0,rx=0,rz=0)=>message(a,b,ax-nx*depth*split,az-nz*depth*split,-nx,-nz,rx,rz,closing,kick,launch)
   const second=(kick,launch=0,rx=0,rz=0)=>message(b,a,bx+nx*depth*(1-split),bz+nz*depth*(1-split),nx,nz,rx,rz,closing,kick,launch)

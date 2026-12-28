@@ -158,3 +158,24 @@ test('only an occupied nearby patrol car contributes to the online siren',()=>{
   advance(200);s.receive({op:'state',id:'p',state:{...patrol,x:180}})
   o.update(actor,.01);assert.equal(o.siren,0)
 })
+
+test('a paused or older driver blocks the lane without moving, and reversing clears contact',()=>{
+  for(const extra of [{solid:false,life:2},{}]){
+    const {o,s,advance}=fixture(),p=new Driver(world,null)
+    p.teleport({x:-120,z:1014,heading:Math.PI/2})
+    const other={...actor,x:-114,z:p.z,y:p.y,heading:p.heading,speed:0,...extra}
+    s.receive({op:'join',id:'p',name:'정차',state:other})
+    o.update(p,1/60)
+    for(let i=0;i<90;i++){
+      advance(1000/60);p.update({forward:1,turn:0},1/60,p.heading);o.update(p,1/60)
+      assert.ok(p.x<other.x-4.7)
+      assert.equal(o.peers.get('p').x,other.x)
+    }
+    assert.ok(p.damage.length>0)
+    const held=p.x
+    for(let i=0;i<60;i++){
+      advance(1000/60);p.update({forward:-1,turn:0},1/60,p.heading);o.update(p,1/60)
+    }
+    assert.ok(p.x<held-1&&p.speed<0)
+  }
+})

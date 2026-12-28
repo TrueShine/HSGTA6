@@ -33,12 +33,16 @@
     <button id="siren" data-action="horn" hidden><span data-icon="siren"></span>사이렌</button>
   </div>
   <button id="missions" data-action="missions" aria-label="미션 선택"><span data-icon="flag"></span><span id="missionTitle">미션 선택</span><kbd>J</kbd></button>
-  <button id="showInvite" data-action="show" hidden><span data-icon="bolt"></span>로드스터 시연장<kbd>Z</kbd></button>
+  <div id="stageInvites" role="group" aria-label="시연장 코스" hidden>
+    <button id="showInvite" data-action="show"><span data-icon="bolt"></span>로드스터 시연장<kbd>Z</kbd></button>
+    <button id="loopInvite" data-action="loop" aria-keyshortcuts="X" title="이 차로 루프 출발선에 서기">360° 루프<kbd>X</kbd></button>
+  </div>
   <section id="showPanel" aria-label="로드스터 시연장" hidden>
     <div class="rocketBar" id="showLanes" role="group" aria-label="시연 코스">
       <button data-action="kickflip"><kbd>1</kbd>킥플립</button>
       <button data-action="ramp"><kbd>2</kbd>수직 램프</button>
       <button data-action="launch"><kbd>3</kbd>가속 시험</button>
+      <button data-action="loop"><kbd>4</kbd>360° 루프</button>
     </div>
     <div id="showGuide"><span id="showTip" role="status"></span><strong id="showValue"></strong></div>
   </section>
