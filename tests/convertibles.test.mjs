@@ -92,16 +92,18 @@ for(const [type,car] of Object.entries(convertibles)){
       assert.ok(hands.every(n=>n>40),'both hands grip the rim')
     }
   })
-  test(type+' animates cached roof bows from their joined hinges and leaves the rear glass clear inside',()=>{
-    const cache=new Map(),draws=[]
-    const actors={r:{push(mesh,model,shadow){draws.push({mesh,model,shadow})}},geometry(id,fn){
+  test(type+' keeps transparent rear glass hinged to the fabric without obscuring the driver',()=>{
+    const cache=new Map(),draws=[],contacts=[]
+    const actors={r:{contacts,push(mesh,model,shadow){draws.push({mesh,model,shadow})}},geometry(id,fn){
       if(!cache.has(id)){const m=new Mesh();fn(m);cache.set(id,m)}return cache.get(id)}}
     assert.equal(drawCanopy(actors,{type,canopy:0},ID,0),undefined)
-    assert.equal(cache.size,0);assert.equal(draws.length,0)
+    assert.equal(cache.size,0);assert.equal(draws.length,0);assert.equal(contacts.length,0)
     let last=null
     for(let k=1;k<=100;k++){
-      draws.length=0;drawCanopy(actors,{type,canopy:k/100},ID,0)
-      assert.equal(draws.length,3);assert.equal(cache.size,3)
+      draws.length=contacts.length=0;drawCanopy(actors,{type,canopy:k/100},ID,0)
+      assert.equal(draws.length,3);assert.equal(cache.size,4)
+      assert.equal(contacts.length,1)
+      assert.equal(contacts[0].model,draws[0].model,'glass moves with the rear roof bow')
       for(let i=0;i<3;i++){
         const {mesh,model}=draws[i]
         assert.ok(model.every(Number.isFinite));assert.ok(mesh.count>0)
@@ -111,12 +113,12 @@ for(const [type,car] of Object.entries(convertibles)){
     }
     const closed=last.map(m=>[m[13],m[14]])
     assert.ok(closed[2][0]>closed[0][0]+.30&&closed[2][1]<closed[0][1]-.6)
-    draws.length=0;drawCanopy(actors,{type,canopy:1},ID,0,true)
-    assert.equal(cache.size,6);assert.equal(draws.filter(o=>o.shadow).length,0)
-    let glass=0
-    for(let i=0;i<cache.get('fabric-roof-'+type+'-0').count;i++)
-      if((cache.get('fabric-roof-'+type+'-0').u[i*6+3]>>>24)===2)glass++
-    assert.ok(glass>0)
-    for(const {mesh} of draws)for(let i=0;i<mesh.count;i++)assert.notEqual(mesh.u[i*6+3]>>>24,2)
+    const glass=contacts[0].mesh
+    assert.ok(glass.count>0)
+    for(let i=0;i<glass.count;i++)assert.equal(glass.u[i*6+3]>>>24,44,'clear laminated glass')
+    for(const {mesh} of draws)for(let i=0;i<mesh.count;i++)assert.equal(mesh.u[i*6+3]>>>24,0,'only fabric and seams are opaque')
+    draws.length=contacts.length=0;drawCanopy(actors,{type,canopy:1},ID,0,true)
+    assert.equal(cache.size,4);assert.equal(draws.filter(o=>o.shadow).length,0)
+    assert.equal(contacts[0].mesh,glass,'cockpit and exterior share the same window')
   })
 }

@@ -28,7 +28,7 @@ export const convertibles=Object.fromEntries(Object.entries(definitions).map(([i
 
 // Seat, pedals and steering wheel share the same hip point in all three cars.
 // The lower sports-car seats leave clearance for the cloth top when closed.
-const seat=d=>[-d.width*.235,d.height-.902,d.headerTop+.28]
+const seat=d=>[-d.width*.235,d.height-.884,d.headerTop+.28]
 export function drawDriverArms(actors,frame,v,dist=0,inside=false){
   const step=Math.round(clamp(v.steer||0,-1,1)*9)
   const arms=actors.geometry('driver-arms-'+step,m=>buildDrivingArms(m,-step*.082))
@@ -144,10 +144,10 @@ function buildSeats(m,type,d,w){
       m.beam([px,high-.24,back+.095],[px-side*.026,high,back+.103],.010,tint(d.leather,1.24))
     }
     for(let j=0;j<4;j++)m.beam([x-sx*.30,base+.079+j*.035,back-.069+j*.012],[x+sx*.30,base+.079+j*.035,back-.069+j*.012],.0028,tint(d.leather,.67))
-    const rest=high+(small?.074:.121)
+    const rest=high+(small?.074:.092)
     m.beam([x-.052,high,back+.082],[x-.052,rest,back+.10],.007,metal,6)
     m.beam([x+.052,high,back+.082],[x+.052,rest,back+.10],.007,metal,6)
-    m.box(x,rest,back+.105,sx*.56,small?.104:.133,.098,d.leather)
+    m.box(x,rest,back+.105,sx*(small?.56:.49),small?.104:.118,.098,d.leather)
   }
   const dashY=d.belt-.062
   m.box(0,dashY,d.cowl+.08,w*1.72,.165,.205,'#30383b')
@@ -167,22 +167,23 @@ function buildSeats(m,type,d,w){
 function roofGeometry(d){
   return [
     {z:d.back-.064,y:d.belt+.007,w:d.width*.427},
-    {z:d.rearTop,y:d.height-.08,w:d.width*.390},
+    {z:d.rearTop,y:d.height-.039,w:d.width*.390},
     {z:(d.rearTop+d.headerTop)*.5,y:d.height-.018,w:d.width*.392},
     {z:d.headerTop,y:d.height-.035,w:d.width*.375}
   ]
 }
-function buildBow(m,d,n,from,to,length,inside){
+function buildBow(m,d,n,from,to,length,windowOnly=false){
   const insetRoof=(u,v,lift=0)=>[u*mix(from.w,to.w,v),.032*(1-u*u)+lift,-length*v]
-  const xs=[-1,-.86,-.73,-.38,0,.38,.73,.86,1]
-  const rows=n===0?[0,.13,.80,1]:[0,.46,1]
+  const xs=[-1,-.86,-.79,-.38,0,.38,.79,.86,1]
+  const rows=n===0?[0,.13,.935,1]:[0,.46,1]
   for(let j=1;j<rows.length;j++)for(let i=1;i<xs.length;i++){
     const a=xs[i-1],b=xs[i],lo=rows[j-1],hi=rows[j]
-    const glass=n===0&&j===2&&a>=-.73&&b<=.73
-    if(glass&&inside)continue
-    face(m,[insetRoof(a,lo),insetRoof(b,lo),insetRoof(b,hi),insetRoof(a,hi)],up,glass?'#85969c':d.cloth,glass?2:0)
+    const glass=n===0&&j===2&&a>=-.79&&b<=.79
+    if(glass!==windowOnly)continue
+    face(m,[insetRoof(a,lo),insetRoof(b,lo),insetRoof(b,hi),insetRoof(a,hi)],up,glass?'#94b4bd':d.cloth,glass?44:0)
     if(!glass)face(m,[insetRoof(a,hi,-.014),insetRoof(b,hi,-.014),insetRoof(b,lo,-.014),insetRoof(a,lo,-.014)],[0,-1,0],'#515353')
   }
+  if(windowOnly)return
   for(const s of [-1,1]){
     outline(m,[insetRoof(s,0),insetRoof(s,1)],.010,'#262c2f')
     outline(m,[insetRoof(s*.88,0,.002),insetRoof(s*.88,1,.002)],.0024,tint(d.cloth,1.30))
@@ -199,8 +200,14 @@ export function drawCanopy(actors,v,body,dist=0,inside=false){
     const rest=Math.atan2(b.y-a.y,a.z-b.z),fold=[Math.PI+.025,-.025,Math.PI+.014][i]
     const fraction=smooth(i===0?.12:0,i===0?.99:i===1?.91:.76,q)
     const pitch=mix(rest,fold,fraction)
-    const mesh=actors.geometry((inside?'roof-lining-':'fabric-roof-')+v.type+'-'+i,m=>buildBow(m,d,i,a,b,length,inside))
-    actors.r.push(mesh,multiply(body,pose(0,y,z,0,pitch)),!inside&&dist<75)
+    const model=multiply(body,pose(0,y,z,0,pitch))
+    const mesh=actors.geometry('fabric-roof-'+v.type+'-'+i,m=>buildBow(m,d,i,a,b,length))
+    actors.r.push(mesh,model,!inside&&dist<75)
+    if(i===0){
+      // Draw the rear window after the driver writes depth, just like the windscreen.
+      const glass=actors.geometry('rear-glass-'+v.type,m=>buildBow(m,d,i,a,b,length,true))
+      actors.r.contacts.push({model,mesh:glass})
+    }
     y+=length*Math.sin(pitch);z-=length*Math.cos(pitch)
   }
 }

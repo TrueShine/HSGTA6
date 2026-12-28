@@ -3,7 +3,7 @@ import {offPavement,placePedestrian,longitudinalGrade} from './terrain.js'
 import {restoreBody,strikeVehicle,strikeWall,tickImpacts} from './impact.js'
 import {specs,paints,vehicleNames,garageCar,garageId,rollWheels,vehicleFrame} from './actors.js'
 import {vehicleField,flatbed,isSpecial,isConvertible,isAircraft,canLoop,specialFleet} from './fleet.js'
-import {clamp,damp,distance,lerpAngle,len,mix,wrap,pose,multiply} from './math.js'
+import {clamp,damp,distance,lerpAngle,len,mix,smooth,wrap,pose,multiply} from './math.js'
 import {fly,flyingCamera,toggleFlight,airStart} from './flight.js'
 import {driveShow,enterRamp,coastRamp,showCamera} from './rocket-show.js'
 import {roofSupport} from './rooftops.js'
@@ -308,7 +308,8 @@ export class Driver {
       toggleFlight(this)
       if(this.flight){fly(this,input,dt,collisions);return}
     }
-    const sliding=!isSpecial(this.type)&&input.brake&&!input.footBrake&&target>=0&&Math.abs(input.turn)>.15&&
+    const bike=this.type==='bike'
+    const sliding=(bike||!isSpecial(this.type))&&input.brake&&!input.footBrake&&target>=0&&Math.abs(input.turn)>.15&&
       this.speed>(this.driftDirection?3.8:6)
     if(sliding&&!this.driftDirection)this.driftDirection=Math.sign(input.turn)
     if(!input.brake||input.footBrake||target<0||this.speed<=3.8||(!sliding&&this.driftLoad<.2))this.driftDirection=0
@@ -333,11 +334,13 @@ export class Driver {
     this.spin*=Math.exp(-dt*2.95)
     const slip=Math.abs(yaw)*v
     const tyreSlip=clamp((slip-13+wet*4)/20,0,1)
-    const sideRatio=clamp(-yaw*mix(.065+tyreSlip*.16+wet*.045,.58+wet*.08,this.driftLoad),-1,1)
+    const slideSide=(bike?.36:.58)+wet*.08
+    const sideRatio=clamp(-yaw*mix(.065+tyreSlip*.16+wet*.045,slideSide,this.driftLoad),-1,1)
     this.lateral=damp(this.lateral,this.speed*sideRatio,this.shock>.09?2.9:mix(7.9,2.5,this.driftLoad),dt)
     this.drifting=!!sliding&&Math.abs(this.lateral)>1.25&&this.driftLoad>.15
     this.skid=clamp(Math.max(tyreSlip,this.driftLoad*Math.min(v/8,1)*.45+Math.abs(this.lateral)/Math.max(v,4)*.8),0,1)
-    this.roll=damp(this.roll,this.type==='bike'?clamp(-Math.atan(yaw*this.speed/12),-.62,.62):clamp(yaw*this.speed*.0024+this.spin*.065,-.17,.17),8,dt)
+    const bankLimit=.62-.16*this.driftLoad
+    this.roll=damp(this.roll,bike?clamp(-Math.atan(yaw*this.speed/12),-bankLimit,bankLimit):clamp(yaw*this.speed*.0024+this.spin*.065,-.17,.17),8,dt)
     this.pitch=damp(this.pitch,this.braking?-.027:(target>0?.009:0),7,dt)
     rollWheels(this,this.speed*dt)
     const p=coord(this,this.speed*dt,this.lateral*dt)
@@ -450,12 +453,18 @@ export class Camera {
       return
     }
     const walk=player.walking,tank=!walk&&player.type==='tank'
+    // Frame the occupied cockpit at low speed. Ease back to the usual road
+    // view as speed builds, keeping the steering axis centred throughout.
+    const close=!walk&&mode===0&&isConvertible(player.type)&&!player.fall&&!player.wreck
+      ?1-smooth(2,20,speed):0
+    const closed=close*(player.canopy||0)
     let d=walk?(mode===1?5.5:3.85):bus?14.2:mode===1?10.5:6.9
+    if(close)d=mix(d,6.2+(specs[player.type].length-4.8)*.62,close)
     if(!walk&&(tank||player.type==='apc'))d+=tank?3.6:2.8
     d*=1+portrait*.39
     // Clear the turret in the default view so the muzzle and impact stay visible.
-    const lookDist=walk?3.34:bus||tank?7.6:5.8
-    const high=walk?(mode===1?3.8:2.22):bus||tank?(mode===1?8.16:5.38):mode===1?5.75:2.96
+    const lookDist=walk?3.34:bus||tank?7.6:5.8-4.15*close+1.55*closed
+    const high=walk?(mode===1?3.8:2.22):bus||tank?(mode===1?8.16:5.38):mode===1?5.75:2.96-.44*close-.61*closed
     const focus=walk?1.22+(player.jump||0)*.66:bus||tank?1.93:1.05
     let height=high+d*Math.sin(this.up)
     d*=Math.cos(this.up)
@@ -484,7 +493,7 @@ export class Camera {
     const look=Math.min(lookDist,this.camDist*1.27)
     this.eye=[dx,y,dz]
     this.target=[x+fx*look,this.followY+focus+faceSlope*.78-this.up*1.27,z+fz*look]
-    this.fov=(walk?.93:1.04)+portrait*.25
+    this.fov=(walk?.93:1.04-.105*close)+portrait*.25
   }
   firstPerson(p,dt,aspect){
     const portrait=clamp(1.2-aspect,0,1)

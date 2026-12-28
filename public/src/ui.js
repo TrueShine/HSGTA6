@@ -208,7 +208,7 @@ export class UI {
   }
   garage(){
     // Keep the carousel and scroll positions alive when the paint or car changes.
-    this.garageAngle=Math.PI+.82
+    this.garageAngle=0
     this.garagePaints=new Map([[this.vehicle,this.color]])
     const entries=Object.entries(garageModels)
     const groups=['전체','현대','기아','기타','전기','희귀','오픈카','특수']

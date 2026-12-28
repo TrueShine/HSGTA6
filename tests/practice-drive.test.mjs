@@ -4,7 +4,7 @@ import {world} from './fixture.mjs'
 import {Driver} from '../public/src/driver.js'
 import {Journey} from '../public/src/journey.js'
 import {busPath} from '../public/src/traffic.js'
-import {practiceLanes,practiceStart,circuit,circuitLength,skidpad} from '../public/src/practice.js'
+import {practiceLanes,practiceStart,circuit,circuitLength,skidpad,driftStart} from '../public/src/practice.js'
 import {clamp,wrap} from '../public/src/math.js'
 
 const dt=1/30
@@ -85,4 +85,21 @@ test('a standing start on the marked skidpad supports a full donut and a control
   assert.equal(driver.drifting,false)
   assert.equal(driver.speed,0)
   assert.equal(driver.damage.length,0)
+})
+
+test('a bike starting at the drift map marker can slide around the real pad in both directions',()=>{
+  for(const turn of [-1,1]){
+    const p=new Driver(world,null)
+    p.type='bike';p.teleport(driftStart)
+    for(let i=0;i<90&&p.speed<9;i++)p.update({turn:0,forward:1},dt,0)
+    for(let i=0;i<140;i++){
+      p.update({turn,forward:1,brake:true},dt,p.heading)
+      assert.ok(world.isPracticePavement(p.x,p.z,p.lift))
+      assert.ok(Math.hypot(p.x-skidpad.x,p.z-skidpad.z)<skidpad.radius)
+    }
+    assert.ok(p.drifting&&p.driftDistance>40&&turn*p.heading>Math.PI*2)
+    for(let i=0;i<90;i++)p.update({turn:0,forward:0,footBrake:true},dt,p.heading)
+    assert.equal(p.speed,0)
+    assert.equal(p.damage.length,0)
+  }
 })

@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Camera,Driver} from '../public/src/driver.js'
 import {specs} from '../public/src/actors.js'
+import {look,multiply,projection,screenPoint} from '../public/src/math.js'
 import {world as w} from './fixture.mjs'
 
 const player=()=>{
@@ -10,6 +11,27 @@ const player=()=>{
   return p
 }
 const norm=a=>Math.hypot(...a)
+test('convertible chase frames the head and shoulders above the controls, then widens for driving',()=>{
+  for(const type of ['m4c','cabrio','dawn'])for(const aspect of [.46,1.78,2.16]){
+    const p=player()
+    p.type=type
+    const c=new Camera(w,p),spec=specs[type]
+    const view=(canopy,speed)=>{
+      p.speed=speed;p.canopy=canopy
+      for(let i=0;i<50;i++)c.update(p,1/60,aspect)
+      const matrix=multiply(projection(c.fov,aspect,.1,1e3),look(c.eye,c.target))
+      const point=(x,y,z)=>screenPoint(matrix,p.x+x,p.y+y,p.z+z)
+      const crown=point(-spec.width*.235,spec.height-.01,.15)
+      const shoulder=point(-spec.width*.235,spec.height-.38,.15)
+      assert.ok(Math.abs(crown.x)<.6&&Math.abs(crown.y)<.5)
+      assert.ok(shoulder.y>-.6&&crown.y>shoulder.y)
+      return {size:crown.y-shoulder.y,height:c.eye[1],fov:c.fov}
+    }
+    const open=view(0,0),closed=view(1,0),fast=view(0,24)
+    assert.ok(closed.height<open.height&&open.height<fast.height)
+    assert.ok(open.size>fast.size*1.12&&open.fov<fast.fov)
+  }
+})
 test('the first-person control cycles through eyes, not the hood, on foot',()=>{
   const p=player(),c=new Camera(w,p)
   assert.deepEqual([c.cycle(p),c.cycle(p),c.cycle(p)],['높은 시점','보닛 시점','운전석 1인칭'])

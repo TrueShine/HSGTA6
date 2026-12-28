@@ -20,7 +20,7 @@ import {drawRocketStage} from './rocket-display.js'
 import {enterShow,fireShow,shows} from './rocket-show.js'
 import {rocketBay,nearRocketPad,loopLine,westStart} from './rocket-pad.js'
 import {toggleFlight,airStart} from './flight.js'
-import {isAircraft,canLoop,specialFleet} from './fleet.js'
+import {isAircraft,isConvertible,canLoop,specialFleet} from './fleet.js'
 import {restoreBody} from './impact.js'
 import {drawSplash} from './splash.js'
 import {drawWreck} from './wreck-effects.js'
@@ -71,7 +71,7 @@ class Game {
     const entry=this.journey.places.find(p=>p.id===point)
     if(entry&&car==='police'){
       Object.assign(this.player,garageCar(car,null),{registration:platePreferences.get(car)??registrationFor(car)})
-    }else if(entry&&car&&car!=='sport'&&Object.hasOwn(specs,car)&&this.finds.available(car)){
+    }else if(car&&(entry||isConvertible(car))&&car!=='sport'&&Object.hasOwn(specs,car)&&this.finds.available(car)){
       this.player.type=car
       this.player.color=randomPaint(car,0)
       this.player.registration=platePreferences.get(car)??registrationFor(car,this.player.route)
@@ -308,9 +308,10 @@ class Game {
     canvas.width=start?800:clamp(Math.round(canvas.clientWidth*2),560,1152)
     canvas.height=Math.round(canvas.width/aspect)
     const special=start?u.pick.id:''
+    const convertible=isConvertible(p.type)
     const target=landmarkViews[special]
     const road=['flyover','underpass','ramp','exit','seoyang','gyori','practice','loop'].includes(special)
-    let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+.75
+    let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+(convertible?-.92:.75)
     const length=specialFleet[p.type]?.span??(p.type==='tank'?9.8:specs[p.type].length)
     const height=specs[p.type].height||({bus:3.23,truck:2.06,suv:1.74}[p.type]||1.50)
     const distanceToCar=target?8.4:road?8.7:Math.max(5.4,1.47*length)
@@ -321,12 +322,13 @@ class Game {
     // Orbit the model in place so a wall next to a parked car cannot cut
     // through the camera. p is a copy. The driver's pose is untouched.
     if(!start){
-      p.heading=yaw-u.garageAngle
+      // Face the driver's door towards the viewer, retaining any manual rotation.
+      p.heading=yaw-Math.PI-(convertible?-.98:.82)-u.garageAngle
       p.steer=p.roll=p.pitch=0
     }
     const fx=Math.sin(yaw),fz=-Math.cos(yaw),d=distanceToCar
     const aim=!start?height*.43+.045:special==='bu5'?3.6:target?2.9:road?1.8:p.type==='bus'?1.54:.93
-    const high=!start?aim+length*.152:target?1.98:road?3.15:p.type==='bus'?3.25:2.08
+    const high=!start?aim+length*(convertible?.285:.152):target?1.98:road?3.15:p.type==='bus'?3.25:2.08
     const garageFov=2*Math.atan(Math.max(height*.82,length*.206,length*.655/aspect)/d)
     const c={fx,fz,eye:[p.x-fx*d,p.y+high,p.z-fz*d],target:[p.x,p.y+aim,p.z],
       fov:!start?garageFov:target?1.06:road?.89:Math.max(.40,2*Math.atan(1.32*length/(2*aspect*d)))}
@@ -334,7 +336,7 @@ class Game {
     this.ground.draw(c)
     this.scenery.update(c,p,true)
     drawRocketStage(this.actors,p)
-    this.actors.vehicle(p,true,0,false)
+    this.actors.vehicle(p,true,0,convertible)
     this.ren.render(c,p,this.time,this.weather,1/60,canvas)
     canvas.getContext('2d').drawImage(this.canvas,0,0)
   }

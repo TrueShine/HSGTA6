@@ -15,6 +15,38 @@ function drive(driver,seconds,controls,rate=60){
 }
 const clockwise={forward:1,turn:1,brake:true}
 
+test('the motorcycle sustains and measures rear-wheel slides in either direction then recovers',()=>{
+  for(const rate of [30,60,120])for(const turn of [-1,1]){
+    const p=car()
+    p.type='bike'
+    drive(p,4,{...clockwise,turn},rate)
+    assert.ok(p.drifting&&p.driftDistance>40)
+    assert.ok(turn*p.heading>Math.PI*2&&turn*p.roll<-.15)
+    assert.ok(-turn*p.lateral>p.speed*.3)
+    const h=p.heading
+    drive(p,.5,{...clockwise,turn:-turn},rate)
+    assert.equal(p.driftDirection,turn)
+    assert.ok(Math.abs(p.heading-h)<.55)
+    drive(p,1.5,{forward:1},rate)
+    assert.equal(p.drifting,false)
+    assert.ok(Math.abs(p.lateral)<.1)
+    drive(p,1,{...clockwise,turn},rate)
+    drive(p,3,{...clockwise,turn,footBrake:true},rate)
+    assert.equal(p.speed,0)
+    assert.equal(p.drifting,false)
+  }
+})
+
+test('braking at low bike speed or in reverse stops the bike, and heavy special vehicles cannot drift',()=>{
+  for(const [type,speed] of [['bike',4],['bike',-8],['tank',12],['apc',12],['plane',12]]){
+    const p=car(speed)
+    p.type=type
+    drive(p,2,clockwise)
+    assert.equal(p.speed,0,type)
+    assert.equal(p.driftDistance,0,type)
+  }
+})
+
 test('held throttle and handbrake sustain a sliding circle in either direction',()=>{
   for(const turn of [-1,1]){
     for(const rate of [30,60,120]){

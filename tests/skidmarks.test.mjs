@@ -17,6 +17,21 @@ function harness(quality=()=>true){
 const pavement={height:(x,z)=>15+x*.08+z*.05}
 const driver=()=>({type:'sport',x:0,z:0,heading:0,lift:0,drifting:true,skid:.8})
 
+test('a motorcycle paints one rear tyre and emits smoke at its centre as it turns',()=>{
+  const {marks,gl}=harness(),p={...driver(),type:'bike',speed:14,x:13,z:8,heading:Math.PI/2}
+  marks.update(pavement,p,0)
+  p.x++;marks.update(pavement,p,.08)
+  const {data}=gl.uploads[0]
+  assert.equal(data.length,6*6)
+  assert.ok(Math.abs(data[0]-(13-specs.bike.axleRear))<1e-5)
+  assert.ok(Math.abs(data[2]+.093-8)<1e-5&&Math.abs(data[8]-.093-8)<1e-5)
+  assert.equal(marks.puffSlots,1)
+  assert.ok(Math.abs(marks.puffs[0]-(14-specs.bike.axleRear))<1e-5)
+  assert.equal(marks.puffs[2],8)
+  assert.equal(marks.draw([],1),2)
+  assert.equal(marks.drawSmoke([],[],.2,0),2)
+})
+
 test('paired tread ribbons follow the rear axle and sample sloping ground at each edge',()=>{
   const {gl,marks}=harness(),p=driver(),spec=specs.sport
   marks.update(pavement,p,0)
@@ -71,6 +86,21 @@ test('an extended drift reuses one bounded GPU buffer and draws both trails in o
   assert.ok(gl.uploads.filter(u=>u.offset===0).length>1)
   marks.draw([],36)
   assert.equal(gl.draws.length,1)
+})
+
+test('a paired car trail wraps safely after a single motorcycle ribbon',()=>{
+  const {gl,marks}=harness(),p={...driver(),type:'bike'}
+  const step=i=>{p.z-=.6;marks.update(pavement,p,i*.04)}
+  step(0);step(1)
+  p.type='sport';step(2)
+  const ribbonBytes=gl.uploads[0].data.byteLength,bytes=gl.allocations[0]
+  for(let i=0;i<bytes/ribbonBytes/2;i++)step(i+3)
+  const last=gl.uploads.slice(-2)
+  assert.equal(last[0].offset,bytes-ribbonBytes)
+  assert.equal(last[1].offset,0)
+  assert.ok(last.every(u=>u.data.byteLength===ribbonBytes))
+  assert.ok(last[0].data[0]<p.x&&last[1].data[0]>p.x)
+  assert.equal(gl.allocations.length,1)
 })
 
 test('fast, high-slip driving emits pale smoke from both tyre contacts in one bounded draw',()=>{

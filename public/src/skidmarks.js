@@ -1,6 +1,6 @@
 import {specs} from './actors.js'
 
-const capacity=768, vertices=12, stride=6, lifetime=24
+const capacity=1536, vertices=6, stride=6, lifetime=24
 const vertexSource=`#version 300 es
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 mark;
@@ -62,14 +62,15 @@ void main(){
   color=vec4(mix(vec3(.81,.83,.84),vec3(.44,.48,.52),uNight),opacity*mist*mist);
 }`
 
-// Four edges across the back axle, ordered from the left tyre to the right.
+// Each rear contact patch contributes two edges, ordered left to right.
 function tyreEdges(w,p){
   const spec=specs[p.type],halfTrack=(spec.rearTrack||spec.track)*.5
-  const width=Math.min(.34,Math.max(.16,spec.width-(spec.rearTrack||spec.track)))
+  const bike=p.type==='bike'
+  const width=bike?.186:Math.min(.34,Math.max(.16,spec.width-(spec.rearTrack||spec.track)))
   const c=Math.cos(p.heading),s=Math.sin(p.heading)
   const x=p.x-s*spec.axleRear,z=p.z+c*spec.axleRear
   const points=[]
-  for(const side of [-1,1])for(const edge of [-1,1]){
+  for(const side of bike?[0]:[-1,1])for(const edge of [-1,1]){
     const offset=side*halfTrack+edge*width*.5
     const px=x+c*offset,pz=z+s*offset
     const lift=w.viaducts?.surface(px,pz,p.lift,p.heading)??p.lift
@@ -84,7 +85,8 @@ export class Skidmarks {
     this.gl=gl;this.program=program;this.highQuality=highQuality;this.smokeShader=null
     this.puffs=new Float32Array(puffCount*4);this.flow=new Float32Array(puffCount*4)
     this.puffSlots=0;this.puffNext=0;this.puffTime=-Infinity
-    this.segment=new Float32Array(vertices*stride)
+    this.segment=new Float32Array(2*vertices*stride)
+    this.ribbon=this.segment.subarray(0,vertices*stride)
     this.count=0;this.next=0;this.lastTime=-Infinity
   }
   init(){
@@ -92,7 +94,7 @@ export class Skidmarks {
     this.shader=this.program(gl,vertexSource,fragmentSource)
     this.vao=gl.createVertexArray();this.vbo=gl.createBuffer()
     gl.bindVertexArray(this.vao);gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo)
-    gl.bufferData(gl.ARRAY_BUFFER,capacity*this.segment.byteLength,gl.DYNAMIC_DRAW)
+    gl.bufferData(gl.ARRAY_BUFFER,capacity*this.ribbon.byteLength,gl.DYNAMIC_DRAW)
     for(let i=0;i<2;i++){
       gl.enableVertexAttribArray(i)
       gl.vertexAttribPointer(i,3,gl.FLOAT,false,stride*4,i*12)
@@ -118,7 +120,7 @@ export class Skidmarks {
       this.emitSmoke(points,p,time)
     }
     let i=0
-    for(const wheel of [0,2]){
+    for(let wheel=0;wheel<points.length;wheel+=2){
       for(const corner of [0,1,2,2,1,3]){
         const sample=corner<2?last:this.previous,side=corner%2
         const point=sample.points[wheel+side]
@@ -130,9 +132,14 @@ export class Skidmarks {
     const gl=this.gl
     if(time-this.lastTime>=lifetime){this.next=0;this.count=0}
     gl.bindBuffer(gl.ARRAY_BUFFER,this.vbo)
-    gl.bufferSubData(gl.ARRAY_BUFFER,this.next*this.segment.byteLength,this.segment)
-    this.next=(this.next+1)%capacity
-    this.count=Math.min(capacity,this.count+1)
+    const wheels=points.length/2,offset=this.next*this.ribbon.byteLength
+    // A switch from one tyre to two may put the pair across the end of the ring.
+    if(this.next+wheels>capacity){
+      gl.bufferSubData(gl.ARRAY_BUFFER,offset,this.ribbon)
+      gl.bufferSubData(gl.ARRAY_BUFFER,0,this.segment.subarray(this.ribbon.length))
+    }else gl.bufferSubData(gl.ARRAY_BUFFER,offset,wheels===1?this.ribbon:this.segment)
+    this.next=(this.next+wheels)%capacity
+    this.count=Math.min(capacity,this.count+wheels)
     this.lastTime=time
   }
   clearSmoke(){
@@ -140,8 +147,8 @@ export class Skidmarks {
   }
   emitSmoke(points,p,time){
     const sin=Math.sin(p.heading),cos=Math.cos(p.heading)
-    for(const side of [-1,1]){
-      const i=this.puffNext*4,a=side<0?0:2
+    for(let a=0;a<points.length;a+=2){
+      const i=this.puffNext*4,side=points.length===2?0:a-1
       const seed=((this.puffNext+1)*.61803+time*.31)%1
       for(let axis=0;axis<3;axis++)this.puffs[i+axis]=(points[a][axis]+points[a+1][axis])*.5
       this.puffs[i+3]=time
@@ -151,7 +158,7 @@ export class Skidmarks {
       this.flow[i+3]=seed
       this.puffNext=(this.puffNext+1)%puffCount
     }
-    this.puffSlots=Math.min(puffCount,this.puffSlots+2)
+    this.puffSlots=Math.min(puffCount,this.puffSlots+points.length/2)
     this.puffTime=time
   }
   drawSmoke(matrix,view,time,night){
