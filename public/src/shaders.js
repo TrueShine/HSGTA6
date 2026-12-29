@@ -376,6 +376,14 @@ void main(){
     c*=1.+visible*(.27*band-.58*tread);
     spec=.21;
     gloss=.035+uRain*.064;
+  } else if(m==24){
+    // Soft pool of light below the sills, reflected more strongly at night.
+    vec2 q=abs(vUv-.5)*2.;
+    vec2 d=q-vec2(.34,.51);
+    float edge=length(max(d,0.))+min(max(d.x,d.y),0.);
+    float a=(1.-smoothstep(.05,.46,edge))*(.46+.34*uNight+.09*uRain);
+    outColor=vec4(c,a*(1.-smoothstep(38.,60.,dist)));
+    return;
   } else if(m==22 || m==23){
     vec2 q=abs(vUv-.5)*2.;
     vec2 d=q-vec2(.49,.55);

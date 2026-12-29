@@ -11,8 +11,12 @@ import {fleet,specialFleet,isSpecial,isAircraft,isConvertible,canLoop,electricCa
 import {collectionSize,fullName} from './discoveries.js'
 import {onSkidpad} from './practice-nav.js'
 import {onField} from './airfield.js'
+import {onPark,parkPlace} from './stunt-park.js'
+import {parkHUD,parkLane} from './stunt-panel.js'
 import {onRocketPad,nearRocketPad,loopLine} from './rocket-pad.js'
 import {showNames,shows} from './rocket-show.js'
+import {garagePreferences,canTune} from './tuning.js'
+import {setWorkshop,workshopButton,workshopView,updateWorkshop} from './workshop.js'
 
 const garageModels={
   sport:{make:'기아',year:'2021 · DL3'},police:{make:'기타',year:'112 · 순찰차'},...fleet,...specialFleet,
@@ -164,6 +168,7 @@ export class UI {
       write('pickHint',p.vehicle==='plane'?'경비행기로 출발 · 시속 76km까지 가속한 뒤 공중 링 4개를 통과하세요':
         p.vehicle==='helicopter'?'헬기로 출발 · 수직으로 이륙한 뒤 앞쪽의 링을 따라가세요':
         p.vehicle==='tank'?'탱크로 출발 · 좌우로 조준해 표적 5개를 맞히세요':
+        p.id==='stunt'?'가속해 링을 통과하고 과녁 안에 착지하세요. 출발선에서 세 코스를 바꿀 수 있습니다.':
         p.id==='practice'?'고가를 건너면 한양립스 앞 연습 코스로 이어집니다':
         p.id==='drift'?'시속 25km 이상에서 '+driftHint:
         p.id==='loop'?'직접 조향하며 가속하세요. 속도가 부족하면 트랙에서 떨어집니다':
@@ -219,6 +224,8 @@ export class UI {
   garage(){
     // Keep the carousel and scroll positions alive when the paint or car changes.
     this.garageAngle=0
+    this.customizing=false;this.beforeTune=null
+    this.garageTunes=new Map([[this.vehicle,canTune(this.vehicle)?this.p.tune||0:0]])
     this.garagePaints=new Map([[this.vehicle,this.color]])
     const entries=Object.entries(garageModels)
     const groups=['전체','현대','기아','기타','전기','희귀','오픈카','특수']
@@ -236,16 +243,20 @@ export class UI {
       '<section class="inventory"><div class="kicker">GARAGE</div><h2>차고 <span>'+entries.length+'대</span><small>희귀 '+count+' / '+collectionSize+'</small></h2>'+
       '<div class="makes" role="group" aria-label="차량 분류">'+makes+'</div>'+
       '<div class="choices" id="vehicleList" role="group" aria-label="차량 선택">'+carButtons+'</div></section>'+
-      '<section class="vehiclePreview"><div class="turntable"><canvas id="garageScene" tabindex="0" aria-label="차량 미리보기. 좌우로 밀거나 방향키로 회전"></canvas>'+
+      workshopView+'<section class="vehiclePreview"><div class="turntable"><canvas id="garageScene" tabindex="0" aria-label="차량 미리보기. 좌우로 밀거나 방향키로 회전"></canvas>'+workshopButton+
       '<button data-rotate="-1" aria-label="왼쪽으로 회전">‹</button><button data-rotate="1" aria-label="오른쪽으로 회전">›</button></div>'+
       '<div class="modelName" aria-live="polite"><div><small id="modelYear"></small><h3 id="modelTitle"></h3></div><details class="plateEditor"><summary aria-label="번호판 편집"><b id="modelPlate"></b> ✎</summary><div class="plateFields"><label for="plateText">차량번호</label><input id="plateText" autocomplete="off" maxlength="20" aria-describedby="plateHint"><small id="plateHint" role="status"></small><div><button type="button" id="randomPlate">무작위</button><button type="button" id="resetPlate">자동 복원</button><button type="button" id="plateDone">완료</button></div></div></details></div>'+
       '<div class="swatches" id="vehiclePaint" role="group" aria-label="차체 색상"></div>'+
       '<p class="garageNote" id="garageNote"></p>'+
-      '<div class="buttons">'+btn('이 차량으로 출발','choose',true)+btn('현재 차량 수리','repair')+btn('시연장으로','show')+btn('360° 루프','loop')+'</div></section></div>'
+      '<div class="buttons">'+btn('이 차량으로 출발','choose',true)+btn('현재 차량 수리','repair')+btn('시연장으로','show')+btn('360° 루프','loop')+
+      '<button class="btn" data-action="park" title="저장하고 스턴트 파크로 이동" hidden>스턴트 파크</button><button class="btn" id="cancelTuning" hidden>취소</button></div></section></div>'
+    el('openTuning').onclick=()=>this.workshop(true)
+    el('cancelTuning').onclick=()=>this.workshop(false)
     const input=/** @type {HTMLInputElement} */(el('plateText'))
     const applyNumber=value=>{
       this.number=value
-      if(garageId(this.p)===this.vehicle){
+      this.numbers.set(this.vehicle,value)
+      if(!this.customizing&&garageId(this.p)===this.vehicle){
         this.p.registration=value
         if(this.p.walking&&this.p.car)this.p.car.registration=value
       }
@@ -257,11 +268,13 @@ export class UI {
       input.setAttribute('aria-invalid',String(!number))
       el('plateDone').toggleAttribute('disabled',!number)
       if(number){
-        platePreferences.set(this.vehicle,number)
+        if(this.customizing)this.beforeTune.plateAction='set'
+        else platePreferences.set(this.vehicle,number)
         applyNumber(number)
       }
-      write('plateHint',number?'앞뒤 번호판에 적용됨':this.vehicle==='bus'?'예시 · 전남 72바 1234 또는 광주 72바 1234':'예시 · 12가 3456 또는 123가 4567')
+      write('plateHint',number?(this.customizing?'튜닝 저장 시 적용됩니다':'앞뒤 번호판에 적용됨'):this.vehicle==='bus'?'예시 · 전남 72바 1234 또는 광주 72바 1234':'예시 · 12가 3456 또는 123가 4567')
       el('pane').querySelector('[data-action="choose"]').toggleAttribute('disabled',!number||!this.g.finds.available(this.vehicle))
+      el('pane').querySelector('[data-action="park"]').toggleAttribute('disabled',!number||!this.g.finds.available(this.vehicle))
       el('pane').querySelector('[data-action="loop"]').toggleAttribute('disabled',!number||!this.g.finds.available(this.vehicle))
     }
     input.oninput=e=>{if(!('isComposing' in e&&e.isComposing))edit()}
@@ -274,9 +287,9 @@ export class UI {
     el('plateDone').onclick=()=>{input.closest('details').open=false}
     el('randomPlate').onclick=()=>{input.value=registrationFor(this.vehicle,'220');edit()}
     el('resetPlate').onclick=()=>{
-      platePreferences.reset(this.vehicle)
-      const value=registrationFor(this.vehicle,'220')
-      this.numbers.set(this.vehicle,value);applyNumber(value)
+      if(this.customizing)this.beforeTune.plateAction='reset'
+      else platePreferences.reset(this.vehicle)
+      applyNumber(registrationFor(this.vehicle,'220'))
       this.selectCar(this.vehicle,this.color)
     }
     const scene=el('garageScene')
@@ -298,6 +311,9 @@ export class UI {
     this.selectCar(this.vehicle)
     el('vehicleList').querySelector('.active')?.scrollIntoView({block:'nearest'})
   }
+  workshop(open){
+    setWorkshop(this,open)
+  }
   filterMake(make){
     const matches=id=>make==='전체'||(make==='희귀'?isExotic(id):make==='전기'?electricCar(id):
       make==='오픈카'?isConvertible(id):make==='기타'?!isExotic(id)&&!isConvertible(id)&&!isSpecial(id)&&!['현대','기아'].includes(garageModels[id].make):garageModels[id].make===make)
@@ -316,10 +332,12 @@ export class UI {
     const rare=isExotic(id),locked=!this.g.finds.available(id)
     this.vehicle=id
     const rocket=id==='roadster'
-    this.color=id==='police'?garageCar(id,paint).color:paint??this.garagePaints.get(id)??this.g.finds.found.get(id)??randomPaint(id,rare||id==='m4'||rocket||isSpecial(id)||isConvertible(id)?0:Math.random())
+    const saved=garagePreferences.get(id)
+    this.tune=this.garageTunes.get(id)??saved?.tune??0
+    this.color=id==='police'?garageCar(id,paint).color:paint??this.garagePaints.get(id)??saved?.color??this.g.finds.found.get(id)??randomPaint(id,rare||id==='m4'||rocket||isSpecial(id)||isConvertible(id)?0:Math.random())
     this.garagePaints.set(id,this.color)
-    if(!this.numbers.has(id))this.numbers.set(id,registrationFor(id,'220'))
-    this.number=platePreferences.get(id)??this.numbers.get(id)
+    if(!this.numbers.has(id))this.numbers.set(id,platePreferences.get(id)??registrationFor(id,'220'))
+    this.number=this.numbers.get(id)
     el('modelPlate').closest('details').hidden=isSpecial(id)
     const plateInput=/** @type {HTMLInputElement} */(el('plateText'))
     plateInput.value=this.number
@@ -341,6 +359,7 @@ export class UI {
     }
     const drive=/** @type {HTMLButtonElement} */(el('pane').querySelector('[data-action="choose"]'))
     drive.disabled=locked
+    el('pane').querySelector('[data-action="park"]').toggleAttribute('disabled',locked)
     drive.textContent=locked?'◇ 거리에서 타면 등록':'이 차량으로 출발'
     el('pane').querySelector('button[data-action="repair"]').toggleAttribute('hidden',rocket)
     el('pane').querySelector('button[data-action="show"]').toggleAttribute('hidden',!rocket)
@@ -355,6 +374,7 @@ export class UI {
       const active=b.getAttribute('data-vehicle')===id||b.getAttribute('data-paint')===this.color
       b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))
     }
+    updateWorkshop(this)
     this.g.preview=true
   }
   settings(){
@@ -422,7 +442,7 @@ export class UI {
     const p=this.p,d=p.demo,f=p.flight
     const looping=f?.mode==='loop'
     const air=isAircraft(p.type)
-    const free=(air||p.type==='roadster')&&!looping&&!p.walking&&!d&&!p.fall&&!p.wreck
+    const free=(air||p.type==='roadster')&&!looping&&f?.mode!=='park'&&!parkLane(this.g)&&!p.walking&&!d&&!p.fall&&!p.wreck
     const flying=free&&!!f
     const invite=!this.g?.games?.mode&&canLoop(p.type)&&!d&&!p.fall&&!p.wreck&&!this.j.target&&nearRocketPad(p)&&el('rareCar').hidden
     if(this.invite!==invite){this.invite=invite;el('stageInvites').hidden=!invite}
@@ -529,6 +549,7 @@ export class UI {
     if(!siren.hidden)siren.setAttribute('aria-pressed',String(!!p.siren))
     this.rareCar(matrix)
     this.rocketHUD()
+    parkHUD(g)
     if(this.frame===undefined)this.frame=0
     if(this.frame++%3===0){
       this.trainingHUD()
@@ -537,7 +558,8 @@ export class UI {
       write('village','화순읍 · '+ri)
       const church=Math.hypot(p.x+159,p.z-633)<37
       const office=Math.hypot(p.x-585,p.z+493)<37
-      write('road',p.flight?.mode==='loop'||p.fall?.loop?'360° 루프':p.demo?'로드스터 시연장':p.flight?.mode==='ramp'?'수직 램프':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
+      write('road',p.flight?.mode==='park'||!p.flight&&onPark(p.x,p.z)?parkPlace.name:
+        p.flight?.mode==='loop'||p.fall?.loop?'360° 루프':p.demo?'로드스터 시연장':p.flight?.mode==='ramp'?'수직 램프':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
         church?'나눔의교회':office?'화순군청':onField(p.x,p.z)?p.type==='tank'&&g.cannon.range.near(p)?'탱크 표적장':'산악 비행장':
         onSkidpad(p.x,p.z)?'드리프트 연습장':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
       const now=[940,1125,1275,1015][g.weather]+Math.floor(time/12)%30

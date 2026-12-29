@@ -34,6 +34,18 @@
     <button id="siren" data-action="horn" hidden><span data-icon="siren"></span>사이렌</button>
   </div>
   <button id="missions" data-action="missions" aria-label="미션 선택"><span data-icon="flag"></span><span id="missionTitle">미션 선택</span><kbd>J</kbd></button>
+  <section id="parkPanel" aria-label="스턴트 파크" hidden>
+    <div class="courses" role="group" aria-label="곡예 코스 선택">
+      <button data-course="jump" data-action="kickflip" aria-keyshortcuts="1"><kbd>1</kbd>점프</button>
+      <button data-course="roll" data-action="ramp" aria-keyshortcuts="2"><kbd>2</kbd>배럴 롤</button>
+      <button data-course="bridge" data-action="launch" aria-keyshortcuts="3"><kbd>3</kbd>브리지</button>
+      <button data-action="reset" title="다시 시작 (R)" aria-label="같은 코스 재도전" aria-keyshortcuts="R">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3.8 10A8.4 8.4 0 1 1 5 17"/></svg><kbd>R</kbd>
+      </button>
+    </div>
+    <div class="parkStats"><strong id="parkBest"></strong><span id="parkReadout"></span></div>
+  </section>
+  <button id="parkTrick" data-action="flip" aria-keyshortcuts="Q" hidden><kbd>Q</kbd><span id="parkTrickLabel"></span></button>
   <section id="training" aria-label="연습 기록" hidden>
     <div><strong id="trainingCount"></strong><span id="trainingInfo"></span></div>
     <button id="trainingReset" data-action="reset" title="다시 시작 (R)" aria-label="연습 다시 시작" aria-keyshortcuts="R">

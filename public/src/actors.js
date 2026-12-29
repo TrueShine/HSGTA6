@@ -9,7 +9,7 @@ import {buildRexton,rextonSpec} from './rexton.js'
 import {buildMorning,morningSpec} from './morning.js'
 import {buildSportage,sportageSpec} from './sportage.js'
 import {registrationFor,buildPlates} from './registration.js'
-import {vehicleField,flatbed,isExotic,isAircraft,isSpecial} from './fleet.js'
+import {vehicleField,flatbed,isExotic,isAircraft,isSpecial,electricCar} from './fleet.js'
 import {drawAircraftParts} from './aircraft-models.js'
 import {drawGroundParts} from './special-ground.js'
 import {drawSpecialCockpit} from './special-cockpit.js'
@@ -21,6 +21,8 @@ import {showCars,buildShowWheel} from './show-cars.js'
 import {drawDigits} from './cockpit-trim.js'
 import {buildCockpit,cabinProfile} from './cockpit.js'
 import {convertibles,drawCanopy,drawConvertible,drawDriverArms} from './convertibles.js'
+import {canTune,glowColors,tuneParts} from './tuning.js'
+import {drawCustomBody,buildCustomWheel,buildCustomCaliper,buildUnderbody} from './custom-parts.js'
 
 export const specs={...carSpec,x5:x5Spec,countryman:countrymanSpec,rexton:rextonSpec,
   morning:morningSpec,sportage:sportageSpec,bus:busSpec,...vehicleField('spec')}
@@ -192,6 +194,7 @@ export class Actors {
   vehicle(v,hero=false,dist=0,occupied=hero){
     const {x,z,heading,type,color}=v,spec=specs[type]
     const isBus=type==='bus',police=v.patrol===true
+    const mods=(v.tune&511)&&!police&&!v.taxi&&canTune(type)?tuneParts(v.tune):null
     const key=police?'patrol':isBus?'bus'+v.route+v.destination:type+color
     if(!police&&!isBus){
       // Keep more painted bodies than can appear in one frame. The showroom
@@ -212,6 +215,14 @@ export class Actors {
     const model=vehicleFrame(this.w,v)
     const body=!flying&&(hero||v.impact||type==='bike'&&occupied)?multiply(model,pose(0,0,0,0,v.pitch||0,v.roll||0)):model
     this.r.push(mesh,body,dist<100,v.braking?1:0,v.damage)
+    if(v.flight?.mode==='park'&&v.flight.air&&dist<58&&canTune(type)){
+      const chassis=this.geometry('underbody-'+type,m=>buildUnderbody(m,spec,electricCar(type)))
+      this.r.push(chassis,body,false)
+    }
+    if(mods)drawCustomBody(this,v,body,spec,dist,mods,(m,paint)=>{
+      if(bodies[type])bodies[type](m,paint)
+      else buildCar(m,paint,type)
+    })
     if(type==='roadster'&&v.wing>.02){
       const wing=this.geometry('wing-'+color,m=>buildRoadsterWing(m,color),'roadster-wing')
       this.r.push(wing,multiply(body,pose(0,.83+.30*v.wing,2.05+.045*v.wing,0,-.12*v.wing)),true)
@@ -240,8 +251,16 @@ export class Actors {
       this.plates.set(plateId,plate)
       this.r.push(plate,body,false,0,v.damage)
     }
-    if(dist<100&&!flying)this.shadow(model,spec.width,spec.length,spec)
-    if(v.flight&&v.flight.height<5&&v.flight.mode!=='ramp'&&v.flight.mode!=='loop'){
+    const supported=!flying||v.flight?.mode==='park'&&v.flight.air===false
+    if(dist<100&&supported)this.shadow(model,spec.width,spec.length,spec)
+    if(mods?.glow&&supported&&dist<60){
+      const light=this.geometry('neon-'+type+mods.glow,m=>{
+        const a=spec.width*1.04,b=spec.length*.78
+        m.quad([-a,.054,b],[a,.054,b],[a,.054,-b],[-a,.054,-b],glowColors[mods.glow],24)
+      })
+      this.r.contacts.push({model,mesh:light})
+    }
+    if(v.flight&&!supported&&v.flight.height<5&&v.flight.mode!=='ramp'&&v.flight.mode!=='loop'){
       const under=groundPose(this.w,x,z,heading,Math.max(0,v.lift-v.flight.height),spec)
       this.shadow(under,spec.width,spec.length)
     }
@@ -250,7 +269,8 @@ export class Actors {
       else drawGroundParts(this,v,body,dist,occupied)
       return body
     }
-    if(Object.hasOwn(showCars,type)){
+    const custom=dist<50?mods?.rim:0
+    if(!custom&&Object.hasOwn(showCars,type)){
       for(const side of [-1,1]){
         const id=type+'-wheel-'+side
         const wheel=this.geometry(id,m=>buildShowWheel(m,type,side),id)
@@ -262,13 +282,16 @@ export class Actors {
       return body
     }
     const detail=hero||dist<16
-    const rim=isBus?'buswheel':detail?'wheel-'+type:'trafficwheel'
-    const wheel=this.geometry(rim,m=>isBus?buildBusWheel(m):buildWheel(m,detail,type),rim)
-    const staggered=detail&&(type==='m4'||type==='roadster')
+    const rim=custom?'rim-'+type+'-'+custom:isBus?'buswheel':detail?'wheel-'+type:'trafficwheel'
+    const build=(m,rear)=>custom?buildCustomWheel(m,spec,rear,custom):isBus?buildBusWheel(m):buildWheel(m,detail,type,rear)
+    const wheel=this.geometry(rim,m=>build(m,false),rim)
+    const staggered=custom?!!spec.rearRadius:detail&&(type==='m4'||type==='roadster')
     const rearRim=rim+'-rear'
-    const rearWheel=staggered?this.geometry(rearRim,m=>buildWheel(m,true,type,true),rearRim):wheel
-    const brakes=detail&&(type==='m4'||isExotic(type))?this.geometry('caliper-'+type,m=>brakeHardware(m,caliperColors[type]||'#d52a27')):null
-    const rearBrakes=staggered&&brakes?this.geometry('caliper-m4-rear',m=>brakeHardware(m,caliperColors.m4,true)):brakes
+    const rearWheel=staggered?this.geometry(rearRim,m=>build(m,true),rearRim):wheel
+    const brakes=custom?this.geometry('brake-'+type,m=>buildCustomCaliper(m,spec,false)):
+      detail&&(type==='m4'||isExotic(type))?this.geometry('caliper-'+type,m=>brakeHardware(m,caliperColors[type]||'#d52a27')):null
+    const rearBrakes=staggered&&brakes?custom?this.geometry('brake-rear-'+type,m=>buildCustomCaliper(m,spec,true)):
+      this.geometry('caliper-m4-rear',m=>brakeHardware(m,caliperColors.m4,true)):brakes
     for(const side of [-1,1])for(const front of [true,false]){
       const steer=front?(v.steer||0)*.37:0
       const twin=!front&&flatbed(type)

@@ -106,7 +106,7 @@ export class Thrusters {
   }
   update(p,model,time,warp=false){
     const flight=p.flight
-    if(warp||p.type!=='roadster'||p.walking||flight?.mode==='ramp'||flight?.mode==='loop'){this.reset();return}
+    if(warp||p.type!=='roadster'||flight?.mode==='park'||p.walking||flight?.mode==='ramp'||flight?.mode==='loop'){this.reset();return}
     if(time>=this.expires)this.count=this.next=0
     const landing=this.wasFlying&&!flight
     this.wasFlying=!!flight

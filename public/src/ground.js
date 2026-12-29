@@ -3,6 +3,7 @@ import {roadMarkings,paintRuns,paintCrossing} from './road-markings.js'
 import {paintDaeri} from './daeri.js'
 import {paintCourse} from './practice-paint.js'
 import {paintField} from './field-paint.js'
+import {paintStuntPark} from './stunt-paint.js'
 import {paintRailTrail} from './hanyang-path.js'
 import {backgroundTerrain,terrainTile} from './terrain.js'
 import {clamp, distance, rng} from './math.js'
@@ -270,6 +271,7 @@ function hanyangRoad(g,detail){
 function observedRoads(g,x,z,r,detail){
   paintCourse(g,x,z,r,detail)
   paintField(g,x,z,r,detail)
+  paintStuntPark(g,x,z,r,detail)
   paintRailTrail(g,x,z,r,detail)
   paintDaeri(g,x,z,r,detail)
   paintMarketEntrances(g,x,z,r,detail)

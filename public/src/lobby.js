@@ -1,6 +1,7 @@
 import {Online,onlineNames,onlineNickname} from './online.js'
 import {Voice} from './voice.js'
 import {loopGates} from './rocket-pad.js'
+import {onPark} from './stunt-park.js'
 import {specs} from './actors.js'
 import {distance,screenPoint} from './math.js'
 
@@ -26,7 +27,7 @@ export function staggerSpawn(player,online,returning=false){
   const gap=p=>((specs[p.type]?.length||5)+(specs[player.type]?.length||5))*.5+1.25
   if(!near.some(p=>online.names.indexOf(p.name)<me&&distance(p,player)<gap(p)))return false
   // The loop's launch straight is inside the circuit, away from mapped streets.
-  const gate=loopGates.some(g=>distance(player,g.start)<.3)
+  const gate=loopGates.some(g=>distance(player,g.start)<.3)||onPark(player.x,player.z)
   const offsets=gate?[-7,7,14,21,28,35,42,49,56]:[-8,8,-16,16,-24,24,-32,32,-40,40,-50,50]
   for(let i=0;i<offsets.length;i++){
     const d=offsets[((returning?0:me-1)+i)%offsets.length]

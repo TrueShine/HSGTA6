@@ -3,6 +3,8 @@ import {paintMarketMap} from './parking.js'
 import {paintCourseMap} from './practice-paint.js'
 import {paintFieldMap} from './field-paint.js'
 import {field} from './airfield.js'
+import {park} from './stunt-park.js'
+import {paintStuntMap} from './stunt-paint.js'
 // Both maps use the same local metric projection as the simulation. The scenery
 // is cached separately from route guidance, labels and the moving driver.
 const TILE=256, lime='#d6fb55', paper='#f7f4e9';
@@ -14,6 +16,7 @@ const landColors={
 };
 const roadColors=['#6d7c72','#74817e','#98a29b','#c5c4ac','#dbd7bd','#e4ddbd'];
 const symbols={
+  stunt:'M-6 4H0V1L-6 4M-1-1Q3-6 7-2M4-4L7-2L5 0',
   airfield:'M0-5V5M-5 1L0-2L5 1M-2 5L0 4L2 5',
   helipad:'M-3-4V4M3-4V4M-3 0H3',
   targets:'M5 0A5 5 0 1 1-5 0A5 5 0 1 1 5 0M2 0A2 2 0 1 1-2 0A2 2 0 1 1 2 0',
@@ -251,6 +254,7 @@ export class Maps {
       }
       paintCourseMap(g,x,z,size,scale)
       paintFieldMap(g,x,z,size,scale)
+      paintStuntMap(g,x,z,size,scale)
       if(scale>=.10){
         g.lineWidth=1.25/scale;g.strokeStyle='#445052';
         for(const v of this.rail)if(boxVisible(v,x,z,size,5))g.stroke(v.path);
@@ -349,6 +353,11 @@ export class Maps {
   }
   center(point=this.player){
     if(!point)return;
+    if(point.id==='stunt'){
+      this.focus={x:park.x,z:park.z}
+      this.scale=clamp(Math.min(this.full.clientWidth/388,this.full.clientHeight/333),this.fit(),2)
+      this.draw();return
+    }
     if(['airfield','helipad','targets'].includes(point.id)){
       this.focus={x:field.x-18,z:field.z+20}
       this.scale=clamp(Math.min(this.full.clientWidth/385,this.full.clientHeight/362),this.fit(),1.7)

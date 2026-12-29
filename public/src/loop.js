@@ -1,6 +1,6 @@
 import {clamp,mix,smooth,TAU,wrap} from './math.js'
 import {canLoop} from './fleet.js'
-import {drivePower,tuning} from './powertrain.js'
+import {drivePower,setupFor} from './powertrain.js'
 import {loop,loopLength as length,loopPoint,sweepLoopTrack,trackDistance} from './loop-track.js'
 export {loop,loopPoint,loopStart} from './loop-track.js'
 
@@ -143,7 +143,7 @@ function crossGrade(d){
 export function rideLoop(p,input,dt,spec){
   const f=p.flight,ride=f.ride,previous=p.speed
   const brake=!!(input.footBrake||input.brake)
-  const [limit,accel,grip]=tuning[p.type]
+  const {limit,accel,grip}=setupFor(p.type,p.tune)
   drivePower(p,input,dt)
   if(previous<0&&input.forward>0&&!brake)
     p.speed=Math.min(p.speed,previous+accel*input.forward*dt)

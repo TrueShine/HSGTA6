@@ -11,7 +11,9 @@ import {driveShow,enterRamp,coastRamp,showCamera} from './rocket-show.js'
 import {roofSupport} from './rooftops.js'
 import {tryFall,updateFall} from './fall.js'
 import {walkImpact} from './walker-bump.js'
-import {drivePower,tuning} from './powertrain.js'
+import {drivePower,setupFor} from './powertrain.js'
+import {garagePreferences} from './tuning.js'
+import {besideRamp,enterParkRamp,ridePark} from './stunt-drive.js'
 import {enterLoop,rideLoop,loopCamera,blockLoopGround} from './loop.js'
 
 export const SPAWN={x:1132.43,z:349.2,heading:.005}
@@ -44,14 +46,15 @@ export class Driver {
     this.canopy=0;this.canopyTarget=0;this.taxi=false;this.departed=false
     this.pursuit=null;this.damage=[];this.smoking=false;this.crush=0;this.ignition=0;this.wreck=null
     this.shock=0;this.spin=0;this.shower=null
-    this.phase=0;this.type='sport';this.color=paints[0];this.registration=undefined
+    this.phase=0;this.type='sport';this.color=paints[0];this.tune=0;this.registration=undefined
+    Object.assign(this,garagePreferences.get(this.type))
     this.route='220';this.destination='주도리';this.speed=0
     this.teleport(SPAWN)
   }
   teleport(p,demo=null){
     if(demo||this.wreck||!this.damage.length)restoreBody(this)
     this.life=((this.life||0)+1)%65536;this.impact=null;this.vy=0
-    this.flight=null;this.fall=null;this.roof=p.roof??null;this.demo=demo;this.wing=0;this.departed=false
+    this.flight=null;this.fall=null;this.roof=p.roof??null;this.demo=demo;this.wing=0;this.departed=false;this.parkResult=null
     if(!isConvertible(this.type))this.canopy=this.canopyTarget=0
     this.patrol=this.type==='sedan'&&!!(p.patrol??this.patrol)
     this.showSlot=p.showSlot??(this.showSlot===garageId(this)?this.showSlot:null)
@@ -112,12 +115,12 @@ export class Driver {
     else this.relocate(this.lastSafe||this)
     this.emit('reset','도로로 복귀했습니다')
   }
-  change(type,color=this.color){
+  change(type,color=this.color,tune=garagePreferences.get(type)?.tune||0){
     const choice=garageCar(type,color)
     if(!Object.hasOwn(specs,choice.type))return
     const source=this.walking&&this.car?this.car:this
     if(garageId(source)!==type){this.registration=undefined;this.canopy=this.canopyTarget=0}
-    this.taxi=false
+    this.taxi=false;this.tune=tune
     Object.assign(this,choice)
     this.damage=[];this.showSlot=null
     const base=onField(source.x,source.z)?fieldPlaces.find(v=>v.vehicle===this.type):null
@@ -143,6 +146,7 @@ export class Driver {
   nearCar(){return nearestVehicle(this)}
   canStand(x,z,peers=null){
     if(this.jump<.65&&touchesStone(x,z,0,this.lift,.4,.4))return false
+    if(!this.roof&&besideRamp(x,z,.2))return false
     if(this.roof){
       if(roofSupport(this.w,this.roof,x,z,this.heading,null)!=='clear')return false
     }else if(this.w.viaducts?.collision(x,z,.28,this.lift)||this.w.blocked(x,z,.28,this.lift))return false
@@ -186,7 +190,7 @@ export class Driver {
         const p=coord(this,exit+d,(specs[this.type].width/2+.88)*side)
         if(!this.canStand(p.x,p.z,this.traffic?.peers))continue
         this.car={x:this.x,z:this.z,lift:this.lift,roof:this.roof,type:this.type,color:this.color,heading:this.heading,route:this.route,registration:this.registration,
-          patrol:this.patrol,showSlot:this.showSlot,canopy:this.canopy,canopyTarget:this.canopyTarget,taxi:this.taxi,
+          patrol:this.patrol,showSlot:this.showSlot,canopy:this.canopy,canopyTarget:this.canopyTarget,taxi:this.taxi,tune:this.tune,
           crush:this.crush,ignition:this.ignition,smoking:this.smoking,
           destination:this.destination,wheel:this.wheel,rearWheel:this.rearWheel,steer:this.steer,boost:this.boost,damage:this.damage.slice(),speed:0}
         this.x=p.x;this.z=p.z;this.speed=0;this.lateral=0;this.walking=true;this.siren=false
@@ -228,6 +232,7 @@ export class Driver {
   }
   update(input,dt,yaw,wet=0) {
     this.cooldown-=dt
+    if(this.parkResult)this.parkResult.age+=dt
     tickImpacts(this,dt,collisions)
     if(!this.walking||this.impact)this.strike=0
     if(this.wreck)return
@@ -240,6 +245,7 @@ export class Driver {
     else if(this.demo)driveShow(this,input,dt)
     else if(this.flight?.mode==='ramp')coastRamp(this,input,dt)
     else if(this.flight?.mode==='loop')rollWheels(this,rideLoop(this,input,dt,specs[this.type]))
+    else if(this.flight?.mode==='park')rollWheels(this,ridePark(this,input,dt,specs[this.type]))
     else if(this.flight)fly(this,input,dt,collisions)
     else if(this.walking){
       if(this.strike)this.swing(dt)
@@ -295,6 +301,7 @@ export class Driver {
     const r=spec.width*.44,step=(spec.length*.5-r)/(this.type==='bus'?3:1)
     const fx=Math.sin(angle)*step,fz=-Math.cos(angle)*step,k=this.type==='bus'?3:1
     for(let i=-k;i<=k;i++){
+      if(lift<.25&&besideRamp(x+i*fx,z+i*fz,r))return 'building'
       if(this.w.viaducts?.collision(x+i*fx,z+i*fz,r,lift))return 'building'
       const block=this.w.blocked(x+i*fx,z+i*fz,r,lift)
       if(block)return block
@@ -337,7 +344,7 @@ export class Driver {
     explodeVehicle(this,this)
   }
   drive(input,dt,wet){
-    const grip=tuning[this.type][2]
+    const {grip}=setupFor(this.type,this.tune)
     const v=Math.abs(this.speed)
     const near=this.w.streetAt(this,15)
     this.offroad=!this.roof&&offPavement(this.w,this,near)
@@ -413,6 +420,7 @@ export class Driver {
       }
     } else {
       const spec=specs[this.type]
+      if(enterParkRamp(this,p,spec))return
       if(canLoop(this.type)&&enterLoop(this,spec,p))return
       if(!this.roof&&blockLoopGround(this,spec,p))return
       this.x=p.x;this.z=p.z

@@ -25,7 +25,7 @@ function nearDoor(walker,car,type){
   return Math.hypot(across,Math.max(0,past))<=2.65
 }
 
-const carFields=['type','color','registration','patrol','canopy','smoking','damage','taxi','exhibit']
+const carFields=['type','color','registration','tune','patrol','canopy','smoking','damage','taxi','exhibit']
 function carData(s){
   return Object.fromEntries(carFields.filter(k=>s[k]!==undefined).map(k=>[k,s[k]]))
 }
@@ -80,6 +80,7 @@ export class RoomSeats{
       this.notify(m,'drive',host,true)
       this.notify(host,'swap',m,true)
     }else{
+      m.rideEntry=position(s)
       m.state={...s,...car,...stopped,...nextRevision(s),walking:true,solid:false,riding:host.id}
       host.state={...h,passenger:m.id}
       this.notify(m,'passenger',host,true)
@@ -90,6 +91,7 @@ export class RoomSeats{
   }
   unride(socket,m,now){
     if(!m.state?.riding)return this.send(socket,{op:'ride',mode:'denied',reason:'busy'})
+    if(this.member(m.state.riding)?.state?.flight==='park')return this.send(socket,{op:'ride',mode:'denied',reason:'stunt'})
     this.release(m,now)
   }
   release(member,now){
@@ -103,7 +105,9 @@ export class RoomSeats{
     const car=position(h)
     car.x=Math.max(-16000,Math.min(16000,car.x+Math.cos(h.heading)*offset))
     car.z=Math.max(-16000,Math.min(16000,car.z+Math.sin(h.heading)*offset))
-    guest.state={...g,...car,...stopped,...nextRevision(g),walking:true,solid:true}
+    const exit=h.flight==='park'&&guest.rideEntry?guest.rideEntry:car
+    delete guest.rideEntry
+    guest.state={...g,...exit,...stopped,...nextRevision(g),walking:true,solid:true}
     delete guest.state.riding
     host.state={...h};delete host.state.passenger
     this.notify(guest,'exit',host,true);this.notify(host,'left',guest)
@@ -121,7 +125,7 @@ export class RoomSeats{
       return false
     }
     if(!prev?.passenger)return true
-    if(next.walking||next.life!==prev.life||next.type!==prev.type||next.flight||next.demo||
+    if(next.walking||next.life!==prev.life||next.type!==prev.type||(next.flight&&next.flight!=='park')||next.demo||
       next.rooftop||next.explosion!=null){
       this.release(member,now)
     }else{

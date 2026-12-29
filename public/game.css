@@ -845,3 +845,128 @@ body:has(#hud.riding) #menu nav :is([data-tab="garage"],[data-tab="missions"]){d
   #training{gap:4px;padding:5px 4px 5px 6px}
   #trainingInfo{font-size:10px}
 }
+
+/* Stunt course controls sit in the normal mission area. */
+#hud:has(#parkPanel:not([hidden])) #missions{display:none}
+#parkPanel,#parkTrick{position:absolute;backdrop-filter:blur(12px);box-shadow:0 4px 16px #07131e24;background:rgba(11,21,29,.9);border:1px solid var(--border)}
+#parkPanel{left:calc(var(--pad) + env(safe-area-inset-left));top:calc(65px + var(--pad) + env(safe-area-inset-top));padding:5px;border-radius:14px;min-width:316px}
+.courses{display:flex;gap:3px;align-items:center}
+.courses button,#parkTrick{display:flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:800}
+.courses button{height:35px;flex:1 0 auto;padding:0 10px;border-radius:9px}
+.courses button[aria-pressed=true]{background:var(--lane);color:#09171d}
+.courses button[aria-pressed=true] kbd{background:#0a19252b;color:inherit;border-color:transparent}
+.courses button:last-child{background:#ffffff12}
+.parkStats{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;line-height:1.4;white-space:nowrap;padding:8px 9px 5px;font-variant-numeric:tabular-nums;color:#dbe4ec}
+.parkStats strong{font-size:13px;color:var(--lane)}
+#parkTrick{right:calc(var(--pad) + env(safe-area-inset-right));top:calc(103px + var(--pad) + env(safe-area-inset-top));background:var(--lime);color:var(--ink);height:46px;padding:0 20px;border-radius:24px;font-size:15px}
+#parkTrick kbd{color:inherit;background:transparent;border-color:#303d40a6}
+@media(max-width:1020px),(max-height:540px){
+  #parkPanel{top:calc(63px + env(safe-area-inset-top));min-width:215px;border-radius:12px;padding:4px}
+  .courses button{font-size:12px;height:32px;padding:0 9px}
+  .courses kbd,#parkTrick kbd{display:none}
+  .parkStats{padding:5px 4px 2px;gap:7px;font-size:10px}
+  .parkStats strong{font-size:11px}
+  #parkTrick{top:calc(102px + env(safe-area-inset-top));padding:0 15px;height:40px}
+}
+@media(orientation:portrait) and (max-width:660px){
+  #hud:has(#parkPanel:not([hidden])) :is(#radar,#speed){top:calc(max(22dvh,160px) + env(safe-area-inset-top));bottom:auto}
+  #hud:has(#parkPanel:not([hidden])) #comms{top:calc(65px + env(safe-area-inset-top));max-width:calc(100vw - 256px);flex-wrap:wrap}
+}
+@media(max-height:400px) and (orientation:landscape){
+  #hud:has(#parkPanel:not([hidden])) #radar{display:none}
+  #parkPanel{top:calc(58px + env(safe-area-inset-top))}
+}
+
+/* Tuned cars use the garage's live, draggable 3D view. */
+#openTuning{display:flex;gap:6px;align-items:center;justify-content:center;top:10px;left:10px;width:auto;height:35px;padding:0 14px;font:800 14px/1 Pretendard,sans-serif;color:var(--lime);background:#0b151fed;border:1px solid #d6fb5570;border-radius:20px;box-shadow:0 2px 6px #05101e33}
+#openTuning:hover{background:var(--lime);color:var(--ink)}
+#workshop{min-height:0;min-width:0;display:flex;flex-direction:column;gap:15px;justify-content:center}
+#workshop header,.workTabs,.workStyles,.workChoices,.workRow>div:first-child,#workPower{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#workshop header .kicker{margin:0 0 4px;font-size:14px}
+#pane #workshop h2{margin:0}
+#workshop [data-stock]{color:#b9c5ce;font-size:13px;font-weight:700;white-space:nowrap}
+#workshop header [data-stock]{border:1px solid var(--border);border-radius:9px;padding:10px 12px}
+.workTabs{padding:4px;background:#050c127d;border-radius:12px;flex-shrink:0}
+.workTabs button{flex:1;height:37px;border-radius:9px;font-weight:800;font-size:15px;color:#afbecb}
+.workTabs [aria-pressed=true]{background:#2c3c43;color:var(--lime)}
+.workTabs [data-stock]{display:none}
+#workParts{overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#687982 transparent;padding:2px 4px;margin:0 -4px;display:flex;flex-direction:column;gap:clamp(11px,2.4dvh,22px)}
+#workParts>*{flex-shrink:0}
+#workParts button{flex:1;min-width:0;border-radius:9px;font-size:13px;font-weight:700;white-space:nowrap;height:43px;display:flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--border);background:#ffffff03;color:#c4d0d9}
+#workParts .workStyles button{background:#27333c;border-color:transparent;height:34px}
+#workParts button:hover{border-color:#d0e2ec77}
+#workParts button[aria-pressed=true]{border-color:#d6fb55ac;background:#d6fb5510;color:var(--lime)}
+#workParts .workStyles button[aria-pressed=true]{color:var(--ink);background:var(--lime)}
+.workRow>div:first-child{margin:0 2px 8px}
+.workRow strong,#workPower{font-size:14px}
+.workRow output,#workPower strong{font-size:13px;color:var(--lime);font-variant-numeric:tabular-nums}
+#workPower{justify-content:flex-start;gap:9px;border-top:1px solid var(--border);padding:16px 1px 3px;color:#b6c4cd}
+#workPower span:nth-child(3){margin-left:auto}
+#workParts [data-part="rim"]{flex-direction:column;height:66px;gap:4px}
+.led,.vinyl{display:block;flex:none}
+.led{color:var(--tone);width:9px;height:9px;background:currentColor;border-radius:50%;box-shadow:0 0 8px currentColor}
+.vinyl{width:13px;height:16px;transform:skewX(-18deg);border-inline:5px solid #f4f2e5}
+.vinyl.v2{border-color:#10131a;filter:drop-shadow(0 0 1px #abb7bc)}
+.vinyl.v3{border-left:8px solid #c5ee43;border-right:2px solid #f4f1d8}
+#pane .garage.fitting .buttons{grid-template-columns:1.15fr 1.2fr .65fr}
+@media(max-width:940px),(max-height:690px){
+  #workshop{gap:9px}
+  #workParts{gap:12px}
+  #workParts button{font-size:12px;height:37px;gap:4px}
+  .workChoices,.workTabs,.workStyles{gap:4px}
+  .workTabs button{height:32px;font-size:14px}
+  .workRow strong,#workPower,#workshop [data-stock],.workRow output,#workPower strong{font-size:12px}
+  #workPower{gap:6px;padding:9px 0}
+}
+@media(max-width:660px) and (orientation:portrait),(max-height:590px){
+  #workshop header{display:none}
+  .workTabs [data-stock]{display:block}
+  #workshop{flex:1;gap:6px;justify-content:flex-start}
+  #workParts{gap:10px}
+  #workParts button{height:35px;border-radius:8px}
+  #workParts .workStyles button{height:30px}
+  #workParts [data-part="rim"]{height:48px;gap:2px}
+  #workParts svg{height:21px;width:21px}
+  .workRow>div:first-child{margin-bottom:5px}
+  #openTuning{top:7px;left:7px;height:30px;padding-inline:11px;font-size:12px}
+  #openTuning svg{width:15px}
+}
+@media(max-width:660px) and (orientation:portrait){
+  .garage.fitting{gap:8px}
+  .garage.fitting .turntable{height:clamp(88px,18.5dvh,225px)}
+  .garage.fitting .vehiclePreview{gap:8px}
+}
+@media(max-width:660px) and (orientation:portrait) and (max-height:730px){
+  .garage.fitting .swatches{display:flex;flex-wrap:nowrap;gap:10px;margin:0;padding:5px;overflow-x:auto;scrollbar-width:none;overscroll-behavior:contain}
+  .garage.fitting .swatches button{flex:0 0 26px}
+  .garage.fitting .turntable{height:clamp(80px,16dvh,126px)}
+  .garage.fitting .vehiclePreview{gap:5px}
+}
+@media(max-height:445px) and (orientation:landscape) and (min-width:741px){
+  #workParts{gap:4px}
+  #workParts button,#workParts .workStyles button{height:31px}
+  #workParts [data-part="rim"]{height:35px;flex-direction:row}
+  #workParts svg{width:17px;height:17px}
+  .workRow>div:first-child{margin-bottom:3px}
+}
+@media(max-height:400px) and (orientation:landscape),(max-width:370px){
+  .workTabs button{height:28px;font-size:12px}
+  #workParts button,#workPower,#workPower strong{font-size:11px}
+  #openTuning{top:4px;left:4px;height:25px;font-size:11px;padding-inline:8px;gap:3px}
+  #workParts [data-part="glow"]{flex-direction:column;gap:3px;height:40px}
+  .vinyl{width:9px;height:12px;border-width:3px}
+  #workPower{flex-wrap:wrap}
+}
+@media(max-height:510px) and (orientation:portrait){
+  .garage.fitting .modelName{display:none}
+  .garage.fitting .turntable{min-height:70px;height:17dvh}
+  #workParts .workStyles button{height:28px}
+}
+.touchControls .courses kbd,.touchControls #parkTrick kbd{display:none}
+.touchControls #parkTrick{top:auto;right:calc(var(--pad) + 150px + env(safe-area-inset-right));bottom:calc(105px + env(safe-area-inset-bottom));min-width:80px;height:47px}
+@media(orientation:portrait){
+  .touchControls #parkTrick{right:calc(var(--pad) + env(safe-area-inset-right));bottom:calc(154px + env(safe-area-inset-bottom))}
+}
+@media(max-height:540px) and (orientation:landscape){
+  .touchControls #parkTrick{right:calc(var(--pad) + 135px + env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom))}
+}

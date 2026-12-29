@@ -2,6 +2,7 @@ import {specs,garageId} from './actors.js'
 import {clamp,lerpAngle,mix,wrap} from './math.js'
 import {drawWreck} from './wreck-effects.js'
 import {applyBump,occupiedContact,holdContact} from './impact.js'
+import {normalizeTune} from './tuning.js'
 
 export const onlineNames=[...'뽕찌르고팡화순쥐티에']
 export function onlineNickname(raw){
@@ -10,7 +11,7 @@ export function onlineNickname(raw){
 }
 const angles=['heading','pitch','roll','phase','wheel']
 const limits={x:16000,y:4000,z:16000,lift:2000,speed:300,lateral:100,lean:1.6,stride:3,jump:30,steer:1,wing:1,canopy:1}
-const modes=new Set(['cruise','landing','stunt','ramp','loop','fall','sink'])
+const modes=new Set(['cruise','landing','stunt','ramp','loop','park','fall','sink'])
 const validId=v=>typeof v==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(v)
 const finite=(v,n)=>Number.isFinite(v)&&Math.abs(v)<=n
 const cannonVectors=(origin,direction)=>[origin,direction].every(v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))&&
@@ -25,6 +26,8 @@ function state(v,local=false){
   for(const k of ['walking','braking','descending'])s[k]=v[k]===true
   s.demo=!!v.demo
   s.outfit=Number.isInteger(v.outfit)&&v.outfit>=0&&v.outfit<6?v.outfit:0
+  const tune=normalizeTune(car.tune)
+  if(tune)s.tune=tune
   if(s.walking&&finite(v.strike,1)&&v.strike)s.strike=quant(v.strike,1000)
   if(local?v.roof||car.roof:v.rooftop===true)s.rooftop=true
   if(!local){
@@ -53,6 +56,7 @@ function state(v,local=false){
   }
   const mode=local?(v.fall?(v.fall.mode==='sinking'?'sink':'fall'):v.flight?.mode):v.flight
   s.flight=modes.has(mode)?mode:null
+  if(s.flight==='park'&&(local?v.flight.air===false:v.parkGround===true))s.parkGround=true
   const age=local?(car.wreck?car.wreck.age/2.8:NaN):v.explosion
   if(Number.isFinite(age))s.explosion=quant(clamp(age,0,1),100)
   return s
@@ -65,6 +69,7 @@ function blend(p,now){
   for(let i=1;i<h.length;i++){a=b;b=h[i];if(b.t>=target)break}
   const k=b.t>a.t?clamp((target-a.t)/(b.t-a.t),0,1):1,s=k<.5?a.s:b.s
   Object.assign(p,s)
+  p.tune=s.tune||0
   for(const key of Object.keys(limits))p[key]=mix(a.s[key],b.s[key],k)
   for(const key of angles)p[key]=lerpAngle(a.s[key],b.s[key],k)
   p.strike=a.s.strike*b.s.strike>0?mix(a.s.strike,b.s.strike,k):s.strike||0
@@ -73,6 +78,7 @@ function blend(p,now){
     for(const key of ['x','y','z'])p[key]+=clamp((b.s[key]-a.s[key])/span,-120,120)*dt
   }
   p.flight=s.flight&&!['fall','sink'].includes(s.flight)?{mode:s.flight,height:p.lift}:null
+  if(p.flight?.mode==='park')p.flight.air=!s.parkGround
   p.fall=s.flight==='fall'||s.flight==='sink'?{mode:s.flight==='fall'?'air':'sinking'}:null
   const observed=s===a.s?a.t:b.t
   p.wreck=s.explosion!=null?{age:Math.min(2.8,s.explosion*2.8+Math.max(0,target-observed)/1000)}:null
@@ -82,7 +88,7 @@ function blend(p,now){
   if(s.walking&&s.parked){
     const [x,y,z,heading,lift]=s.parked
     p.car??={}
-    Object.assign(p.car,{x,y,z,heading,lift,type:s.type,color:s.color,patrol:s.patrol,siren:p.siren,canopy:s.canopy,taxi:s.taxi,
+    Object.assign(p.car,{x,y,z,heading,lift,type:s.type,color:s.color,tune:p.tune,patrol:s.patrol,siren:p.siren,canopy:s.canopy,taxi:s.taxi,
       speed:0,pitch:0,roll:0,damage:s.damage,smoking:s.smoking,wreck:p.wreck,showSlot:s.showSlot})
     p.car.registration=s.registration
   }else p.car=null

@@ -7,6 +7,7 @@ import {buildPractice} from './practice-scenery.js'
 import {nearCourse} from './practice.js'
 import {buildStones,buildTrailEdge,stones} from './hanyang-path.js'
 import {onField} from './airfield.js'
+import {onPark} from './stunt-park.js'
 import {distance,len,rng,pick,inRing,pose,closestSegment} from './math.js'
 
 const greens=['#61913e','#739941','#487b39','#6d9939','#7d9f46','#577e34','#468063','#65944b']
@@ -161,7 +162,7 @@ function street(m,sign,w,s,bounds,rnd) {
       if(x>1117&&x<1144&&z>231&&z<367)continue
       if(x>-790&&x<-713&&z>741&&z<769)continue
       if(x>-135&&x<61&&z>763&&z<787)continue
-      if(onField(x,z,3)||nearCourse(x,z)&&w.practiceAt(x,z,10,null))continue
+      if(onField(x,z,3)||onPark(x,z,4)||nearCourse(x,z)&&w.practiceAt(x,z,10,null))continue
       if(w.props.at(x,z).some(o=>o.type==='junction'?distance(o,{x,z})<(o.rad||3)+4:(o.type==='stop'||o.type==='signal'||o.type==='cross')&&distance(o,{x,z})<6.2))continue
       const nearby=w.nearest(x,z,13,r=>r.index!==s.index&&r.kind>=1)
       if(nearby&&nearby.d<nearby.s.width/2+.55)continue
@@ -195,7 +196,7 @@ function vegetation(m,w,box,rnd,detail) {
   const points=detail?79:25
   for(let i=0;i<points;i++){
     const x=box.x0+rnd()*CHUNK,z=box.z0+rnd()*CHUNK,y=w.height(x,z)
-    if(marketGrounds(x,z)||onField(x,z,4)||Math.abs(x+182)<7&&Math.abs(z-676)<10)continue
+    if(marketGrounds(x,z)||onField(x,z,4)||onPark(x,z,4)||Math.abs(x+182)<7&&Math.abs(z-676)<10)continue
     if(nearCourse(x,z)&&(w.isPracticePavement(x,z)||w.practiceAt(x,z,12,null)))continue
     if((x>1116&&x<1143&&z>233&&z<353)||(x>-182&&x<-137&&z>601&&z<657)||
       (x>-806&&x<-666&&z>731&&z<783)||(x>574&&x<598&&z>-494&&z<-467)||

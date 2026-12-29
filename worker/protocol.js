@@ -1,7 +1,7 @@
 // One public room. High-rate state travels only between nearby drivers.
 import {bodies} from './bodies.js'
 export const LIMIT=10,visibleLimit=LIMIT-1,range=320,idleMs=120000
-const modes=new Set(['cruise','landing','stunt','ramp','loop','fall','sink'])
+const modes=new Set(['cruise','landing','stunt','ramp','loop','park','fall','sink'])
 const bounds={x:[-16000,16000],y:[-1500,4000],z:[-16000,16000],lift:[-500,2000],speed:[-300,300],lateral:[-100,100],lean:[-1.6,1.6],stride:[0,3],strike:[-1,1],jump:[0,30],steer:[-1,1],wing:[0,1],canopy:[0,1],explosion:[0,1]}
 const revision=n=>Number.isInteger(n)&&n>=0&&n<=65535
 export const names=['뽕','찌','르','고','팡','화','순','쥐','티','에']
@@ -87,6 +87,12 @@ export function readMessage(data){
     if(!Number.isInteger(v.outfit)||v.outfit<0||v.outfit>5)return null
     state.outfit=v.outfit
   }
+  if(v.tune!==undefined){
+    const tune=v.tune
+    // Aero and underglow reserve a few codes inside the 17-bit loadout.
+    if(!Number.isInteger(tune)||tune<0||tune>0x1ffff||((tune>>2)&3)>2||((tune>>6)&7)>4)return null
+    if(tune)state.tune=tune
+  }
   if(v.type!==undefined&&(typeof v.type!=='string'||!Object.hasOwn(bodies,v.type)))return null
   state.type=v.type||'sport'
   if(v.color!==undefined&&(typeof v.color!=='string'||!/^#[\da-f]{6}$/i.test(v.color)))return null
@@ -94,6 +100,11 @@ export function readMessage(data){
   if(v.registration&&typeof v.registration==='string'&&/^[가-힣\d ]{1,15}$/.test(v.registration))state.registration=v.registration
   if(v.flight!=null&&!modes.has(v.flight))return null
   state.flight=v.flight||null
+  if(v.parkGround!==undefined){
+    if(state.flight!=='park'||v.parkGround!==true)return null
+    state.parkGround=true
+  }
+  if(state.flight==='park')state.solid=false
   if(v.parked!==undefined){
     const p=v.parked
     if(!v.walking||!Array.isArray(p)||p.length!==5||!p.every(Number.isFinite)||

@@ -3,13 +3,14 @@ import {distanceToDoor} from './boarding.js'
 import {isSpecial} from './fleet.js'
 
 const messages={
+  stunt:'곡예 코스를 벗어나면 하차할 수 있습니다',
   far:'차량 문 가까이 다가가세요',busy:'지금은 탑승할 수 없습니다',
   moving:'차가 멈추면 동승할 수 있습니다',full:'조수석에 이미 사람이 있습니다'
 }
 const pose=s=>({x:s.x,y:s.y,z:s.z,heading:s.heading,lift:s.lift||0})
 function equipment(s){
   return {
-    type:s.type,color:s.color,patrol:!!s.patrol,registration:s.registration,
+    type:s.type,color:s.color,tune:s.tune||0,patrol:!!s.patrol,registration:s.registration,
     canopy:s.canopy||0,canopyTarget:Math.round(s.canopy||0),siren:false,taxi:!!s.taxi,
     damage:s.damage||[],smoking:!!s.smoking,crush:s.smoking?.82:0,ignition:0,wreck:null,
     route:'220',destination:'주도리',showSlot:s.showSlot,wheel:0,rearWheel:0,boost:1,steer:0
@@ -112,7 +113,7 @@ export class SharedRides{
     if(p.walking&&p.car&&this.lastParking?.car!==p.car)this.lastParking={car:p.car,life:p.life}
     if(!p.riding)return
     const host=this.net.peers.get(p.riding)
-    if(!host?.ready||host.walking||host.flight||host.fall)return
+    if(!host?.ready||host.walking||(host.flight&&host.flight.mode!=='park')||host.fall)return
     this.host=host
     host.passenger=this.net.id;host.passengerOutfit=p.outfit
     Object.assign(p,pose(host))
@@ -125,7 +126,7 @@ export class SharedRides{
     // room's door position, then try the other side and the rear doors.
     const safe=this.before||pose(p)
     const spots=s?[pose(s)]:[]
-    if(h){
+    if(h&&h.flight?.mode!=='park'){
       const c=Math.cos(h.heading),sn=Math.sin(h.heading)
       for(const side of [1,-1])for(const along of [0,1,-1,1.8,-1.8]){
         const d=side*(specs[h.type].width*.5+.88)

@@ -113,7 +113,7 @@ export class Challenges{
     this.previousView={mode:g.cam.mode,yaw:g.cam.yaw}
     this.condition={damage:original.damage?.slice()||[],crush:original.crush||0,smoking:!!original.smoking,
       ignition:original.ignition||0,wreck:original.wreck||null,boost:original.boost??1,siren:!!p.siren}
-    this.before={type:original.type,patrol:!!original.patrol,color:original.color,registration:original.registration,
+    this.before={type:original.type,patrol:!!original.patrol,color:original.color,tune:original.tune||0,registration:original.registration,
       canopy:original.canopy||0,canopyTarget:original.canopyTarget||0,showSlot:original.showSlot,
       route:original.route,destination:original.destination}
     this.returnSpot=p.fall||p.flight||p.demo?p.lastSafe:{x:p.x,z:p.z,heading:p.heading,lift:p.lift,roof:p.roof}
@@ -129,7 +129,7 @@ export class Challenges{
   car(isIt){
     const p=this.game.player
     this.it=isIt
-    p.type=isIt?'sedan':'sport';p.patrol=isIt;p.tagIt=isIt;p.siren=isIt
+    p.type=isIt?'sedan':'sport';p.patrol=isIt;p.tagIt=isIt;p.siren=isIt;p.tune=0
     p.taxi=this.cab;p.color=isIt||this.cab?'#f1f3ef':colours[this.slot%colours.length]
     p.registration=isIt?this.police:this.civilian
     p.canopy=p.canopyTarget=0;p.showSlot=null

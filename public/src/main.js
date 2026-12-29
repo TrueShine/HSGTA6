@@ -3,7 +3,8 @@ import {Renderer,skies} from './renderer.js'
 import {Atlas} from './atlas.js'
 import {Scenery} from './scenery.js'
 import {Ground} from './ground.js'
-import {Actors,specs,randomPaint,garageCar} from './actors.js'
+import {Actors,specs,randomPaint,garageCar,garageId,paints,vehicleNames} from './actors.js'
+import {canTune,garagePreferences} from './tuning.js'
 import {registrationFor,platePreferences} from './registration.js'
 import {Lobby,staggerSpawn} from './lobby.js'
 import {Challenges} from './challenges.js'
@@ -32,6 +33,10 @@ import {fieldPlaces,targetPad} from './airfield.js'
 import {drawField,FlightPractice} from './flight-practice.js'
 import {TargetRange} from './target-range.js'
 import {SharedRides} from './rides.js'
+import {drawStuntPark} from './stunt-art.js'
+import {parkPlace,parkStart,stuntLanes} from './stunt-park.js'
+import {canStunt,startTrick} from './stunt-drive.js'
+import {parkLane,parkRecords} from './stunt-panel.js'
 
 class Game {
   constructor(world) {
@@ -83,13 +88,16 @@ class Game {
     const point=show==='loop'?'loop':params.get('place')||(isAircraft(car)?'practice':null)
     const entry=this.journey.places.find(p=>p.id===point)
     if(entry&&car==='police'){
-      Object.assign(this.player,garageCar(car,null),{registration:platePreferences.get(car)??registrationFor(car)})
+      Object.assign(this.player,garageCar(car,null),{tune:0,registration:platePreferences.get(car)??registrationFor(car)})
     }else if(car&&(entry||isConvertible(car))&&car!=='sport'&&Object.hasOwn(specs,car)&&this.finds.available(car)){
       this.player.type=car
       this.player.color=randomPaint(car,0)
+      this.player.tune=0
+      Object.assign(this.player,garagePreferences.get(car))
       this.player.registration=platePreferences.get(car)??registrationFor(car,this.player.route)
     }
-    if(entry&&'vehicle' in entry){
+    if(entry?.id==='stunt')this.startPark(stuntLanes.find(l=>l.key===params.get('lane')))
+    else if(entry&&'vehicle' in entry){
       const base=entry.id==='airfield'&&car==='helicopter'?fieldPlaces.find(p=>p.vehicle===car):entry
       this.visit(base)
     }else if(entry?.id==='lips105'&&params.get('view')==='stones'){
@@ -107,6 +115,7 @@ class Game {
     if(['tag','taxi','solo'].includes(play))this.games.choose(play)
     else if(params.get('online')==='1')this.lobby.open()
     else if(params.get('menu')==='wardrobe')this.ui.open('wardrobe')
+    else if(params.get('menu')==='tuning'){this.ui.open('garage');this.ui.workshop(true)}
     requestAnimationFrame(this.frame)
   }
   event(event,text){
@@ -131,6 +140,11 @@ class Game {
     if(event==='finish'){
       this.sound.play('finish')
       this.ui.open('result')
+    }else if(event==='stuntDone'||event==='stuntMiss'){
+      const result=p.parkResult
+      result.record=parkRecords.submit(result.lane,result.score)
+      if(result.score)this.sound.play('finish')
+      if(parkLane(this))return
     }else if(event==='finishFlight')this.sound.play('finish')
     else if(['waypoint','visit','arrive','nav','targetHit'].includes(event))this.sound.play('waypoint')
     else this.sound.play(event,p.speed)
@@ -138,8 +152,9 @@ class Game {
   }
   visit(place,spot=null){
     const p=this.player
+    if(place.id==='stunt'){this.startPark();return}
     if(place.vehicle){
-      Object.assign(p,garageCar(place.vehicle,place.color),{taxi:false,registration:undefined,showSlot:null})
+      Object.assign(p,garageCar(place.vehicle,place.color),{taxi:false,tune:0,registration:undefined,showSlot:null})
       restoreBody(p)
       this.cam.mode=0
       if(place.vehicle==='tank'){
@@ -154,13 +169,38 @@ class Game {
       this.ui.updateControls();this.ui.rocketHUD()
     }
   }
+  startPark(lane=stuntLanes[0]){
+    const p=this.player,u=this.ui,spot=parkStart(lane)
+    if(!canStunt(p.type)){
+      Object.assign(p,garageCar('sport',paints[0]),{tune:0,showSlot:null,
+        registration:platePreferences.get('sport')??registrationFor('sport')},garagePreferences.get('sport'))
+      restoreBody(p)
+    }
+    p.taxi=false;p.boost=1
+    u.close()
+    this.journey.travel({...parkPlace,...spot},spot)
+    if(this.online.id)staggerSpawn(p,this.online,true)
+    this.lobby.staggerUntil=performance.now()+2300
+    this.cam.mode=0;this.cam.snap(p);this.warp=true
+    u.updateControls();u.rocketHUD()
+    el('toast').classList.remove('visible')
+  }
+  saveSetup(){
+    const u=this.ui
+    if(u.customizing){
+      if(u.beforeTune.plateAction==='set')platePreferences.set(u.vehicle,u.number)
+      if(u.beforeTune.plateAction==='reset')platePreferences.reset(u.vehicle)
+    }
+    return !canTune(u.vehicle)||garagePreferences.save(u.vehicle,u.color,u.tune)
+  }
   startLoop(fromWest=false){
     const p=this.player,u=this.ui
     if(!canLoop(u.tab==='garage'?u.vehicle:p.type)){u.toast('승용차나 오토바이로 도전하세요');return}
     if(u.tab==='garage'){
       if(!this.finds.available(u.vehicle)||el('pane').querySelector('[data-action="choose"]:disabled'))return
       if(u.vehicle!==p.type)p.canopy=p.canopyTarget=0
-      Object.assign(p,garageCar(u.vehicle,u.color),{registration:u.number,showSlot:null,route:'220',destination:'주도리'})
+      this.saveSetup()
+      Object.assign(p,garageCar(u.vehicle,u.color),{registration:u.number,tune:u.tune,showSlot:null,route:'220',destination:'주도리'})
       restoreBody(p)
     }
     const entry=this.journey.places.find(place=>place.id==='loop')
@@ -175,7 +215,8 @@ class Game {
   startShow(id){
     const p=this.player,u=this.ui
     if(u.tab==='garage'&&u.vehicle==='roadster'){
-      p.type=u.vehicle;p.color=u.color;p.registration=u.number
+      this.saveSetup()
+      p.type=u.vehicle;p.color=u.color;p.registration=u.number;p.tune=u.tune
     }
     this.journey.clear();this.patrol.reset();u.close()
     enterShow(p,id)
@@ -223,6 +264,12 @@ class Game {
       u.toast('참가 중입니다 · 미션에서 대결을 종료할 수 있어요');return
     }
     if(this.games.mode&&a==='reset'&&(this.games.held||!this.games.cab))return
+    if(u.tab==='garage'&&u.customizing&&['loop','show','repair','reset','photo'].includes(a))return
+    const lane=parkLane(this)
+    if(lane&&!this.photo&&(!u.tab||u.tab==='pause'&&a==='reset')){
+      if(a==='reset'){this.startPark(lane);return}
+      if(shows.includes(a)){this.startPark(stuntLanes[shows.indexOf(a)]);return}
+    }
     if(a==='loop'&&!this.photo&&(u.tab==='garage'||u.tab==='start'||
       !u.tab&&(p.demo||nearRocketPad(p)&&!j.target&&!p.fall&&!p.wreck))){
       this.startLoop(!u.tab&&!p.demo&&loopLine(p)===1);return
@@ -243,6 +290,7 @@ class Game {
       if(a==='photo'||a==='pause'){this.photo=false;el('photo').hidden=true;el('hud').hidden=false;return}
       if(a!=='weather'&&a!=='camera')return
     }
+    if(a==='pause'&&u.tab==='garage'&&u.customizing){u.workshop(false);return}
     if(a==='pause'||a==='resume'){if(this.paused)u.close();else u.open('pause');return}
     if(['map','garage','missions','wardrobe'].includes(a)){
       if(u.tab===a)u.close()
@@ -280,12 +328,30 @@ class Game {
     if(a==='fit'){u.maps.overview();return}
     if(a==='center'){u.maps.center(u.tab==='start'?u.spawn:p);return}
     if(a==='zoomin'||a==='zoomout'){u.maps.zoom(a==='zoomin'?1.5:1/1.5);return}
-    if(a==='choose'){
-      if(u.tab!=='garage'||!this.finds.available(u.vehicle))return
+    if(a==='choose'||a==='park'){
+      if(u.tab!=='garage'||this.games.mode||!this.finds.available(u.vehicle)||el('pane').querySelector('[data-action="choose"]:disabled'))return
+      const persisted=this.saveSetup()
+      if(a==='park'||lane&&(!u.customizing||garageId(p)!==u.vehicle)&&canStunt(garageCar(u.vehicle,u.color).type)){
+        if(garageId(p)!==u.vehicle){p.canopy=p.canopyTarget=0;restoreBody(p);p.showSlot=null}
+        Object.assign(p,garageCar(u.vehicle,u.color),{tune:u.tune,registration:u.number})
+        this.startPark(lane||stuntLanes[0])
+        if(!persisted)u.toast('이 탭에서만 튜닝이 유지됩니다')
+        return
+      }
+      if(u.customizing&&garageId(p)===u.vehicle){
+        const changes={color:u.color,tune:u.tune,registration:u.number}
+        Object.assign(p,changes)
+        if(p.walking&&p.car)Object.assign(p.car,changes)
+        u.close()
+        u.toast(vehicleNames[u.vehicle]+(persisted?' · 튜닝 장착 완료':' · 이 탭에서만 튜닝이 유지됩니다'))
+        return
+      }
       if(!p.walking&&p.patrol&&u.vehicle==='police'){
         p.registration=u.number;u.close();return
       }
-      j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color);p.registration=u.number;u.close();return
+      j.clear();p.route='220';p.destination='주도리';p.change(u.vehicle,u.color,u.tune);p.registration=u.number;u.close()
+      if(!persisted)u.toast('이 탭에서만 튜닝이 유지됩니다')
+      return
     }
     if(a==='reset'&&!this.games.mode&&!p.walking&&!p.wreck&&
       (this.school.active&&isAircraft(p.type)&&p.trainingBase||p.type==='tank'&&this.cannon.range.near(p))){
@@ -298,6 +364,10 @@ class Game {
     if(a==='reset'){u.close();p.reset();return}
     if(a==='repair'){u.close();p.repair();return}
     if(this.paused)return
+    if((lane||p.flight?.mode==='park')&&(a==='flight'||a==='flip')){
+      if(a==='flip')startTrick(p)
+      return
+    }
     if(p.walking&&(a==='attack'||a==='flip')){
       p.attack(this.cam.mode===3?this.cam.yaw:p.heading)
       return
@@ -367,7 +437,8 @@ class Game {
     const p=start?{...u.spawn,type:base.type,patrol:base.patrol,color:base.color,registration:base.registration}:
       {...(base.walking?base.car:base),...garageCar(u.vehicle,u.color),registration:u.number,route:'220',destination:'주도리',damage:[],smoking:false,roof:null,fall:null,wreck:null,taxi:false,canopy:u.vehicle===base.type?base.canopy:0}
     p.outfit=base.outfit
-    if(start&&u.pick.vehicle)Object.assign(p,garageCar(u.pick.vehicle,u.pick.color))
+    p.tune=start?base.tune:u.tune
+    if(start&&u.pick.vehicle)Object.assign(p,garageCar(u.pick.vehicle,u.pick.color),{tune:0})
     if(p.type!==base.type)p.passenger=''
     if(!start&&(base.flight||base.demo||base.fall))Object.assign(p,base.demo?rocketBay:base.lastSafe,
       {...garageCar(u.vehicle,u.color),flight:null,demo:null,wing:0})
@@ -379,7 +450,7 @@ class Game {
     const convertible=isConvertible(p.type)
     const target=landmarkViews[special]
     const baseView=start&&!!u.pick.vehicle
-    const road=baseView||['flyover','underpass','ramp','exit','seoyang','gyori','practice','loop'].includes(special)
+    const road=baseView||['flyover','underpass','ramp','exit','seoyang','gyori','practice','loop','stunt'].includes(special)
     let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+(convertible?-.92:.75)
     const length=specialFleet[p.type]?.span??(p.type==='tank'?9.8:specs[p.type].length)
     const height=specs[p.type].height||({bus:3.23,truck:2.06,suv:1.74}[p.type]||1.50)
@@ -407,6 +478,7 @@ class Game {
     this.scenery.update(c,p,true)
     drawRocketStage(this.actors,p)
     drawField(this.actors,p)
+    drawStuntPark(this.actors,p,this.time)
     if(baseView&&p.type==='tank')this.cannon.range.draw(this.actors,p)
     this.actors.vehicle(p,true,0,convertible)
     this.ren.render(c,p,this.time,this.weather,1/60,canvas)
@@ -421,6 +493,7 @@ class Game {
     this.scenery.waterShow(p,this.time)
     drawRocketStage(this.actors,p)
     drawField(this.actors,p)
+    drawStuntPark(this.actors,p,this.time)
     this.school.draw(this.actors)
     this.traffic.draw(this.actors,c,p)
     this.online.draw(this.actors,c,me)
@@ -479,7 +552,7 @@ class Game {
     this.rides.follow()
     const vehicle=this.rides.host||p
     this.sound.update({speed:vehicle.speed,throttle:vehicle.throttle||0,skid:vehicle.skid||0,walking:vehicle.walking,rain:this.weather===3?1:0,
-      type:vehicle.type,flight:vehicle.flight?.mode==='loop'?null:vehicle.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
+      type:vehicle.type,flight:['loop','park'].includes(vehicle.flight?.mode)?null:vehicle.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
       siren:p.siren?1:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),this.online.siren||0)},dt)
     if(!this.paused)this.draw(dt)
     else if(this.preview)this.previewScene()

@@ -33,9 +33,9 @@ function session(t){
   return {driver,j}
 }
 
-test('each of 30 map starts admits every garage model on the selected level',t=>{
+test('each of 31 map starts admits every garage model on the selected level',t=>{
   const {driver,j}=session(t)
-  assert.equal(j.places.length,30)
+  assert.equal(j.places.length,31)
   assert.ok(j.places.some(p=>p.id==='loop'&&p.driveway))
   assert.equal(Object.keys(specs).length,57)
   for(const p of j.places)for(const type of Object.keys(specs)){

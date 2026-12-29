@@ -2,6 +2,7 @@ import {pad,ramp,rocketBay} from './rocket-pad.js'
 import {rollWheels,specs} from './actors.js'
 import {clamp,damp,mix,smooth,TAU,wrap} from './math.js'
 import {rocketCamera} from './flight.js'
+import {garagePreferences} from './tuning.js'
 
 export const shows=['kickflip','ramp','launch']
 export const showNames=['킥플립','수직 램프','가속 시험']
@@ -15,7 +16,8 @@ const approach=(v,target,amount)=>v+clamp(target-v,-amount,amount)
 export function enterShow(p,id){
   if(!shows.includes(id))return
   if(p.type!=='roadster'){
-    p.type='roadster';p.color=rocketBay.color;p.registration=undefined
+    p.type='roadster';p.color=rocketBay.color;p.registration=undefined;p.tune=0
+    Object.assign(p,garagePreferences.get(p.type))
   }
   const z=id==='ramp'?pad.wall:id==='launch'?pad.sprint:pad.flip
   const demo={id,phase:'ready',run:0,clock:0,armed:false,elapsed:0,mph:0,peak:0}
