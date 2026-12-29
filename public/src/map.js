@@ -23,6 +23,7 @@ const symbols={
   practice:'M-3 5V-5H4L2-2L4 1H-3M-1-5V1M1-5V1M-3-2H2',
   drift:'M4.2-2.3A4.8 4.8 0 1 0 4 2.7M4.2-5V-2H1.2M1 0A1 1 0 1 1-1 0A1 1 0 1 1 1 0',
   bu5:'M-5 5V-3H0V5M0 5V-5H4V5M-3 0H-1M-3 2H-1M1-2H3M1 1H3',
+  bu505:'M-5-1L0-5L5-1M-4-2V4H4V-2M-1 4V1H1V4',
   hanyang:'M-4 5V-3H0V5M0 5V-5H4V5M-5 5H5M-3 0H-1M1-2H3M1 1H3',
   nanum:'M0-5V5M-3.5-1.8H3.5',
   lips105:'M-4 5V-5H4V5M-1.4 5V1H1.4V5M-2-2H-1M1-2H2',
@@ -353,6 +354,11 @@ export class Maps {
   }
   center(point=this.player){
     if(!point)return;
+    if(point.id==='bu5'||point.id==='bu505'){
+      this.focus={x:point.x,z:point.z}
+      this.scale=clamp(Math.max(this.scale,.95),this.fit(),1.7)
+      this.draw();return
+    }
     if(point.id==='stunt'){
       this.focus={x:park.x,z:park.z}
       this.scale=clamp(Math.min(this.full.clientWidth/388,this.full.clientHeight/333),this.fit(),2)

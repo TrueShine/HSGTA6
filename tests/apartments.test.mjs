@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {world} from './fixture.mjs'
-import {apartment,towerProfile} from '../public/src/apartments.js'
+import {apartment,nearBuyeong505,towerProfile} from '../public/src/apartments.js'
 import {Mesh} from '../public/src/mesh.js'
 import {closestSegment} from '../public/src/math.js'
 
@@ -65,6 +65,22 @@ test('Buyeong 5 has six numbered fourteen-storey towers on the east side of Gwan
     assert.ok(group.every(b=>b.x<towers[0].x&&b.floors===15))
   }
   assert.equal(at(960,-439.5).number,undefined,'the adjoining footprint does not duplicate 607')
+})
+
+test('only Buyeong 5 tower 505 carries the 하얀이집 plaque, with both end walls still numbered',()=>{
+  const group=apartments.filter(b=>b.complex==='화순부영5차')
+  for(const b of group){
+    assert.equal(nearBuyeong505(world,b),b.number===505)
+    const {labels}=draw(b)
+    const plaques=labels.filter(l=>l.text==='하얀이집')
+    if(b.number!==505){assert.equal(plaques.length,0);continue}
+    assert.equal(plaques.length,2)
+    assert.ok(nearBuyeong505(world,{x:b.x1+2,z:b.z}))
+    assert.ok(nearBuyeong505(world,{x:b.x,z:b.z1+2}))
+    for(const x of [b.x0,b.x1])for(const text of ['하얀이집','505','부영 5차']){
+      assert.ok(labels.some(l=>l.text===text&&Math.abs(l.x-x)<.5),text+' at '+x)
+    }
+  }
 })
 
 test('new named estates show a readable gable on rotated and stepped footprints',()=>{

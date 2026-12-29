@@ -129,7 +129,7 @@ class Game {
       const view=this.journey.lookAt
       this.cam.mode=0
       this.cam.yaw=Math.atan2(view.x-p.x,p.z-view.z)
-      this.cam.up=view===landmarkViews.bu5?-.253:-.165
+      this.cam.up=view===landmarkViews.bu5||view===landmarkViews.bu505?-.253:-.165
       this.cam.dragTime=Infinity
     }
     if(event==='start'&&this.journey.active?.weather!==undefined){
@@ -468,7 +468,7 @@ class Game {
       p.steer=p.roll=p.pitch=0
     }
     const fx=Math.sin(yaw),fz=-Math.cos(yaw),d=distanceToCar
-    const aim=!start?height*.43+.045:special==='bu5'?3.6:target?2.9:road?1.8:p.type==='bus'?1.54:.93
+    const aim=!start?height*.43+.045:special==='bu5'||special==='bu505'?3.6:target?2.9:road?1.8:p.type==='bus'?1.54:.93
     const high=!start?aim+length*(convertible?.285:.152):baseView?6.2:target?1.98:road?3.15:p.type==='bus'?3.25:2.08
     const garageFov=2*Math.atan(Math.max(height*.82,length*.206,length*.655/aspect)/d)
     const c={fx,fz,eye:[p.x-fx*d,p.y+high,p.z-fz*d],target:[p.x,p.y+aim,p.z],

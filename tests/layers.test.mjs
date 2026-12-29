@@ -33,9 +33,9 @@ function session(t){
   return {driver,j}
 }
 
-test('each of 31 map starts admits every garage model on the selected level',t=>{
+test('each of 32 map starts admits every garage model on the selected level',t=>{
   const {driver,j}=session(t)
-  assert.equal(j.places.length,31)
+  assert.equal(j.places.length,32)
   assert.ok(j.places.some(p=>p.id==='loop'&&p.driveway))
   assert.equal(Object.keys(specs).length,57)
   for(const p of j.places)for(const type of Object.keys(specs)){
@@ -46,7 +46,7 @@ test('each of 31 map starts admits every garage model on the selected level',t=>
     assert.ok(Math.abs(spawn.lift-p.lift)<.25)
     assert.equal(driver.hitAt(spawn.x,spawn.z,spawn.heading,spawn.lift),'')
   }
-  for(const id of ['nanum','office','hanyang','nonghyup','lips105','bu5']){
+  for(const id of ['nanum','office','hanyang','nonghyup','lips105','bu5','bu505']){
     const p=j.places.find(p=>p.id===id)
     j.travel(p)
     assert.equal(j.lookAt,landmarkViews[id])
@@ -58,6 +58,22 @@ test('each of 31 map starts admits every garage model on the selected level',t=>
     assert.equal(p.roadIndex,road)
     assert.equal(p.lift>7,id==='exit')
   }
+})
+
+test('하얀이집 has a separate Gwangdeok-ro stop facing 505, clear of the original 503 stop',t=>{
+  const {driver,j}=session(t)
+  const home=j.places.find(p=>p.id==='bu505'),old=j.places.find(p=>p.id==='bu5')
+  assert.equal(home.name,'하얀이집')
+  assert.equal(old.name,'화순부영5차')
+  assert.equal(home.road,'광덕로')
+  assert.ok(distance(old,home)>45)
+  j.travel(home)
+  const b=w.buildings.find(b=>b.name==='화순부영5차 505동')
+  assert.ok(Math.abs(j.lookAt.x-b.x0)<.5&&Math.abs(j.lookAt.z-b.z)<1)
+  assert.ok(driver.x<b.x0&&distance(driver,j.lookAt)<24)
+  assert.ok(w.route(old,home).length>=2)
+  j.update(.1)
+  assert.ok(j.visited.has('bu505')&&!j.visited.has('bu5'))
 })
 
 test('at a crossing, recovery and guidance stay on the selected carriageway',()=>{

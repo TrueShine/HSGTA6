@@ -12,6 +12,7 @@ import {collectionSize,fullName} from './discoveries.js'
 import {onSkidpad} from './practice-nav.js'
 import {onField} from './airfield.js'
 import {onPark,parkPlace} from './stunt-park.js'
+import {buyeong505,nearBuyeong505} from './apartments.js'
 import {parkHUD,parkLane} from './stunt-panel.js'
 import {onRocketPad,nearRocketPad,loopLine} from './rocket-pad.js'
 import {showNames,shows} from './rocket-show.js'
@@ -162,13 +163,14 @@ export class UI {
       this.pick=p;this.spawn=spawn
       this.maps.selected={...p,...spawn}
       write('startVehicle',p.vehicle?vehicleNames[p.vehicle]:'2021 K5')
-      const ri=this.g.world.village(spawn.x,spawn.z)
+      const ri=p.id==='bu505'?buyeong505.building:p.id==='bu5'?'만연리':this.g.world.village(spawn.x,spawn.z)
       const desc=p.road&&p.road!==p.name?' · '+escapeText(p.road):''
       const driftHint=matchMedia('(pointer:coarse)').matches?'조향하며 드리프트 버튼을 길게 누르세요':'조향하며 Space를 길게 누르세요'
       write('pickHint',p.vehicle==='plane'?'경비행기로 출발 · 시속 76km까지 가속한 뒤 공중 링 4개를 통과하세요':
         p.vehicle==='helicopter'?'헬기로 출발 · 수직으로 이륙한 뒤 앞쪽의 링을 따라가세요':
         p.vehicle==='tank'?'탱크로 출발 · 좌우로 조준해 표적 5개를 맞히세요':
         p.id==='stunt'?'가속해 링을 통과하고 과녁 안에 착지하세요. 출발선에서 세 코스를 바꿀 수 있습니다.':
+        p.id==='bu505'?'505동 집 모양 표지가 보이는 곳에서 출발합니다':
         p.id==='practice'?'고가를 건너면 한양립스 앞 연습 코스로 이어집니다':
         p.id==='drift'?'시속 25km 이상에서 '+driftHint:
         p.id==='loop'?'직접 조향하며 가속하세요. 속도가 부족하면 트랙에서 떨어집니다':
@@ -176,8 +178,9 @@ export class UI {
       el('selected').innerHTML='<div><div class="kicker">출발 위치</div><h2>'+escapeText(p.name)+'</h2><p>화순읍 · '+escapeText(ri)+desc+'</p></div>'
       write('placeCount',this.j.places.length+'곳')
       if(!el('placeList').querySelector('.departure')){
+        const area=q=>q.id==='bu505'?'505동':q.id==='bu5'?'503동':this.g.world.village(q.x,q.z)
         el('placeList').innerHTML='<button data-action="show" class="rocketStart"><i>↗</i><span>로드스터 시연장</span><small>한양립스 서킷 옆</small></button>'+
-          this.j.places.map((q,i)=>'<button class="departure" data-place="'+q.id+'"><i>'+pad(i+1)+'</i><span>'+escapeText(q.name)+'</span><small>'+escapeText(this.g.world.village(q.x,q.z))+'</small></button>').join('')
+          this.j.places.map((q,i)=>'<button class="departure" data-place="'+q.id+'"><i>'+pad(i+1)+'</i><span>'+escapeText(q.name)+'</span><small>'+escapeText(area(q))+'</small></button>').join('')
       }
       for(const b of el('placeList').querySelectorAll('[data-place]')){
         const chosen=b.getAttribute('data-place')===p.id
@@ -188,7 +191,8 @@ export class UI {
     }
     this.pick=p;this.maps.selected=p
     const launch=p.vehicle?vehicleNames[p.vehicle]+' 탑승':'바로 이동'
-    el('selected').innerHTML='<div><div class="kicker">HWASUN-EUP</div><h2>'+escapeText(p.name)+'</h2><p>'+formatDistance(distance(this.p,p))+' · '+this.j.visited.size+'/'+this.j.places.length+'곳 방문</p></div><div class="buttons">'+btn('길 안내','navigate',!p.vehicle)+btn(launch,'travel',!!p.vehicle)+'</div>'
+    const area=p.id==='bu505'?buyeong505.building:'HWASUN-EUP'
+    el('selected').innerHTML='<div><div class="kicker">'+escapeText(area)+'</div><h2>'+escapeText(p.name)+'</h2><p>'+formatDistance(distance(this.p,p))+' · '+this.j.visited.size+'/'+this.j.places.length+'곳 방문</p></div><div class="buttons">'+btn('길 안내','navigate',!p.vehicle)+btn(launch,'travel',!!p.vehicle)+'</div>'
     const scroll=el('placeList').scrollTop
     el('placeList').innerHTML=(this.j.target?btn('경로 해제','cancel'):'')+this.j.places.map(q=>'<button data-place="'+q.id+'" class="'+(q===p?'active':'')+'"><span>'+(this.j.visited.has(q.id)?'✓ ':'')+escapeText(q.name)+'</span><small>'+formatDistance(distance(this.p,q))+'</small></button>').join('')
     el('placeList').scrollTop=scroll
@@ -554,13 +558,14 @@ export class UI {
     if(this.frame++%3===0){
       this.trainingHUD()
       const r=g.world.streetAt(p,25,true)
-      const ri=g.world.village(p.x,p.z)
-      write('village','화순읍 · '+ri)
+      const nearHome=nearBuyeong505(g.world,p)
+      write('village',nearHome?buyeong505.building:'화순읍 · '+g.world.village(p.x,p.z))
       const church=Math.hypot(p.x+159,p.z-633)<37
       const office=Math.hypot(p.x-585,p.z+493)<37
       write('road',p.flight?.mode==='park'||!p.flight&&onPark(p.x,p.z)?parkPlace.name:
         p.flight?.mode==='loop'||p.fall?.loop?'360° 루프':p.demo?'로드스터 시연장':p.flight?.mode==='ramp'?'수직 램프':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
-        church?'나눔의교회':office?'화순군청':onField(p.x,p.z)?p.type==='tank'&&g.cannon.range.near(p)?'탱크 표적장':'산악 비행장':
+        church?'나눔의교회':office?'화순군청':nearHome?buyeong505.name:
+        onField(p.x,p.z)?p.type==='tank'&&g.cannon.range.near(p)?'탱크 표적장':'산악 비행장':
         onSkidpad(p.x,p.z)?'드리프트 연습장':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
       const now=[940,1125,1275,1015][g.weather]+Math.floor(time/12)%30
       write('clock',pad(Math.floor(now/60))+':'+pad(now%60))

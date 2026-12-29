@@ -1,6 +1,6 @@
 // Named apartment footprints in Hwasun-eup. See docs/apartments.md.
 // Coordinates are the footprint's bounds centre in game metres, then tower and floor count.
-import {clamp, inRing, ringsDistance} from './math.js'
+import {clamp, distance, inRing, ringsDistance} from './math.js'
 import {tint} from './mesh.js'
 import {roof} from './architecture.js'
 import {HANYANG,hanyang} from './hanyang.js'
@@ -8,6 +8,17 @@ import {HANYANG,hanyang} from './hanyang.js'
 const MIR='미륭타운', YU3='유창허니문3차', YU2='유창허니문2차'
 const BU2='화순부영2차', CHEONG='화순청전아파트', BU1='화순부영1차', BU3='화순부영3차'
 const BU5='화순부영5차', BU6='화순부영6차', KUM='화순금호타운'
+// In-game name and the centre of the 505 gable facing Gwangdeok-ro.
+export const buyeong505={name:'하얀이집',building:'부영5차 505동',x:1152.2,z:-250.05}
+export function nearBuyeong505(world,p){
+  const d=distance(p,buyeong505)
+  if(d<24)return true
+  // Follow the 75 m footprint around the courtyard without including 506 next door.
+  if(d>85)return false
+  const b=world.hitBuilding(p.x,p.z,5)
+  return b?.complex===BU5&&b.number===505
+}
+
 /** @type {[string,number[][]][]} */
 const blocks=[
   [HANYANG,[[41.4,741.8,101,15],[-8.9,751.9,102,14],[-79.5,750.5,103,15],
@@ -127,6 +138,24 @@ function miryungEast(f,b,label) {
   label(103,t*8.52,2.96,chalk,ink,w*.782)
 }
 
+function homePlaque(f,sign){
+  const {box,p,panel,mesh}=f,blue='#214457',cream='#fff6dc',gold='#f1bb64'
+  // A shallow metal frame and a pitched-roof motif matching the map marker.
+  const y=4.95,x=-3.03,front=.36
+  box(0,y,.12,8.8,2.42,.24,blue)
+  const face=(u,h)=>p(u,y+h,front)
+  sign(face(-2.14,-1.02),face(4.2,-1.02),face(4.2,1.02),face(-2.14,1.02),buyeong505.name,blue,cream,true)
+  mesh.quad(face(x-.84,0),face(x,.63),face(x,.86),face(x-.84,.23),gold)
+  mesh.quad(face(x,.63),face(x+.84,0),face(x+.84,.23),face(x,.86),gold)
+  for(const d of [-1,1]){
+    panel(x+d*.61-.085,x+d*.61+.085,y-.68,y+.06,front,cream)
+    panel(-4.4,4.4,y+d*1.16-.05,y+d*1.16+.05,front,gold)
+    panel(d*4.35-.05,d*4.35+.05,y-1.11,y+1.11,front,gold)
+  }
+  panel(x-.69,x+.69,y-.68,y-.51,front,cream)
+  panel(x-.16,x+.16,y-.26,y+.06,front,gold)
+}
+
 function endWall(f,b,colors,sign) {
   const {width:w,p,panel}=f,{complex:c,number:n,height:H}=b
   const {wall,ink,base}=colors,edge=w/2
@@ -197,7 +226,8 @@ function endWall(f,b,colors,sign) {
     if(n){
       label(n,H*.68,Math.min(2.65,H*.14),wall,ink,span*.62)
       label(n,H*.215,Math.min(2.8,H*.14),wall,ink,span*.64)
-      if(c===BU5&&west)label(name,H*.10,1.75,base,'#244152',span*.82)
+      if(c===BU5&&n===505)homePlaque(f,sign)
+      else if(c===BU5&&west)label(name,H*.10,1.75,base,'#244152',span*.82)
     }
   }else if(n){
     label(n,H*.815,2.32)

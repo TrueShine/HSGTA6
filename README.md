@@ -2,7 +2,7 @@
 
 **[hsgta6.j1n.uk에서 바로 플레이](https://hsgta6.j1n.uk/)**
 
-전남광주통합특별시 화순군 화순읍을 자유롭게 탐험하는 3D 웹 게임입니다. 지도를 누르거나 31개 주요 지점에서 출발지를 골라 보세요. 처음에는 검은색 2021년형 K5로 출발합니다. 차고에서 K5를 꾸며 저장하면 다음 접속 때도 같은 도색과 부품으로 시작합니다. 산악 연습장 세 곳에서는 각 코스에 맞는 기체나 탱크에 바로 탑승합니다. 차가 들어갈 수 없는 곳을 고르면 가까운 도로로 안내합니다.
+전남광주통합특별시 화순군 화순읍을 자유롭게 탐험하는 3D 웹 게임입니다. 지도를 누르거나 32개 주요 지점에서 출발지를 골라 보세요. 처음에는 검은색 2021년형 K5로 출발합니다. 차고에서 K5를 꾸며 저장하면 다음 접속 때도 같은 도색과 부품으로 시작합니다. 산악 연습장 세 곳에서는 각 코스에 맞는 기체나 탱크에 바로 탑승합니다. 차가 들어갈 수 없는 곳을 고르면 가까운 도로로 안내합니다.
 
 **[화순 스턴트 파크](https://hsgta6.j1n.uk/?place=stunt)** · **[K5 튜닝](https://hsgta6.j1n.uk/?place=stunt&menu=tuning)** · **[M4로 배럴 롤](https://hsgta6.j1n.uk/?place=stunt&lane=roll&car=m4)**
 
@@ -38,7 +38,7 @@
 
 ## 출발지 바로가기
 
-[화순부영5차 503동 앞](https://hsgta6.j1n.uk/?place=bu5) · [한양립스 105동 서쪽 입구](https://hsgta6.j1n.uk/?place=lips105) · [화순농협 서부지점](https://hsgta6.j1n.uk/?place=nonghyup) · [경찰차로 운전연습장 출발](https://hsgta6.j1n.uk/?place=practice&car=police)
+[화순부영5차 503동 앞](https://hsgta6.j1n.uk/?place=bu5) · [부영5차 505동 하얀이집](https://hsgta6.j1n.uk/?place=bu505) · [한양립스 105동 서쪽 입구](https://hsgta6.j1n.uk/?place=lips105) · [화순농협 서부지점](https://hsgta6.j1n.uk/?place=nonghyup) · [경찰차로 운전연습장 출발](https://hsgta6.j1n.uk/?place=practice&car=police)
 
 [광덕로](https://hsgta6.j1n.uk/?place=gwang) · [한양립스](https://hsgta6.j1n.uk/?place=hanyang) · [나눔의교회](https://hsgta6.j1n.uk/?place=nanum) · [화보로 고가 위](https://hsgta6.j1n.uk/?place=flyover) · [오성로 고가 아래](https://hsgta6.j1n.uk/?place=underpass) · [화순군청](https://hsgta6.j1n.uk/?place=office)
 

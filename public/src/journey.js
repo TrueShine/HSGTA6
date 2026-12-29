@@ -5,6 +5,7 @@ import {loopStart} from './loop.js'
 import {fieldPlaces} from './airfield.js'
 import {parkPlace} from './stunt-park.js'
 import {garagePreferences} from './tuning.js'
+import {buyeong505} from './apartments.js'
 
 const storeEntrance={x:-216,z:822,heading:0,lift:0}
 const westGate={x:-182.76,z:731.2,heading:0,lift:0}
@@ -19,6 +20,7 @@ const PLACES=[
   ['seoyang','서양로 벌고천 방면',126.9777198,35.0524461,4],
   ['gyori','교리IC 진입로',126.9771484,35.0659040,4],
   ['bu5','화순부영5차',126.99239,35.06285,3],
+  ['bu505',buyeong505.name,126.99244,35.06236,3],
   ['post','화순우체국',126.99075,35.06072,3],
   ['office','화순군청',126.9862989,35.0642545,1],
   ['market','화순 고인돌시장',126.98357,35.05951,2],
@@ -33,7 +35,7 @@ const PLACES=[
   ['east','수만리 양떼목장',127.012589,35.094433,1]
 ]
 
-export const landmarkViews={bu5:{x:1154,z:-296},nonghyup:{x:-215,z:797},lips105:{x:-156,z:705},hanyang:{x:-47,z:757},nanum:{x:-159,z:633},office:{x:585,z:-493}}
+export const landmarkViews={bu5:{x:1154,z:-296},bu505:buyeong505,nonghyup:{x:-215,z:797},lips105:{x:-156,z:705},hanyang:{x:-47,z:757},nanum:{x:-159,z:633},office:{x:585,z:-493}}
 const sameLevel=(a,b)=>Math.abs((a.lift||0)-(b.lift||0))<2.6
 export const formatDistance=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km'
 export function clockText(s){
@@ -191,7 +193,7 @@ export class Journey {
     this.visitTime-=dt
     if(this.visitTime<=0){
       this.visitTime=.5
-      for(const p of this.places)if(!this.visited.has(p.id)&&distance(p,player)<(p.id==='nonghyup'||p.id==='seoyang'?12:38)&&sameLevel(p,player)){
+      for(const p of this.places)if(!this.visited.has(p.id)&&distance(p,player)<(p.id==='nonghyup'||p.id==='seoyang'||p.id==='bu505'?12:38)&&sameLevel(p,player)){
         this.visited.add(p.id);this.save()
         if(!this.target&&p.id!=='gwang')this.emit('visit',p.name+' · '+this.visited.size+' / '+this.places.length+' 방문')
       }
