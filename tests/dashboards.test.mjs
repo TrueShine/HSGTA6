@@ -7,7 +7,7 @@ import {driverEye} from '../public/src/seat-fit.js'
 import {modelIds,designFor} from '../public/src/cabin-design.js'
 import {monitor} from '../public/src/dash-art.js'
 import {isSpecial} from '../public/src/fleet.js'
-import {ID} from '../public/src/math.js'
+import {ID,inRing} from '../public/src/math.js'
 import {Mesh} from '../public/src/mesh.js'
 
 const vehicle=id=>({...garageCar(id,'#b16533'),speed:17,steer:0})
@@ -73,6 +73,29 @@ test('production cockpit includes a clear road, rear glass, live cluster, two si
     for(const m of [46,48,51])assert.ok(mats.has(m),type+' material '+m)
     assert.equal(mats.has(47),type!=='f40',type+' navigation')
     assert.ok(driverEye(type,spec).every(Number.isFinite))
+  }
+})
+
+test('low driving positions cannot see the road through either front wheel well',()=>{
+  const {a}=renderer()
+  for(const type of ['revuelto','aventador','sf90','roadster','mclaren','nevera']){
+    const spec=specs[type],[x,y,z]=driverEye(type,spec)
+    a.cockpit(vehicle(type),ID)
+    const {f,count}=a.interior.parts[2],faces=[]
+    // Project the actual clipped bonnet from the eye, before any dashboard
+    // or hands can hide a missing section of the inner wing.
+    for(let i=0;i<count*6;i+=18){
+      const triangle=[]
+      for(let j=i;j<i+18;j+=6){
+        const depth=z-f[j+2]
+        triangle.push((f[j]-x)/depth,(y-f[j+1])/depth)
+      }
+      faces.push(triangle)
+    }
+    for(const side of [-1,1])for(const down of [.255,.27,.285]){
+      const ray=(side*spec.width*.42-x)/1.22
+      assert.ok(faces.some(tri=>inRing(tri,ray,down)),type+' arch '+side+' at '+down)
+    }
   }
 })
 

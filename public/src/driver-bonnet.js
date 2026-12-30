@@ -1,5 +1,5 @@
 import {Mesh} from './mesh.js'
-import {pose} from './math.js'
+import {clamp,pose} from './math.js'
 import {finishNormals} from './finish.js'
 import {cabinFit,driverEye} from './seat-fit.js'
 
@@ -22,7 +22,10 @@ function clipAtCowl(points,limit){
 
 export function driverBonnet(type,spec,body){
   const [x,y,z]=driverEye(type,spec)
-  const near=Math.min(z-.92,(cabinFit(type)?.front??-spec.length*.257)-.025)
+  const screen=(cabinFit(type)?.front??-spec.length*.257)-.025
+  // The screen foot on cab-forward sports cars can lie beyond the
+  // driver's rendered A-pillars. Continue the wings under those pillars.
+  const near=clamp(screen,z-1.22,z-.92)
   const {f,u}=body,deck=new Mesh()
   let tangent=1
   for(let i=0;i<body.count*6;i+=18){
@@ -36,6 +39,14 @@ export function driverBonnet(type,spec,body){
     if(points.some(p=>y-p[1]<.063*(z-p[2])))continue
     if(mat===1)for(const p of points)tangent=Math.min(tangent,(p[1]-y)/(p[2]-z))
     for(let j=2;j<points.length;j++)deck.tri(points[0],points[j-1],points[j],u[i+4],mat)
+    // Seal the cut at the foot of the screen. With a very low seat the
+    // open back of a wheel arch otherwise exposes the road below the wing.
+    if(Math.max(f[i+2],f[i+8],f[i+14])<near)continue
+    const [a,b]=points.filter(p=>p[2]===near)
+    const bottom=y-.55*(z-near)
+    if(!b||Math.abs(a[0]-b[0])<.0001||Math.min(a[1],b[1])<=bottom)continue
+    const [left,right]=a[0]<b[0]?[a,b]:[b,a]
+    deck.quad(left,[left[0],bottom,near],[right[0],bottom,near],right,'#252b30')
   }
   // Small eye-relief adjustment for very low seats. Preserve all the hood
   // creases instead of flattening tall points against the driver's sightline.
