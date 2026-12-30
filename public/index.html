@@ -9,6 +9,13 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="preload" href="/fonts/Pretendard-ExtraBold.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/game.css">
+  <link rel="modulepreload" href="/src/actors.js">
+  <link rel="modulepreload" href="/src/renderer.js">
+  <link rel="modulepreload" href="/src/fleet.js">
+  <link rel="modulepreload" href="/src/scenery.js">
+  <link rel="preload" href="/data/hwasun.json" as="fetch" crossorigin>
+  <link rel="preload" href="/data/elevation-meta.json" as="fetch" crossorigin>
+  <link rel="preload" href="/data/elevation.bin" as="fetch" crossorigin>
 </head>
 <body>
 <canvas id="game" tabindex="0" aria-label="화순읍 3D 게임 화면"></canvas>
@@ -268,7 +275,12 @@
     </div>
   </section>
 </div>
-<div id="loading"><div><div class="wordmark">HWASUN <em>DRIVE</em></div><div class="loadbar"></div><p id="message">화순읍을 불러오는 중입니다</p><button data-action="reload" hidden>다시 열기</button></div></div>
+<div id="loading"><div>
+  <div class="wordmark">HWASUN <em>DRIVE</em></div>
+  <div class="loadbar"></div>
+  <p id="message" role="status">화순읍을 불러오는 중입니다</p>
+  <a href="">다시 열기</a>
+</div></div>
 <dialog id="room" aria-labelledby="roomTitle">
   <div class="roomHead">
     <div><div class="roomMeta"><i></i>HWASUN ONLINE <b id="occupancy">최대 10명</b></div>
@@ -323,6 +335,7 @@
   <div class="chatFoot"><span id="chatIssue" role="status"></span><span id="chatSize"></span></div>
 </dialog>
 <noscript>이 게임은 JavaScript와 WebGL 2가 필요합니다.</noscript>
-<script type="module" src="/src/main.js"></script>
+<script type="module" src="/src/launch.js"></script>
+<script id="gameClient" type="module" src="/src/main.js"></script>
 </body>
 </html>

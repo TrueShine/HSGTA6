@@ -800,6 +800,5 @@ export class UI {
 export function bootError(error){
   console.error(error);el('loading').hidden=false
   el('message').textContent=error.message||'게임을 시작하지 못했습니다.'
-  const b=el('loading').querySelector('button')
-  b.hidden=false;b.onclick=()=>location.reload()
+  el('loading').classList.add('failed')
 }

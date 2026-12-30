@@ -137,7 +137,12 @@ canvas{display:block;touch-action:none;outline:none}
 .wordmark{font:800 italic 27px/.95 Barlow,Impact,sans-serif;letter-spacing:-.6px;color:white;white-space:nowrap}
 .wordmark em{color:var(--lime)}
 #loading .wordmark{font-size:clamp(45px,8vw,91px);letter-spacing:-2px}
-#loading button{border:1px solid white;border-radius:20px;padding:8px 20px}
+#loading #message{line-height:1.55;word-break:keep-all;overflow-wrap:anywhere;text-wrap:balance}
+#loading a{display:inline-block;color:white;text-decoration:none;border:1px solid #ffffff70;border-radius:22px;padding:11px 22px}
+#loading a:hover{border-color:var(--lime);color:var(--lime)}
+#loading:not(.failed) a{animation:showRetry 0s 15s backwards}
+@keyframes showRetry{from{visibility:hidden}to{visibility:visible}}
+#loading.failed .loadbar:after{animation:none;background:#ff9b70}
 .loadbar{width:100%;height:3px;border-radius:2px;background:#ffffff24;overflow:hidden;margin:26px 0 18px}
 .loadbar:after{content:'';display:block;height:100%;background:var(--lime);animation:loading 1s infinite alternate ease-in-out}
 @keyframes loading{from{transform:translateX(-86%)}to{transform:translateX(-3%)}}
