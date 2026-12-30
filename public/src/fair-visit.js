@@ -1,15 +1,19 @@
 import {fairRides,fairBoardSlot,fairCamera,fairSeat,onFair} from './fair.js'
 import {dragonHighlight,dragonRide} from './dragon.js'
 import {thrillRides,rideStart} from './thrill.js'
+import {bumperNumber,bumperRide} from './bumper.js'
+import {BumperGame,arenaFloor} from './bumper-visit.js'
+import {drawBumpers} from './bumper-art.js'
+import {paddockAnimals} from './paddock.js'
 import {distance,clamp,look} from './math.js'
 
 const el=id=>document.getElementById(id)
 const text=(id,value)=>{const e=el(id);if(e.textContent!==value)e.textContent=value}
 // Order is shared with numeric shortcuts and the online room's seat limits.
-export const attractions=[...fairRides,dragonRide,...thrillRides]
+export const attractions=[...fairRides,dragonRide,...thrillRides,bumperRide]
 const shortcuts=['kickflip','ramp','launch','loop']
 const visitArea=(p,pad=0)=>onFair(p.x,p.z,pad)
-const boardSlot=(w,ride,time,used)=>ride.seat?
+const boardSlot=(w,ride,time,used)=>ride.seat||ride===bumperRide?
   Array.from({length:ride.slots},(_,i)=>i).find(i=>!used.includes(i))??-1:fairBoardSlot(w,ride,time,used)
 const permitted=['room','mic','weather','sound','quality','photo','capture','fullscreen','pause','resume','camera']
 
@@ -19,6 +23,9 @@ export class FairVisit{
   constructor(game){
     this.g=game
     this.active=null
+    this.bumper=null
+    this.arena=arenaFloor(game.world)
+    game.online.onRink=cars=>this.bumper?.receive(cars)
     this.offset=(game.online.clockOffset||0)/1000
     this.time=Date.now()/1000+this.offset
     this.guests=[]
@@ -26,12 +33,21 @@ export class FairVisit{
   }
   available(){
     const {player:p,journey:j,games,rides}=this.g
-    return !p.riding&&!p.passenger&&!rides.pending&&!p.flight&&!p.demo&&!p.fall&&!p.wreck&&!p.roof&&
+    return !p.mount&&!p.fair&&!p.riding&&!p.passenger&&!rides.pending&&!p.flight&&!p.demo&&!p.fall&&!p.wreck&&!p.roof&&
       !games.mode&&!j.active&&!j.target&&Math.abs(p.lift)<1.5&&visitArea(p)&&Math.abs(p.speed)<3
   }
   action(key){
     const g=this.g
     if(this.active){
+      if(this.bumper&&key==='inviteBumper'){
+        if(!g.online.id)g.lobby.open()
+        else {
+          const url=new URL('?place=fair&ride=bumper&online=1',location.href).href
+          if(navigator.clipboard?.writeText)navigator.clipboard.writeText(url).then(()=>g.ui.toast('범퍼카 초대 링크를 복사했어요'),()=>window.prompt('친구에게 보낼 주소',url))
+          else window.prompt('친구에게 보낼 주소',url)
+        }
+        return true
+      }
       if(g.photo&&key!=='camera')return !['photo','pause','weather','capture'].includes(key)
       if(!g.paused&&key==='camera'){
         this.active.firstPerson=!this.active.firstPerson
@@ -51,9 +67,31 @@ export class FairVisit{
       const index=shortcuts.indexOf(key)
       const ride=index>=0?attractions[index]:attractions.find(r=>key==='ride-'+r.id)
       if(ride){this.board(ride);return true}
+      if(key==='ride-ranch'){this.ranch();return true}
       if(key==='fairCar'){this.returnToCar();return true}
     }
     return false
+  }
+  atRanch(){
+    const p=this.g.player
+    return p.walking&&!p.mount&&!p.fair&&!p.riding&&Math.abs(p.x-1015)<19&&Math.abs(p.z-1496)<12&&Math.abs(p.lift)<1.5
+  }
+  nearAnimal(){
+    if(!this.atRanch())return null
+    return paddockAnimals.find(a=>distance(a,this.g.player)<3.3)
+  }
+  ranch(){
+    const g=this.g,p=g.player
+    if(!this.available()||p.jump||p.impact||p.car?.wreck)return
+    if(!p.walking)p.interact()
+    if(!p.walking)return
+    const x=[1015,1013,1017,1011,1019,1009,1021,1007,1023,1005].find(x=>p.canStand(x,1486,g.online.peers))
+    if(x===undefined){g.ui.toast('목장 입구가 붐비고 있어요');return}
+    Object.assign(p,{x,z:1486,heading:Math.PI,speed:0,stride:0,strike:0,life:(p.life+1)%65536})
+    p.setHeight()
+    g.patrol.reset();g.input.clear();g.cam.mode=0;g.cam.snap(p);g.warp=true
+    el('toast').classList.remove('visible')
+    g.ui.updateControls();this.panel()
   }
   returnToCar(){
     const g=this.g,p=g.player
@@ -86,7 +124,10 @@ export class FairVisit{
     p.life=(p.life+1)%65536
     p.stride=p.strike=p.speed=p.lateral=p.throttle=p.vy=p.jump=0
     g.cam.mode=firstPerson?3:0;g.warp=true
-    this.seat(p,ride,slot,start)
+    if(ride===bumperRide){
+      this.bumper=new BumperGame(g,slot,this.arena)
+      p.pedal=p.steer=0;p.braking=false
+    }else this.seat(p,ride,slot,start)
     g.sound.play('waypoint')
     text('fairName',ride.name);text('fairView',firstPerson?'바깥 시점':'1인칭')
     el('toast').classList.remove('visible')
@@ -115,7 +156,7 @@ export class FairVisit{
       if('seat' in ride&&!(start>time-ride.duration&&start<=time+.5))continue
       this.guests.push({id:ride.id,slot:other.fairSlot,outfit:other.outfit,time,playerId:other.id,start})
     }
-    if(!a)return
+    if(!a||this.bumper)return
     if(a.ride.seat){
       a.start=rideStart(a.ride,time,a,this.guests)
       p.fairStart=Math.round(a.start*1000)
@@ -132,16 +173,29 @@ export class FairVisit{
     if(!g.paused&&!g.photo&&time-a.start>=a.ride.duration)this.exit()
   }
   positionGuests(){
+    this.bumper?.positionGuests()
     for(const guest of this.guests){
       const other=this.g.online.peers.get(guest.playerId)
       const ride=attractions[other?.fair-1]
-      if(ride?.id===guest.id)this.seat(other,ride,guest.slot,rideStart(ride,this.time,this.active,this.guests))
+      if(ride!==bumperRide&&ride?.id===guest.id)this.seat(other,ride,guest.slot,rideStart(ride,this.time,this.active,this.guests))
     }
+  }
+  drawCourt(actors,p,preview=false){
+    const cars=[]
+    if(!preview&&!this.bumper)for(const guest of this.g.online.peers.values()){
+      if(guest.ready&&guest.fair===bumperNumber)cars.push({...guest,slot:guest.fairSlot,hit:0})
+    }
+    drawBumpers(actors,this.g.world,p,this.arena,this.bumper?.models(this.active.firstPerson)||cars)
   }
   exit(){
     if(!this.active)return
     const g=this.g,p=g.player,{ride}=this.active
     this.active=null
+    if(this.bumper){
+      this.bumper=null
+      p.speed=p.pedal=p.steer=0;p.braking=false
+      g.online.lastChecked=-Infinity
+    }
     p.fair=0;p.fairSlot=0;p.fairStart=0;p.fairUp=null;p.lift=0
     p.life=(p.life+1)%65536
     const b=ride.board
@@ -168,6 +222,7 @@ export class FairVisit{
   }
   camera(aspect){
     const a=this.active
+    if(this.bumper)return this.bumper.camera(a.firstPerson,aspect,this.pan,this.tilt)
     const c=a.ride.camera?a.ride.camera(this.g.world,this.time-a.start,a.slot,a.firstPerson,aspect):
       fairCamera(this.g.world,a.ride,this.time,a.slot,a.firstPerson,aspect)
     if(!this.pan&&!this.tilt)return c
@@ -191,10 +246,25 @@ export class FairVisit{
   panel(){
     const a=this.active,p=this.g.player
     const near=!a&&this.available()
+    const ranch=near&&this.atRanch()
     el('fairTickets').hidden=!near
+    el('fairTickets').classList.toggle('atRanch',ranch)
     el('fairRide').hidden=!a
     el('hud').classList.toggle('fairRider',!!a)
+    el('hud').classList.toggle('bumperRider',!!this.bumper)
+    el('bumperInvite').hidden=!this.bumper
     if(near)el('fairCar').hidden=!p.walking||!p.car||!visitArea(p.car,8)||distance(p,p.car)<4
+    if(this.bumper){
+      const b=this.bumper
+      text('bumperInvite',b.id?'초대 링크 복사':'온라인 입장')
+      text('fairLeft',Math.round(p.speed*3.6)+' km/h · 충돌 '+b.hits+'회')
+      el('fairPhase').hidden=false
+      text('fairPhase',b.caption(document.documentElement?.classList.contains('touchControls')))
+      el('fairTime').style.transform='scaleX('+Math.min(p.speed/9.4,1)+')'
+      el('fairRide').classList.toggle('bumped',b.flash>.56)
+      return
+    }
+    el('fairRide').classList.remove('bumped')
     if(a){
       const left=Math.max(0,a.ride.duration-(a.time-a.start))
       const speed=a.status?Math.round(a.status.speed*3.6)+' km/h · ':''

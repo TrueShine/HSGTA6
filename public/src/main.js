@@ -10,8 +10,14 @@ import {Lobby,staggerSpawn} from './lobby.js'
 import {Challenges} from './challenges.js'
 import {RoomChat} from './chat.js'
 import {attractions,FairVisit} from './fair-visit.js'
+import {courtLampHeads,drawBumpers} from './bumper-art.js'
+import {previewAttraction,orbitView} from './showcase.js'
+import {Playback} from './playback.js'
+import {PhotoStudio} from './photo-studio.js'
+import {replayAvailable} from './replay.js'
 import {fairPlace} from './fair.js'
 import {drawFair} from './fair-art.js'
+import {drawFireworks} from './fair-fireworks.js'
 import {drawDragon} from './dragon-art.js'
 import {drawThrills} from './thrill.js'
 import {drawChicken} from './chicken-art.js'
@@ -28,7 +34,7 @@ import {drawRocketStage} from './rocket-display.js'
 import {enterShow,fireShow,shows} from './rocket-show.js'
 import {rocketBay,nearRocketPad,loopLine,westStart} from './rocket-pad.js'
 import {toggleFlight,airStart} from './flight.js'
-import {isAircraft,isConvertible,canLoop,specialFleet} from './fleet.js'
+import {isAircraft,isConvertible,isSpecial,canLoop,specialFleet} from './fleet.js'
 import {restoreBody} from './impact.js'
 import {drawSplash} from './splash.js'
 import {drawWreck} from './wreck-effects.js'
@@ -40,7 +46,10 @@ import {fieldPlaces,targetPad} from './airfield.js'
 import {drawField,FlightPractice} from './flight-practice.js'
 import {TargetRange} from './target-range.js'
 import {SharedRides} from './rides.js'
-import {drawStuntPark} from './stunt-art.js'
+import {mountTypes,mountAnimal,dismountAnimal} from './mounts.js'
+import {drawMount} from './mount-art.js'
+import {drawPaddock,paddockAnimals,paddockLampHeads} from './paddock.js'
+import {drawStuntPark,stuntLampHeads} from './stunt-art.js'
 import {parkPlace,parkStart,stuntLanes} from './stunt-park.js'
 import {canStunt,startTrick} from './stunt-drive.js'
 import {parkLane,parkRecords} from './stunt-panel.js'
@@ -48,8 +57,14 @@ import {parkLane,parkRecords} from './stunt-panel.js'
 class Game {
   constructor(world) {
     this.world=world;this.canvas=/** @type {HTMLCanvasElement} */(el('game'));this.atlas=new Atlas(el('countySymbol'))
-    this.ren=new Renderer(this.canvas,this.atlas)
-    this.weather=0;this.time=0;this.paused=false;this.photo=false;this.warp=true
+    this.ren=new Renderer(this.canvas,this.atlas,world)
+    const params=new URLSearchParams(location.search)
+    const preset=params.get('weather')||(!location.search?'sunset':'day')
+    this.weather=Math.max(0,skies.findIndex(s=>s.id===preset))
+    this.ren.light={...skies[this.weather]}
+    this.reduced=matchMedia('(prefers-reduced-motion: reduce)')
+    this.previewTime=this.previewAngle=this.previewLast=0
+    this.time=0;this.paused=false;this.photo=false;this.warp=true
     this.sound=new Sound()
     const emit=(event,text)=>this.event(event,text)
     this.finds=new Discoveries()
@@ -84,21 +99,31 @@ class Game {
     this.games=new Challenges(this)
     this.chat=new RoomChat(this)
     this.fair=new FairVisit(this)
+    this.playback=new Playback(this)
+    this.studio=new PhotoStudio(this)
+    this.ren.lights.rink=[...courtLampHeads(this.fair.arena),...paddockLampHeads(world),...stuntLampHeads(world)]
     this.input=new Input(this.canvas,a=>this.action(a),
       (dx,dy)=>{
+        if(this.playback.active){this.playback.drag(dx,dy);return}
+        if(this.ui.tab==='start'){
+          this.previewAngle+=dx*.005
+          this.preview=true
+          return
+        }
         if(this.paused)return
         if(this.fair.active)this.fair.drag(dx,dy)
-        else this.cam.drag(dx,dy,this.player.walking&&!this.player.riding)
+        else this.cam.drag(dx,dy,this.player.walking&&!this.player.mount&&!this.player.riding)
       })
     this.canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.paused=true;bootError(new Error('그래픽 연결이 끊겼습니다. 다시 열어 주세요.'))})
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){this.input.clear();this.sound.update({paused:true})}
       this.last=performance.now()
     })
-    const params=new URLSearchParams(location.search)
     const show=params.get('show')
+    const mount=params.get('mount')
     const car=params.get('car')||(show==='loop'?'roadster':null)
-    const point=show==='loop'?'loop':params.get('place')||(isAircraft(car)?'practice':null)
+    const lap=params.get('play')==='lap'
+    const point=lap?'practice':show==='loop'?'loop':params.get('place')||(isAircraft(car)?'practice':Object.hasOwn(mountTypes,mount)?'fair':null)
     const entry=this.journey.places.find(p=>p.id===point)
     if(entry&&car==='police'){
       Object.assign(this.player,garageCar(car,null),{tune:0,registration:platePreferences.get(car)??registrationFor(car)})
@@ -109,10 +134,12 @@ class Game {
       Object.assign(this.player,garagePreferences.get(car))
       this.player.registration=platePreferences.get(car)??registrationFor(car,this.player.route)
     }
-    if(entry?.id==='fair'){
+    if(lap)this.journey.start('practice')
+    else if(entry?.id==='fair'){
       this.visit(entry)
       const ride=attractions.find(r=>r.id===params.get('ride'))
       if(ride)this.fair.board(ride,params.get('online')==='1'?null:params.get('section'))
+      else if(params.get('ride')==='ranch'||Object.hasOwn(mountTypes,mount))this.fair.ranch()
     }else if(entry?.id==='stunt')this.startPark(stuntLanes.find(l=>l.key===params.get('lane')))
     else if(entry&&'vehicle' in entry){
       const base=entry.id==='airfield'&&car==='helicopter'?fieldPlaces.find(p=>p.vehicle===car):entry
@@ -124,6 +151,7 @@ class Game {
     else if(isAircraft(this.player.type)){this.player.teleport(airStart(car));this.cam.snap(this.player)}
     else if(entry?.id==='loop'&&canLoop(this.player.type))this.startLoop(params.get('reverse')==='1')
     else if(entry&&entry.id!=='gwang')this.journey.travel(entry)
+    if(entry&&!this.player.fair&&Object.hasOwn(mountTypes,mount))this.saddle(mount,entry.id==='fair')
     this.last=performance.now();this.frame=this.frame.bind(this)
     if(entry||this.player.demo)this.draw(1/60)
     else {this.ui.open('start');this.previewScene();this.lobby.check()}
@@ -134,6 +162,27 @@ class Game {
     else if(params.get('menu')==='wardrobe')this.ui.open('wardrobe')
     else if(params.get('menu')==='tuning'){this.ui.open('garage');this.ui.workshop(true)}
     requestAnimationFrame(this.frame)
+  }
+  saddle(kind,atRanch=false){
+    const p=this.player,u=this.ui,spec=mountTypes[kind]
+    if(!spec||this.games.mode||this.rides.pending||p.riding||p.passenger||p.fair||p.jump||p.impact)return
+    if(u.tab)u.close()
+    const target=atRanch&&paddockAnimals.find(a=>a.mount===kind)
+    const before={x:p.x,z:p.z,heading:p.heading}
+    if(target&&p.walking){
+      const spot=[0,1.4,-1.4,2.8,-2.8].find(dx=>p.canStand(target.x+dx,target.z,this.online.peers))
+      if(spot===undefined){u.toast('근처에 빈 공간이 없어요');return}
+      p.x=target.x+spot;p.z=target.z;p.heading=target.heading;p.setHeight()
+    }
+    if(!mountAnimal(p,kind)){
+      if(target){Object.assign(p,before);p.setHeight()}
+      u.toast('넓고 평평한 곳에서 멈춘 뒤 타세요');return
+    }
+    if(this.journey.active)this.journey.clear()
+    this.input.clear();this.cam.mode=0;this.cam.snap(p);this.warp=true
+    this.online.lastChecked=-Infinity
+    u.updateControls();this.sound.play('hoof')
+    u.toast(spec.name+' 탑승 · '+(document.documentElement.classList.contains('touchControls')?'달리기 버튼을 길게 누르세요':'Shift 달리기 · Space 점프 · F 내리기'))
   }
   event(event,text){
     if(!this.ui)return
@@ -166,7 +215,7 @@ class Game {
     }else if(event==='finishFlight')this.sound.play('finish')
     else if(['waypoint','visit','arrive','nav','targetHit'].includes(event))this.sound.play('waypoint')
     else this.sound.play(event,p.speed)
-    if(text)this.ui.toast(text)
+    if(text&&!(event==='waypoint'&&this.journey?.active?.id==='practice'))this.ui.toast(text)
   }
   visit(place,spot=null){
     const p=this.player
@@ -255,12 +304,33 @@ class Game {
   }
   action(a){
     const u=this.ui,p=this.player,j=this.journey
+    if(this.studio.active){
+      if(a==='capture'){this.capture=true;return}
+      if(a==='pause'||a==='photo'||a==='replay'){this.studio.close();return}
+      if(a!=='camera'&&(a!=='weather'||this.playback.active))return
+    }
+    if(this.playback.active&&a==='studio'){this.studio.open();return}
+    if(this.playback.active){this.playback.action(a);return}
+    if(a==='replay'){this.playback.open();return}
     if(a==='chat'){this.chat.open();return}
     if(this.chat.dialog.open)return
     if(a==='room'){this.lobby.open();return}
     if(a==='mic'){this.lobby.quick();return}
     if(this.lobby.dialog.open||this.fair.action(a))return
     if(this.rides.pending&&!['pause','resume','map','wardrobe','sound','quality','weather','fullscreen'].includes(a))return
+    if(a==='saddle'&&u.tab==='garage'&&u.animal){this.saddle(u.animal);return}
+    if(a.startsWith('animal-')&&!this.paused&&this.fair.atRanch()){
+      this.saddle(a.slice(7),true);return
+    }
+    if(p.mount){
+      if(a==='interact'&&!this.paused&&!this.photo){
+        if(!dismountAnimal(p)){u.toast('땅에 닿은 뒤 내려 주세요');return}
+        this.input.clear();this.cam.mode=0;this.cam.snap(p);u.updateControls()
+        this.online.lastChecked=-Infinity
+        u.toast(document.documentElement.classList.contains('touchControls')?'내 차 복귀 · 일시정지에서 도로 복귀를 누르세요':'도보 탐색 · R 키로 내 차 복귀');return
+      }
+      if(['flip','attack','cannon','flight','canopy','hail','horn'].includes(a))return
+    }
     if(p.riding){
       if(a==='interact'&&!this.paused){this.rides.interact(null);return}
       if(a==='camera'&&!this.paused){
@@ -310,17 +380,22 @@ class Game {
       this.startShow('kickflip');return
     }
     if(u.tab==='start'){
+      if(a==='wideMap'||a==='pause'&&u.largeMap){u.expandMap();return}
+      if(a==='skyBack'||a==='skyNext'||a==='weather'){
+        this.weather=(this.weather+(a==='skyBack'?-1:1)+skies.length)%skies.length
+        if(this.reduced.matches)this.ren.light={...skies[this.weather]}
+        u.weather();this.preview=true;return
+      }
       if(a==='depart'){
+        if(u.mode.id==='lap'){u.close();j.start('practice');return}
         if(u.pick.id!=='gwang')this.visit(u.pick,u.spawn)
-        u.close();this.warp=true;this.draw(1/60)
+        u.close()
+        if(u.mode.id==='ranch')this.fair.ranch()
+        else if(['bumper','dragon'].includes(u.mode.id))this.fair.board(attractions.find(r=>r.id===u.mode.id))
+        this.warp=true;this.draw(1/60)
         return
       }
       if(!['center','zoomin','zoomout','fit'].includes(a))return
-    }
-    if(this.photo){
-      if(a==='capture'){this.capture=true;return}
-      if(a==='photo'||a==='pause'){this.photo=false;el('photo').hidden=true;el('hud').hidden=false;return}
-      if(a!=='weather'&&a!=='camera')return
     }
     if(a==='pause'&&u.tab==='garage'&&u.customizing){u.workshop(false);return}
     if(a==='pause'||a==='resume'){if(this.paused)u.close();else u.open('pause');return}
@@ -338,7 +413,7 @@ class Game {
     }
     if(a==='weather'){this.weather=(this.weather+1)%skies.length;u.weather();u.toast(skies[this.weather].name);return}
     if(a==='photo'){
-      u.close();this.photo=true;el('hud').hidden=true;el('photo').hidden=false;return
+      this.studio.open();return
     }
     if(a==='fullscreen'){
       if(document.fullscreenElement)document.exitFullscreen()
@@ -350,7 +425,7 @@ class Game {
       try{localStorage.setItem('hs-drive-patrol',this.patrol.enabled?'on':'off')}catch{}
       u.settings();return
     }
-    if(a==='quality'){this.ren.quality=1-this.ren.quality;this.ren.scale=this.ren.quality?1:.76;u.settings();return}
+    if(a==='quality'){this.ren.quality=1-this.ren.quality;this.ren.budget.tier=0;this.ren.budget.reset();u.settings();return}
     if(a==='navigate'){
       if(p.demo)this.leaveShow()
       j.goTo(u.pick);u.close();return
@@ -433,6 +508,8 @@ class Game {
     }
     if(a==='interact'){
       const local=p.walking?p.nearCar():null
+      const animal=this.fair.nearAnimal()
+      if(animal&&!local){this.saddle(animal.mount,true);return}
       if(p.walking&&this.rides.interact(local))return
       if(p.walking&&!local){
         if(j.target||distance(p,p.car)<22)u.toast('내 차까지 '+Math.round(distance(p,p.car))+' m · 문 옆에서 탑승')
@@ -460,12 +537,18 @@ class Game {
   }
   // The start screen and garage reuse the real scene, lighting, plates and vehicle
   // meshes. This pass never teleports the player or advances traffic/mission time.
-  previewScene(){
+  previewScene(now=performance.now()){
+    this.ren.fullFrame=true
+    const force=this.preview
     this.preview=false
     if(this.ui.tab==='wardrobe')return previewOutfit(this)
     const u=this.ui,start=u.tab==='start',base=this.player
-    const canvas=/** @type {HTMLCanvasElement} */(el(start?'startScene':'garageScene'))
+    const canvas=start?this.canvas:/** @type {HTMLCanvasElement} */(el('garageScene'))
     if(!canvas?.clientWidth||!canvas.clientHeight)return
+    const dt=start?clamp((now-this.previewLast)*.001,0,.08):1/60
+    this.previewLast=now
+    if(start&&!this.reduced.matches)this.previewTime+=dt
+    const t=start?this.previewTime:this.time
     const p=start?{...u.spawn,type:base.type,patrol:base.patrol,color:base.color,registration:base.registration}:
       {...(base.walking?base.car:base),...garageCar(u.vehicle,u.color),registration:u.number,route:'220',destination:'주도리',damage:[],smoking:false,roof:null,fall:null,wreck:null,taxi:false,canopy:u.vehicle===base.type?base.canopy:0}
     p.outfit=base.outfit
@@ -476,18 +559,24 @@ class Game {
       {...garageCar(u.vehicle,u.color),flight:null,demo:null,wing:0})
     p.y=this.world.height(p.x,p.z)+(p.lift||0)
     const aspect=canvas.clientWidth/canvas.clientHeight
-    canvas.width=start?800:clamp(Math.round(canvas.clientWidth*2),560,1152)
-    canvas.height=Math.round(canvas.width/aspect)
+    const animal=!start&&u.animal
+    if(animal)Object.assign(p,{walking:true,mount:animal,speed:0,phase:0,steer:0})
+    if(start)this.ren.resize()
+    else{
+      canvas.width=clamp(Math.round(canvas.clientWidth*2),560,1152)
+      canvas.height=Math.round(canvas.width/aspect)
+    }
     const special=start?u.pick.id:''
     const convertible=isConvertible(p.type)
     const target=landmarkViews[special]
     const baseView=start&&!!u.pick.vehicle
     const road=baseView||['flyover','underpass','ramp','exit','seoyang','gyori','practice','loop','stunt'].includes(special)
     let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+(convertible?-.92:.75)
-    const length=specialFleet[p.type]?.span??(p.type==='tank'?9.8:specs[p.type].length)
-    const height=specs[p.type].height||({bus:3.23,truck:2.06,suv:1.74}[p.type]||1.50)
+    const length=animal?animal==='pig'?2.04:3.21:specialFleet[p.type]?.span??(p.type==='tank'?9.8:specs[p.type].length)
+    const height=animal?mountTypes[animal].saddle+.93:specs[p.type].height||({bus:3.23,truck:2.06,suv:1.74}[p.type]||1.50)
     const distanceToCar=baseView?1.42*length:target?8.4:road?8.7:Math.max(5.4,1.47*length)
     if(baseView)yaw+=p.type==='helicopter'?.47:.18
+    if(start)yaw+=this.previewAngle+Math.sin(t*.197)*(road||target?.062:.37)
     for(const offset of [0,-1.5,-.75,Math.PI]){
       const x=p.x-Math.sin(yaw+offset)*distanceToCar,z=p.z+Math.cos(yaw+offset)*distanceToCar
       if(!this.world.hitBuilding(x,z,.4,p.y+2)){yaw+=offset;break}
@@ -496,68 +585,98 @@ class Game {
     // through the camera. p is a copy. The driver's pose is untouched.
     if(!start){
       // Face the driver's door towards the viewer, retaining any manual rotation.
-      p.heading=yaw-Math.PI-(convertible?-.98:.82)-u.garageAngle
+      p.heading=yaw-Math.PI-(animal?1.19:convertible?-.98:.82)-u.garageAngle
       p.steer=p.roll=p.pitch=0
     }
-    const fx=Math.sin(yaw),fz=-Math.cos(yaw),d=distanceToCar
+    const d=distanceToCar
     const aim=!start?height*.43+.045:special==='bu5'||special==='bu505'?3.6:target?2.9:road?1.8:p.type==='bus'?1.54:.93
     const high=!start?aim+length*(convertible?.285:.152):baseView?6.2:target?1.98:road?3.15:p.type==='bus'?3.25:2.08
     const garageFov=2*Math.atan(Math.max(height*.82,length*.206,length*.655/aspect)/d)
-    const c={fx,fz,eye:[p.x-fx*d,p.y+high,p.z-fz*d],target:[p.x,p.y+aim,p.z],
-      fov:!start?garageFov:target?1.06:road?.89:Math.max(.40,2*Math.atan(1.32*length/(2*aspect*d)))}
-    this.ground.update(p,true)
+    const feature=start&&previewAttraction(u.mode.id,p,this.world,this.fair.arena,t,aspect,this.previewAngle)
+    const hero=start&&!road&&!target
+    const fov=!start?garageFov:target?1.06:road?.89:2*Math.atan(Math.max(height*.98,length*.698/aspect)/d)
+    const framing=hero?height*.55-clamp((315-canvas.clientHeight)/240,0,.31):aim
+    const c=feature?.view||orbitView(p,yaw,d,hero?1.38+.28*Math.sin(t*.247):high,framing,fov)
+    this.ground.update(p,force)
     this.ground.draw(c)
-    this.scenery.update(c,p,true)
+    this.scenery.update(c,p,force)
     drawRocketStage(this.actors,p)
     drawField(this.actors,p)
-    drawStuntPark(this.actors,p,this.time)
-    drawFair(this.actors,this.world,p,this.fair.time)
-    drawThrills(this.actors,this.world,p,this.fair.time)
-    drawDragon(this.actors,this.world,p,this.fair.time,null,[],c)
-    drawChicken(this.actors,this.world,p,this.time)
+    drawStuntPark(this.actors,p,t)
+    drawFair(this.actors,this.world,p,t)
+    if(start)drawFireworks(this.actors,p,t+(u.mode.id==='bumper'?8.32:2.46),this.ren.light,this.ren.quality)
+    if(feature?.cars)drawBumpers(this.actors,this.world,p,this.fair.arena,feature.cars)
+    else this.fair.drawCourt(this.actors,p,true)
+    drawPaddock(this.actors,this.world,p)
+    drawThrills(this.actors,this.world,p,t)
+    drawDragon(this.actors,this.world,p,feature?.time??t,feature?.active,[],c)
+    drawChicken(this.actors,this.world,p,t)
     if(baseView&&p.type==='tank')this.cannon.range.draw(this.actors,p)
-    this.actors.vehicle(p,true,0,convertible)
-    this.ren.render(c,p,this.time,this.weather,1/60,canvas)
-    canvas.getContext('2d').drawImage(this.canvas,0,0)
+    if(animal)drawMount(this.actors,this.world,p)
+    else if(feature?.ghost){
+      this.actors.vehicle(p,true)
+      this.actors.ghost(feature.ghost,p,c)
+    }
+    else if(!feature)this.actors.vehicle(p,true,0,convertible||p.type==='sport')
+    this.ren.render(c,p,t,this.weather,dt,canvas)
+    if(!start)canvas.getContext('2d').drawImage(this.canvas,0,0)
   }
-  draw(dt) {
-    const me=this.player,p=this.rides.host||me,r=this.ren,c=this.cam
-    if(this.fair.active){
+  draw(dt,clip=null) {
+    const me=clip?.player||this.player,p=clip?.player||this.rides.host||me,r=this.ren,c=clip?.camera||this.cam
+    const time=clip?.time??this.time,traffic=clip||this.traffic
+    const fairTime=clip?.fairTime??this.fair.time,guests=clip?.guests||this.fair.guests
+    const ride=clip?null:this.fair.active
+    if(ride){
       const view=this.fair.camera(innerWidth/innerHeight)
       Object.assign(c,{seat:null,viewUp:null,yaw:Math.atan2(view.fx,-view.fz)},view)
-    }else c.update(p,dt,innerWidth/innerHeight)
+    }else if(!clip&&this.studio.active){
+      // Hold the framing without the live chase camera's shake or recenter.
+      const previous=c.dragTime
+      c.dragTime=1;c.follow(p,dt,innerWidth/innerHeight);c.dragTime=previous
+    }else if(!clip)c.update(p,dt,innerWidth/innerHeight)
     this.ground.update(p,this.warp)
     this.ground.draw(c)
     this.scenery.update(c,p,this.warp)
-    this.scenery.waterShow(p,this.time)
+    this.scenery.waterShow(p,time)
     drawRocketStage(this.actors,p)
     drawField(this.actors,p)
-    drawStuntPark(this.actors,p,this.time)
-    drawFair(this.actors,this.world,p,this.fair.time,this.fair.active,this.fair.guests)
-    drawThrills(this.actors,this.world,p,this.fair.time,this.fair.active,this.fair.guests)
-    drawDragon(this.actors,this.world,p,this.fair.time,this.fair.active,this.fair.guests,c)
-    this.school.draw(this.actors)
-    this.traffic.draw(this.actors,c,p)
-    this.online.draw(this.actors,c,me)
-    this.games.draw()
-    this.cannon.draw(this.actors)
+    drawStuntPark(this.actors,p,time)
+    drawFair(this.actors,this.world,p,fairTime,ride,guests)
+    drawFireworks(this.actors,p,fairTime,r.light,r.quality)
+    if(clip)drawBumpers(this.actors,this.world,p,this.fair.arena,clip.cars)
+    else this.fair.drawCourt(this.actors,p)
+    drawPaddock(this.actors,this.world,p)
+    drawThrills(this.actors,this.world,p,fairTime,ride,guests)
+    drawDragon(this.actors,this.world,p,fairTime,ride,guests,c)
+    this.traffic.draw(this.actors,c,p,traffic)
+    this.online.draw(this.actors,c,me,clip)
+    if(!clip&&this.journey.active?.id==='practice')this.actors.ghost(this.journey.ghost.pose,p,c)
+    if(clip)drawChicken(this.actors,this.world,p,time)
+    else{
+      this.school.draw(this.actors)
+      this.games.draw()
+      this.cannon.draw(this.actors)
+    }
     if(p.shower)this.actors.sparks(p.shower)
     drawSplash(this.actors,p)
-    drawWreck(this.actors,p.walking?p.car:p,this.time)
-    for(const list of [this.traffic.near,this.traffic.parked])for(const v of list){
-      if(v.smoking&&distance(p,v)<140)drawWreck(this.actors,v,this.time)
+    if(!p.walking||p.car)drawWreck(this.actors,p.walking?p.car:p,time)
+    for(const list of [traffic.near,traffic.parked])for(const v of list){
+      if(v.smoking&&distance(p,v)<140)drawWreck(this.actors,v,time)
     }
     let model=null
     if(me.walking&&me.car&&distance(me,me.car)<300)this.actors.vehicle(me.car,true,0,false)
     if(p.walking){
-      if(!p.fair&&(c.mode!==3||p.strike))this.actors.person(p,0,0,c.mode===3)
+      if(p.mount)drawMount(this.actors,this.world,p,c.mode===3)
+      else if(!p.fair&&(c.mode!==3||p.strike))this.actors.person(p,0,0,c.mode===3)
     }else if(c.seat){
+      if(!isSpecial(p.type))r.dashboard={end:r.objects.length,canvas:this.ui.maps.small,stamp:this.ui.maps.lastMini}
       this.actors.cockpit(p,c.seat)
     }else if(c.mode!==2||p.fall||p.wreck)model=this.actors.vehicle(p,true)
-    r.thrusters.update(p,model,this.time,this.warp)
-    r.skidmarks.update(this.world,p,this.time,this.warp)
-    r.dust.update(this.world,p,this.time,this.warp)
-    const matrix=r.render(c,p,this.time,this.weather,dt)
+    r.still=this.photo||this.reduced.matches
+    r.fullFrame=this.photo||this.capture
+    const effects=r.updateTrails(p,model,time,this.warp,clip)
+    const camera=this.studio.active?this.studio.compose(c,p):c
+    const matrix=r.render(camera,p,time,clip?.weather??this.weather,dt,null,effects)
     this.warp=false
     if(!this.photo){this.ui.update(matrix,this.time);this.lobby.draw(matrix)}
     if(this.capture){
@@ -571,11 +690,15 @@ class Game {
     }
   }
   frame(now){
-    const dt=clamp((now-this.last)*.001,.001,.09)
+    const frameTime=(now-this.last)*.001
+    if(this.warp||this.paused||this.photo||document.hidden)this.ren.budget.reset()
+    else this.ren.budget.tick(frameTime)
+    const dt=clamp(frameTime,.001,.09)
     this.last=now
     this.fair.update(Date.now()/1000)
     this.games.tick(now)
     const p=this.player,input=this.games.held?{forward:0,turn:0,footBrake:true}:this.input.read()
+    this.fair.bumper?.drive(dt,input)
     if(!this.paused&&!this.photo){
       this.time+=dt;this.cam.rear=input.rear
       this.traffic.update(this.rides.host||p,dt,this.time)
@@ -584,7 +707,7 @@ class Game {
         let left=dt
         while(left>0){
           const h=Math.min(1/60,left)
-          p.update(input,h,this.cam.yaw,this.weather===3?1:0);left-=h
+          p.update(input,h,this.cam.yaw,skies[this.weather].rain||0);left-=h
         }
         this.journey.update(dt)
       }
@@ -595,11 +718,21 @@ class Game {
     this.fair.positionGuests()
     this.rides.follow()
     const vehicle=this.rides.host||p
-    this.sound.update({speed:vehicle.speed,throttle:vehicle.throttle||0,skid:vehicle.skid||0,walking:vehicle.walking,rain:this.weather===3?1:0,
+    this.sound.update({speed:vehicle.speed,throttle:vehicle.throttle||0,skid:vehicle.skid||0,walking:vehicle.walking,rain:skies[this.weather].rain||0,
+      traffic:this.traffic.near,trafficPeers:this.online.peers,listener:vehicle,listenerYaw:Number.isFinite(this.cam.fx)?Math.atan2(this.cam.fx,-this.cam.fz):this.cam.yaw,
+      bumper:!!this.fair.bumper,cockpit:this.cam.mode===3&&!vehicle.walking,
+      glassTime:this.cam.seat&&!isSpecial(vehicle.type)&&this.ren.optics?.render?this.time:null,
+      fairTime:this.fair.time,light:this.ren.light,
       type:vehicle.type,train:this.fair.train,thrill:this.fair.thrill,flight:['loop','park'].includes(vehicle.flight?.mode)?null:vehicle.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
       siren:p.siren?1:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),this.online.siren||0)},dt)
-    if(!this.paused)this.draw(dt)
-    else if(this.preview)this.previewScene()
+    if(this.playback.active&&!replayAvailable(this))this.playback.close()
+    if(this.playback.active)this.draw(dt,this.playback.update(dt))
+    else if(!this.paused){
+      this.draw(dt)
+      if(!this.photo)this.playback.history.record(this)
+    }
+    else if(this.preview||this.ui.tab==='start'&&!this.ui.largeMap&&!this.reduced.matches&&
+      !this.lobby.dialog.open&&now-this.previewLast>=1000/30-1)this.previewScene(now)
     requestAnimationFrame(this.frame)
   }
 }

@@ -1,5 +1,6 @@
 // Hwasun Samcheon Hanyang Leeps. The roof ring and plinth are shared with apartments.js.
 import {clamp,inRing,ringsDistance} from './math.js'
+import {lobbyFixtures,boothDetails,westGarden,courtWalk} from './leeps-detail.js'
 
 export const HANYANG='화순 삼천 한양립스 아파트'
 
@@ -129,7 +130,7 @@ function balconies(f,b,base,bays){
   crown(f,b,bays)
 }
 
-function serviceCore(f,b,sign,base,count,first){
+function serviceCore(f,b,sign,base,count,first,world){
   const {mesh,box,panel,width:w,nx,nz,rx,rz}=f,H=b.height
   for(let i=0;i<count;i++){
     const u=w*((i+.5)/count-.5),d=Math.min(2.6,w/count*.22)
@@ -155,6 +156,7 @@ function serviceCore(f,b,sign,base,count,first){
     panel(u-1.52,u+1.52,.035,3.23,1.114,'#607879',2)
     for(const s of [-1,0,1])panel(u+1.46*s-.035,u+1.46*s+.035,.06,3.25,1.17,light)
     box(u,3.3,1,3.23,.15,.62,graphite)
+    if(b.number===104||b.number===105)lobbyFixtures(f,u,world)
     const from=first+2*i
     if(b.number===105){
       // The north-facing entrance is closest to the west gate.
@@ -284,6 +286,9 @@ export function westEntrance(m,sign,w){
   box(left-.023,1.61,booth.z-.23,.055,1.11,1.32,trim)
   box(left-.059,1.61,booth.z-.23,.029,.99,1.21,glass,2)
   box(booth.x-.67,2.24,front-.17,2.52,.09,.38,'#766e6e')
+  boothDetails(m,sign,w,booth)
+  westGarden(m,w)
+  courtWalk(m,w)
   const floor=w.height(park.x,park.z),{x,z}=park
   for(const side of [-1,1]){
     m.box(x,floor+1.47,z+side*(park.d/2-.18),park.w,3.4,.36,'#817d7c')
@@ -325,7 +330,7 @@ export function hanyang(mesh,sign,world,b,frames,detail){
     if(front)balconies(f,b,base,bays)
     else{
       const count=Math.max(1,Math.round(bays*.5))
-      serviceCore(f,b,sign,base,count,first)
+      serviceCore(f,b,sign,base,count,first,world)
       first+=2*count
     }
   }

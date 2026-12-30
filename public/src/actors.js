@@ -1,6 +1,7 @@
-import {pose,multiply,clamp} from './math.js'
+import {pose,multiply,clamp,smooth} from './math.js'
 import {Mesh} from './mesh.js'
 import {buildCar,buildWheel,carSpec} from './vehicles.js'
+import {buildOpenK5,drawK5Cabin} from './k5-interior.js'
 import {buildBus,buildBusWheel,busSpec} from './buses.js'
 import {buildPerson,buildStrikePose} from './people.js'
 import {buildX5,x5Spec} from './x5.js'
@@ -9,6 +10,7 @@ import {buildRexton,rextonSpec} from './rexton.js'
 import {buildMorning,morningSpec} from './morning.js'
 import {buildSportage,sportageSpec} from './sportage.js'
 import {registrationFor,buildPlates} from './registration.js'
+import {drawCockpitHands} from './driver-hands.js'
 import {vehicleField,flatbed,isExotic,isAircraft,isSpecial,electricCar} from './fleet.js'
 import {drawAircraftParts} from './aircraft-models.js'
 import {drawGroundParts} from './special-ground.js'
@@ -169,16 +171,15 @@ export class Actors {
     const rotate=(p,a)=>multiply(seat,pose(p[0],p[1],p[2],0,0,a))
     this.r.push(parts[0],seat,false)
     const turn=-(v.steer||0)*2.38
-    if(Object.hasOwn(convertibles,v.type)){
-      // Rotate about the tilted column so the rim stays between both hands.
-      const hub=rotate(wheelPivot,0),rake=Math.atan(.26)
-      const spin=multiply(pose(0,0,0,0,-rake,turn),pose(0,0,0,0,rake))
-      this.r.push(parts[1],multiply(hub,spin),false)
-      drawDriverArms(this,hub,v,0,true)
-    }else this.r.push(parts[1],rotate(wheelPivot,turn),false)
+    // Rotate about the tilted column so the rim stays between both hands.
+    const hub=rotate(wheelPivot,0),rake=Math.atan(.26)
+    const spin=multiply(pose(0,0,0,0,-rake,turn),pose(0,0,0,0,rake))
+    this.r.push(parts[1],multiply(hub,spin),false)
     const speed=Math.min(999,Math.round(Math.abs(v.speed)*3.6))
     this.r.push(parts[2],rotate(needlePivot,2.27-4.54*clamp(speed/260,0,1)),false)
     drawDigits(this.r,seat,parts,3,digitPivot,digitPitch,speed)
+    if(Object.hasOwn(convertibles,v.type))drawDriverArms(this,hub,v,0,true)
+    else drawCockpitHands(this,v,hub)
   }
   shadow(model,w,l,spec=undefined) {
     const m=this.geometry('shade'+w+'x'+l+'@'+(spec?.axleFront||0),m=>{
@@ -191,11 +192,27 @@ export class Actors {
     })
     this.r.contacts.push({model,mesh:m})
   }
+  ghost(v,viewer,camera,opacity=1){
+    if(!v||!Object.hasOwn(specs,v.type))return
+    const d=Math.hypot(v.x-viewer.x,v.z-viewer.z)
+    const eye=Math.hypot(v.x-camera.eye[0],v.z-camera.eye[2])
+    const alpha=smooth(1.55,5.3,d)*smooth(2.5,5,eye)*(1-smooth(105,146,d))*opacity
+    if(alpha<.01)return
+    // Reuse the recorded model and its wheel transforms. This detached
+    // draw list never enters traffic, reflections, lights or collision.
+    const r=this.r,start=r.objects.length,glass=r.contacts.length
+    this.vehicle({...v,color:'#45e7e6',visualGhost:true},false,d,false)
+    r.ghosts.push(...r.objects.splice(start),...r.contacts.splice(glass))
+    r.ghostAlpha=alpha
+  }
   vehicle(v,hero=false,dist=0,occupied=hero){
     const {x,z,heading,type,color}=v,spec=specs[type]
     const isBus=type==='bus',police=v.patrol===true
+    if(dist<95&&!v.visualGhost)this.r.lights?.track(v,spec)
     const mods=(v.tune&511)&&!police&&!v.taxi&&canTune(type)?tuneParts(v.tune):null
-    const key=police?'patrol':isBus?'bus'+v.route+v.destination:type+color
+    const openK5=type==='sport'&&!police&&!v.visualGhost&&dist<25
+    const finish=police?'patrol':openK5?'sport-cabin':type
+    const key=police?'patrol':isBus?'bus'+v.route+v.destination:finish+color
     if(!police&&!isBus){
       // Keep more painted bodies than can appear in one frame. The showroom
       // can preview hundreds of combinations without retaining each buffer.
@@ -208,9 +225,10 @@ export class Actors {
     const mesh=this.geometry(key,m=>{
       if(police)buildPoliceCar(m,this.atlas.writer(m))
       else if(isBus)buildBus(m,v.route||'220',v.destination||'주도리',this.atlas.writer(m,true))
+      else if(openK5)buildOpenK5(m,color)
       else if(bodies[type])bodies[type](m,color)
       else buildCar(m,color,type)
-    },police?'patrol':type)
+    },finish)
     const flying=!!(v.flight||v.fall)
     const model=vehicleFrame(this.w,v)
     const body=!flying&&(hero||v.impact||type==='bike'&&occupied)?multiply(model,pose(0,0,0,0,v.pitch||0,v.roll||0)):model
@@ -228,11 +246,12 @@ export class Actors {
       this.r.push(wing,multiply(body,pose(0,.83+.30*v.wing,2.05+.045*v.wing,0,-.12*v.wing)),true)
     }
     if(Object.hasOwn(convertibles,type))drawConvertible(this,body,v,dist,occupied)
+    if(openK5)drawK5Cabin(this,body,v,dist,occupied)
     if(type==='sport'&&v.taxi){
       const trim=this.geometry('taxi-trim',m=>buildTaxiTrim(m,this.atlas.writer(m)))
       this.r.push(trim,body,dist<80,0,v.damage)
     }
-    if(!isSpecial(type)&&(hero||dist<40)){
+    if(!v.visualGhost&&!isSpecial(type)&&(hero||dist<40)){
       const number=v.registration??=registrationFor(type,v.route,police)
       const plateId=type+'|'+number
       let plate=this.plates.get(plateId)
@@ -252,7 +271,7 @@ export class Actors {
       this.r.push(plate,body,false,0,v.damage)
     }
     const supported=!flying||v.flight?.mode==='park'&&v.flight.air===false
-    if(dist<100&&supported)this.shadow(model,spec.width,spec.length,spec)
+    if(!v.visualGhost&&dist<100&&supported)this.shadow(model,spec.width,spec.length,spec)
     if(mods?.glow&&supported&&dist<60){
       const light=this.geometry('neon-'+type+mods.glow,m=>{
         const a=spec.width*1.04,b=spec.length*.78
@@ -335,21 +354,24 @@ export class Actors {
     const air=(v.jump||0)>.03||v.impact?.air>.18,frames=hero?32:12
     const action=hero&&!air&&!v.impact&&v.strike?(v.strike<0?'kick':'punch'):''
     if(firstPerson&&!action)return
+    const rainy=!hero&&!air&&!v.impact&&(this.r.light?.rain||0)>.22+variant*.048
+    const gear=rainy?(dist<36?2:1):!hero&&v.impact?-1:0
     const outfit=hero?v.outfit||0:0,poses=hero?this.avatars:this.people
-    const frame=action?Math.round(Math.abs(v.strike)*24):stride||air?Math.round((v.phase||0)/(2*Math.PI)*frames)%frames:0
-    const key=action?[action,outfit,frame,firstPerson].join('/'):[variant,outfit,frame,stride,air].join('/')
+    let frame=action?Math.round(Math.abs(v.strike)*24):stride||air?Math.round((v.phase||0)/(2*Math.PI)*frames)%frames:0
+    if(gear===1)frame-=frame%2
+    const key=action?[action,outfit,frame,firstPerson].join('/'):[variant,outfit,frame,stride,air,gear].join('/')
     let cached=poses.get(key)
     if(!cached){
       const m=new Mesh()
-      const soles=action?buildStrikePose(m,action,frame/24,firstPerson,outfit):buildPerson(m,frame*2*Math.PI/frames,stride,variant,air,outfit)
+      const soles=action?buildStrikePose(m,action,frame/24,firstPerson,outfit):buildPerson(m,frame*2*Math.PI/frames,stride,variant,air,outfit,gear)
       cached={mesh:this.r.upload(m),soles}
-      // Bound the extra pose buffers when several players change clothes.
-      if(hero&&poses.size>=160){
+      // Bound wet/dry pedestrian poses and online wardrobe buffers independently.
+      if(poses.size>=(hero?160:128)){
         const oldest=poses.keys().next().value
         this.r.dispose(poses.get(oldest).mesh);poses.delete(oldest)
       }
-    }else if(hero)poses.delete(key)
-    if(hero||!poses.has(key))poses.set(key,cached)
+    }else poses.delete(key)
+    poses.set(key,cached)
     const {mesh,soles}=cached,lift=v.lift||0
     const y=this.w.walkHeight?.(v.x,v.z,lift)??this.w.height(v.x,v.z)+lift
     const tilt=v.impact?.tilt||0

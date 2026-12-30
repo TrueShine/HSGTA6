@@ -56,7 +56,7 @@ const bodySections = [
   [1,.89,.833,.894,.255]
 ];
 
-function makeBody(mesh, color, spec, type) {
+function makeBody(mesh, color, spec, type, openCabin=false) {
   const hero = type === 'sport', compact = type === 'compact', suv = type === 'suv';
   const half = spec.length / 2, halfWidth = spec.width / 2;
   const lift = hero ? 0 : suv ? .17 : compact ? .035 : .025;
@@ -77,6 +77,7 @@ function makeBody(mesh, color, spec, type) {
       ? Math.max(lower, spec.radius + Math.sqrt(fenderRadius*fenderRadius-dz*dz)) : lower;
   }
   const stations = new Set(bodySections.map(([z]) => +(z*half).toFixed(5)));
+  if(openCabin)for(const t of [-.50,.66])stations.add(half*t);
   for (const axle of axles) {
     const divisions = hero ? 18 : 8;
     for (let i = 0; i <= divisions; i++) {
@@ -135,6 +136,9 @@ function makeBody(mesh, color, spec, type) {
       const palette = hero ? [shade(color,.67),shade(color,.82),color,color,
         color,shade(color,1.02),color,color] : [suv ? '#384148' : shade(color,.82),color,color,color,color];
       for (let k = 0; k < next.length - 1; k++) {
+        // The distant shell closes the entire body at belt height; leave an
+        // inset passenger well between firewall and parcel shelf in the near car.
+        if(openCabin && k>=5 && z>-.50*half && z<=.66*half)continue;
         panel(mesh,[last[k],next[k],next[k+1],last[k+1]],
           [side*(k<(hero?5:3) ? 1 : .1), k<(hero?3:2) ? .05 : 1,0],palette[k],suv&&k===0?0:paint);
       }
@@ -203,7 +207,7 @@ const suvCabin = [
   [-.207,.678,1.703,.861,1.07],[.31,.679,1.727,.87,1.079],[.509,.689,1.706,.878,1.091],
   [.655,.708,1.662,.878,1.095],[.783,.767,1.423,.864,1.106],[.894,.794,1.115,.835,1.08]
 ];
-function cabin(mesh, body) {
+function cabin(mesh, body, mode='shell') {
   const {hero, compact, suv, half, halfWidth, color} = body;
   const rows = hero ? sportCabin : suv ? suvCabin : compact ? compactCabin : sedanCabin;
   const topRail = hero ? .105 : .13;
@@ -238,9 +242,12 @@ function cabin(mesh, body) {
         const a=side*factors[j],b=side*factors[j+1];
         const fill=j<2 ? trimColor : j===2 && (windshield || hatch || roofGlass) ? rubber : color;
         const mat=fill===trimColor && (windshield||hatch||roofGlass) ? glass : fill===rubber ? 0 : paint;
-        panel(mesh,[roof(t,a),roof(u,a),roof(u,b),roof(t,b)],[0,1,0],fill,mat);
+        const pane=j<2&&(windshield||hatch);
+        if(mode==='glass'&&!pane||mode==='open'&&pane)continue;
+        panel(mesh,[roof(t,a),roof(u,a),roof(u,b),roof(t,b)],[0,1,0],
+          mode==='glass'?'#8aa8b0':fill,mode==='glass'?44:mat);
       }
-      panel(mesh,[sideWindow(t,0,side),sideWindow(u,0,side),sideWindow(u,1,side),sideWindow(t,1,side)],
+      if(mode==='shell')panel(mesh,[sideWindow(t,0,side),sideWindow(u,0,side),sideWindow(u,1,side),sideWindow(t,1,side)],
         [side,0,0],color,paint);
     }
   }
@@ -253,6 +260,19 @@ function cabin(mesh, body) {
     : [[rows[0][0]+.085,.43,.58],[windshieldEnd,.075,.9],[-.1,.075,.915],
       [.067,.075,.915],[.104,.075,.915],[.26,.083,.907],
       [(compact||suv)?.50:.355,.097,.888],[(compact||suv)?.679:.443,.215,.8],[(compact||suv)?.747:.51,.50,.65]];
+  if(mode==='open'){
+    // Cut the painted backing only inside the daylight opening. Both the paint
+    // and rubber bead end on the same stamped A, B and C pillars.
+    const cuts=[...new Set([...sections,...pillars.map(p=>p[0])])].sort((a,b)=>a-b);
+    for(let i=1;i<cuts.length;i++){
+      const t=cuts[i-1],u=cuts[i],outside=u<=pillars[0][0]||t>=pillars.at(-1)[0];
+      const [lo,hi]=profile(pillars,t),[ll,hh]=profile(pillars,u);
+      for(const side of [-1,1])for(const [a,b,c,d] of outside?[[0,0,1,1]]:[[0,0,ll,lo],[hi,hh,1,1]]){
+        panel(mesh,[sideWindow(t,a,side),sideWindow(u,b,side),sideWindow(u,c,side),
+          sideWindow(t,d,side)],[side,0,0],color,paint);
+      }
+    }
+  }
   for(const side of [-1,1]){
     for(let i=0;i<pillars.length-1;i++){
       const [t,l,h]=pillars[i], [u,ll,hh]=pillars[i+1];
@@ -262,11 +282,14 @@ function cabin(mesh, body) {
         const [a,b,c,d]=bands[j];
         const pillar = t>.06 && u<.11;
         const fill= j===1 ? (pillar ? '#131b22' : '#243341') : j===0 ? '#333b40' : rubber;
+        const pane=j===1&&!pillar;
+        if(mode==='glass'&&!pane||mode==='open'&&pane)continue;
         panel(mesh,[sideWindow(t,a,side,.008),sideWindow(u,b,side,.008),
-          sideWindow(u,d,side,.008),sideWindow(t,c,side,.008)], [side,0,0],fill,j===1&&!pillar?glass:0);
+          sideWindow(u,d,side,.008),sideWindow(t,c,side,.008)], [side,0,0],mode==='glass'?'#7f9ca5':fill,mode==='glass'?44:pane?glass:0);
       }
     }
   }
+  if(mode==='glass')return;
   if(hero) {
     // The polished upper window surround flares along the C pillar and sweeps under the backlight.
     const molding=[[-.47,.96,.014],[-.34,.965,.015],[-.199,.975,.017],[-.132,.973,.018],
@@ -789,15 +812,22 @@ function pickup(mesh,color) {
 }
 
 /** Append one original vehicle body. Wheel meshes are independent so they can steer and spin. */
-export function buildCar(mesh, color='#12161d', type='sport') {
+export function buildCar(mesh, color='#12161d', type='sport', openCabin=false) {
   if(type==='truck') {
     pickup(mesh,color);
     return;
   }
   const spec=Object.hasOwn(carSpec,type)?carSpec[type]:carSpec.sport;
   if(spec===carSpec.sport) type='sport';
-  const body=makeBody(mesh,color,spec,type);
-  cabin(mesh,body);
+  const open=openCabin&&type==='sport';
+  const body=makeBody(mesh,color,spec,type,open);
+  cabin(mesh,body,open?'open':'shell');
   endPanels(mesh,body);
   sideDetails(mesh,body);
+}
+
+// Reuse the exact bends and door-light boundaries of the opaque production shell.
+export function buildK5Windows(mesh){
+  const spec=carSpec.sport;
+  cabin(mesh,{hero:true,half:spec.length*.5,halfWidth:spec.width*.5},'glass');
 }

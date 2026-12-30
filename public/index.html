@@ -12,7 +12,6 @@
 </head>
 <body>
 <canvas id="game" tabindex="0" aria-label="화순읍 3D 게임 화면"></canvas>
-<div id="rain"></div>
 <div id="hud">
   <div class="shade"></div>
   <ol id="chatRecent" aria-live="polite"></ol>
@@ -63,6 +62,11 @@
     <button data-action="ride-drop" aria-keyshortcuts="5" title="70m와 45m에서 두 번 낙하"><kbd>5</kbd>번개 드롭</button>
     <button data-action="ride-hurricane" aria-keyshortcuts="6" title="36초 동안 공중에서 여섯 번 뒤집히는 좌석"><kbd>6</kbd>허리케인</button>
     <button data-action="ride-slingshot" aria-keyshortcuts="7" title="약 47m까지 솟구치는 6인승 캡슐"><kbd>7</kbd>로켓 슬링샷</button>
+    <button data-action="ride-bumper" aria-keyshortcuts="8" title="직접 몰고 부딪히는 10인 범퍼카"><kbd>8</kbd>범퍼카</button>
+    <button data-action="ride-ranch" aria-keyshortcuts="9" title="돼지·소·말을 탈 수 있는 목장"><kbd>9</kbd>별빛 목장</button>
+    <button data-action="animal-horse">말 타기</button>
+    <button data-action="animal-cow">소 타기</button>
+    <button data-action="animal-pig">돼지 타기</button>
     <button data-action="fairCar" id="fairCar" hidden>내 차로</button>
   </section>
   <section id="fairRide" hidden>
@@ -70,6 +74,7 @@
     <button data-action="camera"><kbd>C</kbd><span id="fairView">1인칭</span></button>
     <button data-action="leaveFair"><kbd>F</kbd>내리기</button>
   </section>
+  <button data-action="inviteBumper" id="bumperInvite" hidden>온라인 입장</button>
   <button id="matchHUD" data-action="missions" aria-label="대결 현황과 종료" hidden>
     <strong id="matchTitle"></strong><span id="matchDetail"></span><i id="eventMeter" hidden><i id="eventFill"></i></i>
   </button>
@@ -104,6 +109,7 @@
   <div id="alert" hidden><span id="alertLevel"></span><span id="alertStatus"></span><i id="alertBar"></i></div>
   <div id="nav" hidden>
     <div class="turn" id="turn">↑</div><div><div id="navInfo"></div><strong id="navName"></strong></div><b id="navDistance"></b>
+    <span id="lapSplit" hidden></span>
   </div>
   <div id="flag" hidden><i data-icon="flag"></i><span></span></div>
   <div id="boarding" hidden></div>
@@ -158,10 +164,64 @@
   </div>
   <a class="credit" href="/credits.html" target="_blank" rel="noopener">© OpenStreetMap contributors · 지도 출처</a>
 </div>
-<div id="photo" hidden>
-  <button data-action="photo" aria-label="사진 모드 닫기"><span data-icon="close"></span> 돌아가기</button>
-  <button data-action="capture"><span data-icon="camera"></span> 사진 저장</button>
-</div>
+<section id="photo" aria-label="포토 모드" hidden>
+  <div id="composition" hidden></div>
+  <div id="focusBox" aria-hidden="true" hidden></div>
+  <header>
+    <div class="wordmark">PHO<em>TO</em></div>
+    <button id="photoGrid" aria-pressed="false" aria-label="삼분할 구도선" title="구도선"><span data-icon="grid"></span></button>
+    <button data-action="camera" aria-label="카메라 변경" title="시점 (C)"><span data-icon="movie"></span></button>
+    <button id="photoSky" data-action="weather" aria-label="날씨 변경" title="날씨 (B)"><span data-icon="sun"></span></button>
+    <button data-action="capture" aria-label="사진 저장"><span data-icon="camera"></span>사진 저장</button>
+    <button data-action="photo" aria-label="사진 모드 닫기" title="돌아가기 (Esc)"><span data-icon="close"></span></button>
+  </header>
+  <div class="lensPanel">
+    <div class="lensRow">
+      <div id="lensGrades" role="group" aria-label="색감">
+        <button data-grade="0">자연</button><button data-grade="1">시네마</button>
+        <button data-grade="2">필름</button><button data-grade="3">흑백</button>
+      </div>
+      <span id="focusHelp">화면을 눌러 초점 선택</span>
+      <button id="lensReset">초기화</button>
+      <button id="lensFold" aria-expanded="true" aria-label="렌즈 설정 접기" aria-controls="lensTools"><span data-icon="fold"></span></button>
+    </div>
+    <div id="lensTools">
+      <label>화각 <output id="zoomNumber" for="photoZoom"></output>
+        <input id="photoZoom" type="range" min="75" max="250" value="100" step="5" aria-label="화각"></label>
+      <label>배경 흐림 <output id="blurNumber" for="photoBlur"></output>
+        <input id="photoBlur" type="range" min="0" max="100" value="0" aria-label="배경 흐림"></label>
+      <label>노출 <output id="evNumber" for="photoEV"></output>
+        <input id="photoEV" type="range" min="-15" max="15" value="0" aria-label="노출"></label>
+    </div>
+  </div>
+</section>
+<section id="replay" hidden aria-label="주행 리플레이">
+  <div class="replayHeading">
+    <strong class="wordmark">RE<em>PLAY</em></strong>
+    <span class="replaySpeed"><b id="clipSpeed">0</b> KM/H</span>
+    <button data-action="studio" aria-label="포토 모드" title="포토 모드"><span data-icon="lens"></span><span>포토 모드</span></button>
+    <button data-action="capture" aria-label="사진 저장" title="사진 저장 (P)"><span data-icon="camera"></span><span>사진 저장</span></button>
+    <button data-action="replay" aria-label="주행으로 돌아가기" title="돌아가기 (Esc)"><span data-icon="close"></span></button>
+  </div>
+  <div class="replayPanel">
+    <div class="replaySeek">
+      <span id="clipElapsed"></span>
+      <div><div id="replayMarks" aria-hidden="true"></div>
+        <input id="replayTime" type="range" min="0" step="0.001" aria-label="재생 위치">
+      </div>
+      <span id="clipLength"></span>
+    </div>
+    <div class="replayTools">
+      <button data-action="jump" id="clipPlay" aria-label="재생" title="재생 · 일시정지 (Space)"><span data-icon="pause"></span><span data-icon="play"></span></button>
+      <button data-action="clipRate" id="clipRate" aria-label="재생 속도"></button>
+      <button data-action="clipMoment" id="clipMoment" title="다음 하이라이트" hidden></button>
+      <span class="clipHint">드래그로 시점 회전</span>
+      <button data-action="camera" title="카메라 변경 (C)" aria-label="카메라 변경"><span data-icon="movie"></span><b id="clipCamera"></b></button>
+      <button data-action="clipWider" aria-label="카메라 멀리" title="멀리"><span data-icon="minus"></span></button>
+      <button data-action="clipCloser" aria-label="카메라 가까이" title="가까이"><span data-icon="plus"></span></button>
+    </div>
+  </div>
+</section>
 <div id="overlay" hidden>
   <section id="menu" role="dialog" aria-modal="true" aria-label="화순 드라이브 메뉴">
     <header><div class="wordmark">HWASUN <em>DRIVE</em></div><nav>
@@ -173,17 +233,30 @@
     </nav><button data-action="resume" class="close" aria-label="게임 계속"><span data-icon="close"></span></button></header>
     <div id="pane"></div>
     <div id="mapPane" hidden>
+      <section class="startOnly" id="startScene" aria-label="출발 미리보기">
+        <div class="launchHeader">
+          <div class="wordmark"><svg viewBox="0 0 54 39" aria-hidden="true"><path d="M0 33 20 2h11L11 33zm19 0L35 9h10L29 33zm16 0 11-17 7 17Z"/></svg>HWASUN <em>DRIVE</em></div>
+          <div class="county"><img id="countySymbol" src="/hwasun-symbol.gif" alt="화순군 심벌"><span>화순읍<small>비공식 게임</small></span></div>
+        </div>
+        <div class="launchFooter">
+          <div class="launchSummary">
+            <div id="featureTitle" aria-live="polite"><small id="startDetail"></small><b id="startVehicle">2021 K5</b></div>
+            <div id="startWeather" role="group" aria-label="출발 시간과 날씨">
+              <button data-action="skyBack" aria-label="이전 날씨"><span data-icon="left"></span></button>
+              <button data-action="skyNext" id="weatherPick" title="시간과 날씨 변경 (B)"></button>
+              <button data-action="skyNext" aria-label="다음 날씨"><span data-icon="right"></span></button>
+            </div>
+          </div>
+          <div id="startModes" role="group" aria-label="즐길 거리"></div>
+        </div>
+      </section>
       <div class="mapwrap"><canvas id="bigmap" tabindex="0" aria-label="화순읍 전체 지도"></canvas>
         <div id="startGuide" class="startOnly"><span data-icon="pin"></span><span id="pickHint" role="status">지도에서 원하는 출발 지점을 눌러 보세요</span></div>
+        <button class="startOnly" id="wideMap" data-action="wideMap" aria-label="지도 크게 보기" aria-expanded="false"><span data-icon="expand"></span></button>
         <div class="maptools"><button data-action="fit" aria-label="화순읍 전체 보기" title="화순읍 전체 보기"><span data-icon="expand"></span></button><button data-action="center" id="recenter" aria-label="내 위치"><span data-icon="locate"></span></button><button data-action="zoomin" aria-label="지도 확대">+</button><button data-action="zoomout" aria-label="지도 축소">−</button></div>
         <a class="startOnly mapCredit" href="/credits.html" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
       </div>
       <div class="places">
-        <div class="startOnly launchHeader">
-          <div class="wordmark">HWASUN <em>DRIVE</em></div>
-          <div class="county"><img id="countySymbol" src="/hwasun-symbol.gif" alt="화순군 심벌"><span>화순읍<small>비공식 게임</small></span></div>
-        </div>
-        <div class="startOnly launchImage"><canvas id="startScene" aria-label="선택한 위치의 게임 화면"></canvas><b id="startVehicle">2021 K5</b></div>
         <div id="selected" aria-live="polite"></div>
         <div class="startOnly launchCaption"><strong>주요 지점</strong><span id="placeCount"></span></div>
         <div id="placeList"></div>

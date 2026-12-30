@@ -17,6 +17,23 @@ function engine(){
   return {s,run}
 }
 
+test('glass sweeps sound once per direction in a rainy cockpit, without phantom strokes on resume',()=>{
+  const {s,run}=engine(),hits=[]
+  s.play=(name,phase)=>hits.push([name,phase])
+  const tick=(glassTime,extra)=>run('sport',{rain:1,cockpit:true,glassTime,...extra},1)
+  for(let i=0;i<70;i++)tick(i/30)
+  assert.deepEqual(hits,[['wiper',.02],['wiper',.36]])
+  for(let i=70;i<140;i++)tick(i/30,{rain:0})
+  for(let i=140;i<210;i++)tick(i/30,{cockpit:false})
+  tick(7.05,{paused:true});tick(7.15)
+  assert.equal(hits.length,2)
+  tick(7.18,{fairTime:1.8,listener:{x:975,z:1306},light:{night:1,amber:.03}})
+  tick(7.22,{fairTime:1.86,listener:{x:975,z:1306},light:{night:1,amber:.03}})
+  assert.equal(hits.length,3)
+  assert.equal(hits[2][0],'firework')
+  assert.ok(hits[2][1]>.3&&hits[2][1]<.6)
+})
+
 test('three rotor blades pulse at governed hover RPM and a two-blade propeller follows engine RPM',()=>{
   const {s,run}=engine()
   run('helicopter')

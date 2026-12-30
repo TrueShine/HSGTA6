@@ -1,5 +1,7 @@
 import {park,parkPoint,stuntLanes,rampHeight,rampWidth,bridgeGates} from './stunt-park.js'
 import {buildParkFixtures} from './stunt-props.js'
+import {buildStuntLights} from './stunt-lights.js'
+export {stuntLampHeads} from './stunt-lights.js'
 import {pose,TAU} from './math.js'
 export {parkArtSolids} from './stunt-props.js'
 export {paintStuntPark,paintStuntMap} from './stunt-paint.js'
@@ -82,7 +84,7 @@ function checkpointRing(m,l){
     const bracket=i%20===19,bezel=i%4===3
     band(i,r,r+.67,0,dark,0)
     band(i,r+.026,r+.14,.012,bracket?white:l.color,3)
-    band(i,r+.18,r+.54,.02,bracket?white:bezel?steel:l.color,bezel?0:3)
+    band(i,r+.18,r+.54,.02,bracket?white:bezel?steel:l.color,bracket||i%10===0?5:bezel?0:3)
     band(i,r+.57,r+.67,.018,silver,6)
     band(i,r,r+.67,-.40,bracket?silver:dark,0)
     band(i,r+.12,r+.49,-.415,l.color,3)
@@ -123,7 +125,9 @@ export function drawStuntPark(actors,player,time=0){
     for(const l of stuntLanes)buildDeck(m,w,l)
     bridgeGuides(m,w,stuntLanes[2])
   }),local)
-  r.push(actors.geometry('stunt-park-service',m=>buildParkFixtures(m,w,atlas.writer(m))),local)
+  r.push(actors.geometry('stunt-park-service',m=>{
+    buildParkFixtures(m,w,atlas.writer(m));buildStuntLights(m,w)
+  }),local)
   for(const l of stuntLanes){
     if(!l.radius)continue
     const p=parkPoint(l.ring,l.e)

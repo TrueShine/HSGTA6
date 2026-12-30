@@ -1,6 +1,7 @@
-import {Mesh,tint} from './mesh.js'
+import {Mesh} from './mesh.js'
+import {plantTree,shrub,vergePatch} from './foliage.js'
 import {building} from './architecture.js'
-import {buildGwangdeok} from './gwangdeok.js'
+import {buildGwangdeok,gwangdeokLampHeads} from './gwangdeok.js'
 import {buildDaeri} from './daeri.js'
 import {buildForecourt,marketGrounds,marketSign,buildMarketSign} from './parking.js'
 import {buildPractice} from './practice-scenery.js'
@@ -8,46 +9,14 @@ import {nearCourse} from './practice.js'
 import {buildStones,buildTrailEdge,stones} from './hanyang-path.js'
 import {onField} from './airfield.js'
 import {onPark} from './stunt-park.js'
-import {onFair} from './fair.js'
+import {onFair,fairLamps} from './fair.js'
 import {nearDragon} from './dragon.js'
-import {distance,len,rng,pick,inRing,pose,closestSegment} from './math.js'
+import {distance,len,rng,inRing,pose,closestSegment,ringsDistance} from './math.js'
 
-const greens=['#61913e','#739941','#487b39','#6d9939','#7d9f46','#577e34','#468063','#65944b']
 const TAU=Math.PI*2
-function crown(m,x,y,z,rx,ry,rz,col,rnd,sides=6) {
-  const top=[x+.11*rx,y+ry,z],bottom=[x,y-ry,z-.12*rz]
-  const a=[],b=[]
-  for(let i=0;i<sides;i++){
-    const angle=TAU*i/sides,f=.8+.3*rnd(),g=.86+.18*rnd()
-    a.push([x+Math.cos(angle)*rx*f,y-(.14+rnd()*.33)*ry,z+Math.sin(angle)*rz*f])
-    b.push([x+Math.cos(angle+.41)*rx*g*.83,y+(.34+rnd()*.35)*ry,z+Math.sin(angle+.41)*rz*g*.83])
-  }
-  for(let i=0;i<sides;i++){
-    const j=(i+1)%sides
-    m.tri(top,b[j],b[i],tint(col,1.02+rnd()*.19),15)
-    m.tri(a[i],b[i],a[j],tint(col,.9+rnd()*.17),15)
-    m.tri(a[j],b[i],b[j],tint(col,.97+rnd()*.12),15)
-    m.tri(bottom,a[i],a[j],tint(col,.73+rnd()*.14),15)
-  }
-}
-function tree(m,x,y,z,h,rnd,close,road=false) {
-  const green=pick(greens,rnd)
-  const r=h*(.225+rnd()*.09)
-  if(close){
-    const trunk=rnd()<.45?'#6b5847':'#7f715e'
-    m.box(x,y+h*.29-.08,z,h*.045,h*.61,h*.046,trunk)
-    if(road){
-      m.box(x,y+.035,z,1.04,.08,1.04,'#726957')
-      m.box(x,y+.09,z,.8,.04,.8,'#4f543c')
-    }
-    for(let i=0;i<4;i++){
-      const t=i*1.57+rnd()*.72
-      const ax=x+Math.sin(t)*r*.64,az=z+Math.cos(t)*r*.64,ay=y+h*(.54+rnd()*.2)
-      m.beam([x,y+h*.33,z],[ax,ay,az],h*.012,trunk)
-      crown(m,ax,ay,az,r*.67,h*.185,r*.67,tint(green,.9+rnd()*.22),rnd,5)
-    }
-  }
-  crown(m,x,y+h*.783,z,r*.91,h*.277,r*.95,green,rnd,close?7:5)
+function tree(m,x,y,z,h,random,close,road=false){
+  const seed=Math.floor(random()*0x7fffffff)
+  plantTree(m,x,y,z,h,seed,close,road&&(seed&7)<2?'ginkgo':'zelkova',road)
 }
 
 function lamp(m,x,y,z,rx,rz,height=8.4) {
@@ -57,6 +26,7 @@ function lamp(m,x,y,z,rx,rz,height=8.4) {
   m.beam(stem,arm,.066,col,6)
   m.obox(arm[0]+rx*.37,arm[1],arm[2]+rz*.37,.93,.14,.37,rx,rz,'#5b656a',6,true)
   m.obox(arm[0]+rx*.37,arm[1]-.08,arm[2]+rz*.37,.74,.055,.32,rx,rz,'#fff5cb',5,true)
+  m.lights.push({x:arm[0]+rx*.37,y:arm[1]-.08,z:arm[2]+rz*.37})
 }
 
 function stop(m,sign,world,p){
@@ -132,11 +102,11 @@ function overhead(m,sign,w,s,x,z,side){
   sign(p(u-2.55,5.61,.2),p(u+2.55,5.61,.2),p(u+2.55,6.95,.2),p(u-2.55,6.95,.2),'↑  '+text,'#116448')
 }
 
-function street(m,sign,w,s,bounds,rnd) {
+function street(m,sign,w,s,bounds,detail) {
   const inside=(x,z)=>x>=bounds.x0&&x<bounds.x1&&z>=bounds.z0&&z<bounds.z1
   if(s.kind<2||s.tunnel||s.circle||w.viaducts.has(s.index))return
   if(s.bridge){
-    if(!inside(s.ax,s.az))return
+    if(!detail||!inside(s.ax,s.az))return
     for(const side of [-1,1]){
       const dx=-s.dz*side*(s.width/2+.24),dz=s.dx*side*(s.width/2+.24)
       const a=[s.ax+dx,w.height(s.ax+dx,s.az+dz)+.83,s.az+dz]
@@ -170,10 +140,20 @@ function street(m,sign,w,s,bounds,rnd) {
       if(nearby&&nearby.d<nearby.s.width/2+.55)continue
       if(w.hitBuilding(x,z,.65))continue
       const h=w.height(x,z),idx=Math.round((s.start+d)/gap)
-      if(s.kind===2&&rnd()<.6)continue
-      if(s.kind>=3&&idx%4===1)lamp(m,x,h,z,-rx,-rz)
-      else if(s.kind>=3)tree(m,x,h,z,5.7+rnd()*2.3,rnd,true,true)
-      else tree(m,x,h,z,4+rnd()*2.1,rnd,true)
+      const treeSeed=Math.imul(s.index+1,3253)^Math.imul(idx,887)^side,sample=rng(treeSeed)
+      if(s.kind===2&&sample()<.6)continue
+      if(s.kind>=3&&idx%4===1){
+        if(detail)lamp(m,x,h,z,-rx,-rz)
+      }else{
+        const height=s.kind>=3?5.7+sample()*2.3:4+sample()*2.1
+        // Keep even the outer crown outside the carriageway and clear water,
+        // buildings, driveways and parallel side streets.
+        const spread=height*.55
+        const pad=spread+(s.kind>=3?.35:.18)
+        const tx=u+rx*(s.width/2+pad),tz=v+rz*(s.width/2+pad)
+        if(clearPlanting(w,tx,tz,spread))tree(m,tx,w.height(tx,tz),tz,height,sample,detail,s.kind>=3)
+      }
+      if(!detail)continue
       if(s.kind>=3&&!s.one&&idx%13===4&&s.name&&s.width>11)overhead(m,sign,w,s,u,v,side)
       if(s.kind===3&&s.width>=10&&idx%3===0){
         const tx=x+rx*.86,tz=z+rz*.86
@@ -194,27 +174,107 @@ function street(m,sign,w,s,bounds,rnd) {
   }
 }
 
-function vegetation(m,w,box,rnd,detail) {
-  const points=detail?79:25
-  for(let i=0;i<points;i++){
-    const x=box.x0+rnd()*CHUNK,z=box.z0+rnd()*CHUNK,y=w.height(x,z)
-    if(marketGrounds(x,z)||onField(x,z,4)||onPark(x,z,4)||onFair(x,z,5)||nearDragon(x,z,3)||Math.abs(x+182)<7&&Math.abs(z-676)<10)continue
-    if(nearCourse(x,z)&&(w.isPracticePavement(x,z)||w.practiceAt(x,z,12,null)))continue
-    if((x>1116&&x<1143&&z>233&&z<353)||(x>-182&&x<-137&&z>601&&z<657)||
-      (x>-806&&x<-666&&z>731&&z<783)||(x>574&&x<598&&z>-494&&z<-467)||
-      (x>-60&&x<-26&&z>750&&z<783))continue
-    const area=w.plots.at(x,z).find(p=>inRing(p.ring,x,z))
-    const forest=area?.type==='forest'||area?.type==='brush'||(!area&&y>113)
-    const park=area?.type==='park'||area?.type==='grass'
-    if(!forest&&!park&&rnd()>.12)continue
-    if(area&&!forest&&!park)continue
-    if(!w.inside(x,z)||w.hitBuilding(x,z,2.1))continue
-    const nearby=w.nearest(x,z,17)
-    if(nearby&&nearby.d<nearby.s.width*.5+3.35||w.wet(x,z))continue
-    if(w.tracks.at(x,z).some(s=>s.x0-2<x&&s.x1+2>x&&s.z0-2<z&&s.z1+2>z))continue
-    if(!forest&&rnd()<.27)crown(m,x,y+.66,z,1.14,.76,1.2,pick(greens,rnd),rnd,5)
-    else tree(m,x,y,z,forest?7.5+rnd()*6:4+rnd()*4,rnd,detail)
+// Authored kerbs, plazas and practice surfaces have their own planting plans.
+function reservedPlanting(x,z,pad){
+  return marketGrounds(x,z)||onField(x,z,pad)||onPark(x,z,pad)||onFair(x,z,pad)||nearDragon(x,z,pad)||
+    x>1116-pad&&x<1143+pad&&z>233-pad&&z<353+pad||
+    x>-182-pad&&x<-137+pad&&z>601-pad&&z<657+pad||
+    x>-806-pad&&x<-666+pad&&z>731-pad&&z<783+pad||
+    x>574-pad&&x<598+pad&&z>-494-pad&&z<-467+pad||
+    x>-135-pad&&x<61+pad&&z>763-pad&&z<787+pad||
+    Math.abs(x+182)<7+pad&&Math.abs(z-676)<10+pad
+}
+function aroundCell(grid,x,z,r,check){
+  const size=grid.size
+  const left=Math.floor((x-r)/size),right=Math.floor((x+r)/size)
+  const top=Math.floor((z-r)/size),bottom=Math.floor((z+r)/size)
+  for(let i=left;i<=right;i++)for(let j=top;j<=bottom;j++){
+    if(grid.at((i+.5)*size,(j+.5)*size).some(check))return true
   }
+  return false
+}
+const footprintNear=(grid,x,z,r)=>aroundCell(grid,x,z,r,s=>{
+  const pad=s.width*.5+r
+  return x>=s.x0-pad&&x<=s.x1+pad&&z>=s.z0-pad&&z<=s.z1+pad&&
+    closestSegment(x,z,s.ax,s.az,s.bx,s.bz).d<pad
+})
+function clearPlanting(w,x,z,r){
+  if(reservedPlanting(x,z,r)||!w.inside(x,z))return false
+  const hitsRing=p=>x>=p.x0-r&&x<=p.x1+r&&z>=p.z0-r&&z<=p.z1+r&&
+    (inRing(p.ring,x,z)||ringsDistance(p.ring,x,z)<r)
+  if(aroundCell(w.homes,x,z,r,hitsRing)||aroundCell(w.barriers,x,z,r,hitsRing))return false
+  if(footprintNear(w.roads,x,z,r)||footprintNear(w.tracks,x,z,r+.5)||
+    footprintNear(w.water,x,z,r)||footprintNear(w.practiceRoads,x,z,r))return false
+  if(nearCourse(x,z,r)&&w.isPracticePavement(x,z))return false
+  return !aroundCell(w.plots,x,z,r,p=>p.type==='lake'&&hitsRing(p))
+}
+const developedGround=new Set(['lot','works','pitch','campus','lake'])
+const streetProps=new Set(['stop','cross','signal','junction'])
+function habitat(w,x,z){
+  const plots=w.plots.at(x,z)
+  let type=''
+  for(const p of plots){
+    if(x<p.x0||x>p.x1||z<p.z0||z>p.z1||!inRing(p.ring,x,z))continue
+    if(developedGround.has(p.type))return p.type
+    if(!type||type==='urban')type=p.type
+  }
+  return type
+}
+
+// Fixed, jittered cells preserve the skyline across LOD boundaries. A seed per
+// cell isolates tree dimensions and groundcover from previous road mesh draws.
+export function plantWoodland(m,w,box,seed,detail){
+  const cells=7,size=(box.x1-box.x0)/cells
+  for(let row=0;row<cells;row++)for(let col=0;col<cells;col++){
+    const id=(Math.imul(row*cells+col+1,0x6c8e9cf5)^seed)>>>0
+    const r=rng(id)
+    const x=box.x0+(col+.13+.74*r())*size,z=box.z0+(row+.13+.74*r())*size
+    const type=habitat(w,x,z),y=w.height(x,z)
+    const woods=type==='forest'||type==='brush'||!type&&y>113
+    const open=type==='park'||type==='grass'
+    // Cultivated parcels keep their open sightlines. Ground cover follows
+    // the verges of the mapped farm roads.
+    if(type&&!woods&&!open)continue
+    const odds=r()
+    if(!woods&&!open&&odds>.16)continue
+    const low=type==='brush'?odds<.54:open?odds<.39:odds<.12
+    const h=(woods?8.5:4.9)+r()*(woods?4.8:3.3),rad=low?1.5:h*(woods?.63:.55)
+    if(!clearPlanting(w,x,z,rad))continue
+    const treeSeed=Math.floor(r()*0x7fffffff)
+    if(low)shrub(m,x,y,z,rad,treeSeed,detail)
+    else{
+      const pine=woods&&(.4+.14*Math.sin(x*.012+z*.004))>r()
+      plantTree(m,x,y,z,h,treeSeed,detail,pine?'pine':woods?'oak':odds<.50?'ginkgo':'zelkova')
+    }
+    if(detail&&odds<.44)vergePatch(m,w,x,z,id^4291,type==='brush'?'plume':'grass')
+  }
+}
+const openVerge=new Set(['forest','brush','park','grass','farm'])
+export function plantVerge(m,w,s,box,remaining=56){
+  let patches=0
+  if(remaining<=0||s.tunnel||s.bridge||s.circle||w.viaducts.has(s.index))return patches
+  const gap=s.kind>=3?11:8
+  for(const side of [-1,1]){
+    const offset=(s.index*13+(side<0?3.7:0))%gap
+    const start=(gap-((s.start+offset)%gap))%gap
+    for(let t=start;t<s.d;t+=gap){
+      const id=(Math.imul(s.index+1,117017)^Math.imul(Math.round((s.start+t+offset)/gap),7649)^side)>>>0
+      const r=rng(id),edge=s.width/2+(s.kind>=3?4.3:2.75)+r()*2.8
+      const x=s.ax+s.dx*t-s.dz*edge*side,z=s.az+s.dz*t+s.dx*edge*side
+      if(x<box.x0||x>=box.x1||z<box.z0||z>=box.z1)continue
+      const area=habitat(w,x,z)
+      if(!openVerge.has(area)&&(area||s.kind>=3||r()>.45))continue
+      if(!clearPlanting(w,x,z,1.72))continue
+      // Leave room for waiting passengers, pedestrian crossings and sightlines
+      // at the near edge of any junction.
+      if(w.props.at(x,z).some(o=>streetProps.has(o.type)&&
+        distance(o,{x,z})<(o.rad||0)+6.8))continue
+      const group=Math.floor((s.start+t)/29)+s.index
+      vergePatch(m,w,x,z,id,group%5===0?'flower':group%3===0?'plume':'grass')
+      if(++patches>=remaining)return patches
+    }
+  }
+  return patches
 }
 
 function ssangchungRoad(m,w,rnd){
@@ -246,7 +306,7 @@ function ssangchungRoad(m,w,rnd){
     tree(m,x,w.height(x,z),z,4.8+rnd()*1.95,rnd,true)
     for(let k=-2;k<=2;k++){
       const a=x+k*.94
-      crown(m,a,w.height(a,z)+.52,z,.95,.54,.71,pick(greens,rnd),rnd,6)
+      shrub(m,a,w.height(a,z),z,1.04,Math.floor(rnd()*0x7fffffff))
     }
   }
   const x=-71,z=770.42,y=w.height(x,z)
@@ -275,7 +335,7 @@ export class Scenery {
     return this.r.upload(mesh)
   }
   make(i,j,detail){
-    const m=new Mesh(),w=this.w,x0=i*CHUNK,z0=j*CHUNK,x1=x0+CHUNK,z1=z0+CHUNK
+    const m=Object.assign(new Mesh(),{lights:[]}),w=this.w,x0=i*CHUNK,z0=j*CHUNK,x1=x0+CHUNK,z1=z0+CHUNK
     const x=x0+CHUNK/2,z=z0+CHUNK/2,box={x0,z0,x1,z1}
     const inside=p=>p.x>=x0&&p.x<x1&&p.z>=z0&&p.z<z1
     const sign=this.atlas.writer(m)
@@ -292,7 +352,11 @@ export class Scenery {
     }
     for(const b of w.homes.near(x,z,CHUNK*.5))if(inside(b))building(m,this.atlas,w,b,detail)
     if(detail){
-      if(inside({x:1130,z:298}))buildGwangdeok(m,w,sign)
+      if(inside({x:1130,z:298})){
+        buildGwangdeok(m,w,sign)
+        m.lights.push(...gwangdeokLampHeads(w))
+      }
+      for(const [x,z] of fairLamps)if(inside({x,z}))m.lights.push({x,z,y:w.height(x,z)+4.83})
       if(inside({x:-758,z:754}))buildDaeri(m,w,sign)
       if(inside(marketSign))buildMarketSign(m,w,sign)
       if(inside({x:-160,z:619}))buildForecourt(m,w)
@@ -302,11 +366,15 @@ export class Scenery {
         if(p.type==='stop')stop(m,sign,w,p)
         else if(p.type==='signal')signal(m,sign,w,p)
       }
-      for(const s of w.roads.near(x,z,CHUNK*.5+13))street(m,sign,w,s,box,rnd)
     }
-    vegetation(m,w,box,rnd,detail)
+    let vergeBudget=detail?56:0
+    for(const s of w.roads.near(x,z,CHUNK*.5+20)){
+      street(m,sign,w,s,box,detail)
+      if(vergeBudget>0)vergeBudget-=plantVerge(m,w,s,box,vergeBudget)
+    }
+    plantWoodland(m,w,box,Math.imul(i,517561)^Math.imul(j,728851)^4872,detail)
     const tile=this.r.upload(m)
-    tile.district={x,z,radius:CHUNK*.5+18}
+    tile.district={x,z,radius:CHUNK*.5+18,lights:m.lights}
     return tile
   }
   update(camera,player,force=false) {
@@ -325,7 +393,9 @@ export class Scenery {
         this.chunks.set(key,tile)
       }
       tile.frame=frame;tile.d=d;tile.front=front
-      tile.detail=d<(r.quality>0?274:183)
+      const lodDistance=r.quality>0?274:183
+      const margin=tile.detail===undefined?0:tile.detail?16:-8
+      tile.detail=d<lodDistance+margin
       if(!(tile.detail?tile.high:tile.low)){
         todo.push(tile)
       }

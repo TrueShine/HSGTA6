@@ -17,6 +17,19 @@ const models=['sedan','morning','sport','truck','suv','sportage','rexton','compa
 const crossingSteps=[0,3,6,10,15,21,28,36]
 const busCrossingSteps=[0,1,2,3,4,5,6,7,8,9,10,13,15,21,28,36]
 const ordinaryLimit=26
+const empty=[]
+function separation2(a,b){const x=a.x-b.x,z=a.z-b.z;return x*x+z*z}
+function crowdsWalker(people,walker,next,radius){
+  for(const other of people){
+    if(other===walker)continue
+    const dx=next.x-other.x
+    if(Math.abs(dx)>=radius)continue
+    const dz=next.z-other.z,d=dx*dx+dz*dz
+    if(d<radius*radius&&d<separation2(walker,other))return true
+  }
+  return false
+}
+const signalCell=(x,z)=>x*65536+z
 const showCars=()=>[...lineup,policeBay].map(b=>({...b,display:true,showSlot:b===policeBay?'police':b.type}))
 const majorRoad=s=>s.kind>=4||s.lanes>=4
 const at=(a,b,t)=>({x:mix(a.x,b.x,t),z:mix(a.z,b.z,t)})
@@ -58,22 +71,30 @@ export class Path {
     this.points=smooth?rounded(points,bus):points
     this.length=0
     this.points[0].s=0
+    this.segmentHeadings=new Float64Array(this.points.length)
+    this.segmentIndex=1
     for(let i=1;i<this.points.length;i++){
       const a=this.points[i-1],b=this.points[i]
       this.length+=distance(a,b);b.s=this.length
+      this.segmentHeadings[i]=heading(a,b)
     }
   }
   sample(pos) {
     const p=this.points
-    let lo=1,hi=p.length-1
-    while(lo<hi){
-      const i=(lo+hi)>>1
-      if(p[i].s<pos)lo=i+1
-      else hi=i
+    let lo=this.segmentIndex
+    if(pos>p[lo].s||pos<=p[lo-1].s){
+      let hi=p.length-1
+      lo=1
+      while(lo<hi){
+        const i=(lo+hi)>>1
+        if(p[i].s<pos)lo=i+1
+        else hi=i
+      }
+      this.segmentIndex=lo
     }
     const a=p[lo-1],b=p[lo]
     const t=clamp((pos-a.s)/(b.s-a.s||1),0,1)
-    return {x:mix(a.x,b.x,t),z:mix(a.z,b.z,t),heading:heading(a,b)}
+    return {x:mix(a.x,b.x,t),z:mix(a.z,b.z,t),heading:this.segmentHeadings[lo]}
   }
   project(x,z,after=-1,before=Infinity){
     let best=Infinity,pos=-1
@@ -507,6 +528,25 @@ export class Traffic {
     }
     v.pass=pass
   }
+  nearbySignals(v){
+    const signals=this.w.signals
+    if(this.signalSource!==signals||this.signalCount!==signals.length){
+      this.signalSource=signals;this.signalCount=signals.length
+      this.signalCells=new Map()
+      for(const signal of signals){
+        // Any approach accepted by move() is at most 40 m forward and one
+        // road half-width across. Index every possible observer cell once.
+        const radius=Math.hypot(40,Math.max(6.5,signal.s.width*.5+1))
+        for(let x=Math.floor((signal.x-radius)/64);x<=Math.floor((signal.x+radius)/64);x++){
+          for(let z=Math.floor((signal.z-radius)/64);z<=Math.floor((signal.z+radius)/64);z++){
+            const key=signalCell(x,z),cell=this.signalCells.get(key)
+            if(cell)cell.push(signal);else this.signalCells.set(key,[signal])
+          }
+        }
+      }
+    }
+    return this.signalCells.get(signalCell(Math.floor(v.x/64),Math.floor(v.z/64)))||empty
+  }
   crossingPriorities(active,time,pos) {
     // Reserve the swept area of a turn before either driver enters. Vehicle
     // rectangles include the bus overhang that a centre-line test misses.
@@ -519,10 +559,17 @@ export class Traffic {
       // A turning bus can swing a corner across a stopped vehicle between
       // two consecutive 3 m samples. Inspect the immediate approach metre by metre.
       const steps=v.type==='bus'?busCrossingSteps:crossingSteps
+      const wheelbase=v.type==='bus'?3.4:1.4,body=specs[v.type]
+      // Half the body diagonal bounds it at every steering angle, including
+      // a margin for the four separating-axis overlap checks.
+      v.previewRadius=Math.hypot(body.length,body.width)*.5+.30
+      v.previewX0=Infinity;v.previewX1=-Infinity;v.previewZ0=Infinity;v.previewZ1=-Infinity
       v.preview=steps.map(d=>{
-        const p=roadPose(v,v.at+d),wheelbase=v.type==='bus'?3.4:1.4
-        const a=roadPose(v,v.at+d-wheelbase),b=roadPose(v,v.at+d+wheelbase)
-        return {...p,ahead:d,type:v.type,lift:v.lift,heading:d?heading(a,b):v.heading}
+        const p=roadPose(v,v.at+d)
+        v.previewX0=Math.min(v.previewX0,p.x);v.previewX1=Math.max(v.previewX1,p.x)
+        v.previewZ0=Math.min(v.previewZ0,p.z);v.previewZ1=Math.max(v.previewZ1,p.z)
+        const turn=d?heading(roadPose(v,v.at+d-wheelbase),roadPose(v,v.at+d+wheelbase)):v.heading
+        return {x:p.x,z:p.z,ahead:d,type:v.type,lift:v.lift,heading:turn}
       })
       v.exitHeading=v.preview[steps.indexOf(15)].heading
     }
@@ -544,11 +591,19 @@ export class Traffic {
           if(Math.cos(v.exitHeading-o.exitHeading)>.82)continue
         }
         let entryA=Infinity,entryB=Infinity
-        for(let a=0;a<v.preview.length;a++)for(let b=0;b<o.preview.length;b++){
-          if(a>=entryA&&b>=entryB)continue
-          if(collisions(v.preview[a],o.preview[b],.20)){
-            entryA=Math.min(entryA,a);entryB=Math.min(entryB,b)
+        const span=v.previewRadius+o.previewRadius
+        if(v.previewX0>o.previewX1+span||v.previewX1<o.previewX0-span||
+          v.previewZ0>o.previewZ1+span||v.previewZ1<o.previewZ0-span)continue
+        for(let a=0;a<v.preview.length;a++){
+          const p=v.preview[a]
+          if(p.x>o.previewX1+span||p.x<o.previewX0-span||p.z>o.previewZ1+span||p.z<o.previewZ0-span)continue
+          // Only the first overlapping sample in this row can lower entryB.
+          for(let b=0;b<entryB&&b<o.preview.length;b++){
+            const q=o.preview[b]
+            if(separation2(p,q)>span*span||!collisions(p,q,.20))continue
+            entryA=Math.min(entryA,a);entryB=b;break
           }
+          if(!entryB)break
         }
         if(entryA===Infinity)continue
         const da=v.preview[entryA].ahead,db=o.preview[entryB].ahead
@@ -693,7 +748,7 @@ export class Traffic {
       if(close){lead(pos,true);if(pos.walking&&pos.car)lead(pos.car,true)}
     }
     if(close){
-      for(const sig of this.w.signals){
+      for(const sig of this.nearbySignals(v)){
         const x=sig.x-v.x,z=sig.z-v.z,along=x*fx+z*fz
         const transverse=Math.abs(fx*sig.s.dx+fz*sig.s.dz)<.62
         const stopLine=own.length/2+Math.max(4.5,sig.s.width*.5)+1.65
@@ -721,7 +776,7 @@ export class Traffic {
     const nextAt=v.at+ds,p=roadPose(v,nextAt),f=bus?3.4:1.4
     const a=roadPose(v,nextAt-f),b=roadPose(v,nextAt+f),turn=heading(a,b)
     const h=lerpAngle(v.heading,turn,1-Math.exp(-dt*14))
-    const candidate=locate(this.w,{...p,type:v.type,heading:h},v.lift??-1)
+    const candidate=locate(this.w,{x:p.x,z:p.z,type:v.type,heading:h},v.lift??-1)
     const occupied=other=>{
       if(!sameLevel(candidate,other)||other===v||other.done||Math.abs(other.x-p.x)>12||Math.abs(other.z-p.z)>12)return false
       if(other.walking||!other.type){
@@ -759,7 +814,9 @@ export class Traffic {
     const active=[...this.buses,...this.cars,...(this.patrolCars||[])]
     for(const v of active){
       if(v.lift==null)locate(this.w,v)
-      v.others=this.parked.filter(other=>sameLevel(v,other)&&distance(v,other)<42)
+      const others=v.others??=[]
+      others.length=0
+      for(const other of this.parked)if(separation2(v,other)<42*42&&sameLevel(v,other))others.push(other)
       v.order??=++this.serial
     }
     for(let i=0;i<active.length;i++)for(let j=0;j<i;j++){
@@ -782,12 +839,11 @@ export class Traffic {
         (sameLevel(pos,p)&&distance(pos,next)<(pos.walking?.58:1.6)&&distance(pos,next)<distance(pos,p))){
         p.dir*=-1;p.heading=wrap(p.heading+Math.PI)
       }else{
-        const blocked=this.people.some(q=>q!==p&&distance(next,q)<.62&&distance(next,q)<distance(p,q))
-        if(!blocked){p.x=x;p.z=z;p.t+=step;p.phase+=dt*p.speed*4.4}
+        if(!crowdsWalker(this.people,p,next,.62)){p.x=x;p.z=z;p.t+=step;p.phase+=dt*p.speed*4.4}
         else {
           const sideStep={x:p.x-lateral*s.dz,z:p.z+lateral*s.dx}
           if(!this.w.hitBuilding(sideStep.x,sideStep.z,.35)&&!this.w.viaducts?.collision(sideStep.x,sideStep.z,.35,p.lift)&&
-            this.people.every(q=>q===p||distance(sideStep,q)>=.61||distance(sideStep,q)>=distance(p,q))){
+            !crowdsWalker(this.people,p,sideStep,.61)){
             p.x=sideStep.x;p.z=sideStep.z
           }
         }
@@ -803,13 +859,13 @@ export class Traffic {
       if(this.people.length<24)this.addPerson(pos)
     }
   }
-  draw(actors,cam,player) {
+  draw(actors,cam,player,scene=this) {
     const visible=(v,range)=>{
       const a=v.x-cam.eye[0],b=v.z-cam.eye[2]
-      return a*cam.fx+b*cam.fz>-10&&a*a+b*b<range*range
+      return (a*cam.fx+b*cam.fz>-10||cam.seat&&a*a+b*b<95*95)&&a*a+b*b<range*range
     }
-    for(const v of this.near)if(visible(v,v.type==='bus'?250:190))actors.vehicle(v,false,distance(v,player))
-    for(const v of this.parked)if(visible(v,152))actors.vehicle(v,false,distance(v,player))
-    for(const p of this.people)if(visible(p,106))actors.person(p,p.variant,distance(p,player))
+    for(const v of scene.near)if(visible(v,v.type==='bus'?250:190))actors.vehicle(v,false,distance(v,player),true)
+    for(const v of scene.parked)if(visible(v,152))actors.vehicle(v,false,distance(v,player))
+    for(const p of scene.people)if(visible(p,106))actors.person(p,p.variant,distance(p,player))
   }
 }

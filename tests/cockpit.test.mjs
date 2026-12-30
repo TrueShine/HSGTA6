@@ -55,9 +55,15 @@ test('the selected vehicle supplies its cabin, steering wheel and live instrumen
   const actors=new Actors(render,{},{}),car={type:'sport',color:'#131619',steer:0,speed:0}
   actors.cockpit(car,ID)
   const straight=pushes[1][1],stopped=pushes[2][1]
-  assert.equal(uploads,13);assert.deepEqual(pushes.slice(3).map(v=>v[0]),[3])
+  const initialUploads=uploads
+  assert.equal(initialUploads,17);assert.deepEqual(pushes.slice(3,-6).map(v=>v[0]),[3])
+  const grips=pushes.slice(-6)
+  assert.equal(new Set(grips.map(v=>v[0])).size,4)
+  assert.deepEqual(grips.slice(0,2).map(v=>v[0]),grips.slice(3,5).map(v=>v[0]))
+  assert.notEqual(grips[2][0],grips[5][0])
   Object.assign(car,{steer:.5,speed:123/3.6});pushes=[];actors.cockpit(car,ID)
-  assert.equal(uploads,13);assert.deepEqual(pushes.slice(3).map(v=>v[0]),[4,5,6])
+  assert.equal(uploads,initialUploads);assert.deepEqual(pushes.slice(3,-6).map(v=>v[0]),[4,5,6])
+  assert.notDeepEqual(grips[2][1],pushes.at(-4)[1])
   assert.notDeepEqual(pushes[1][1],straight);assert.notDeepEqual(pushes[2][1],stopped)
-  car.type='roadster';actors.cockpit(car,ID);assert.equal(disposed,13);assert.equal(uploads,26)
+  car.type='roadster';actors.cockpit(car,ID);assert.equal(disposed,13);assert.equal(uploads,initialUploads+13)
 })

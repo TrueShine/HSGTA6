@@ -13,10 +13,10 @@ const TILE=256, lime='#d6fb55', paper='#f7f4e9';
 const font='Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
 const clamp=(n,min,max)=>Math.max(min,Math.min(max,n));
 const landColors={
-  urban:'#344047',lot:'#394447',works:'#3c4649',farm:'#35443b',grass:'#35473d',
-  brush:'#32453a',forest:'#2a4135',park:'#3a5041',pitch:'#47624d',campus:'#41494a',lake:'#31616b',
+  urban:'#253c4c',lot:'#304655',works:'#354853',farm:'#304641',grass:'#304b45',
+  brush:'#294740',forest:'#223f3d',park:'#34554b',pitch:'#436654',campus:'#3a4958',lake:'#286775',
 };
-const roadColors=['#6d7c72','#74817e','#98a29b','#c5c4ac','#dbd7bd','#e4ddbd'];
+const roadColors=['#637985','#7a8f98','#a7b6b6','#d5d2b8','#eee0b1','#fff0c5'];
 const symbols={
   fair:'M5 0A5 5 0 1 1-5 0A5 5 0 1 1 5 0M-3 6L0 0L3 6M0 0V-5M-4-2L0 0L4-2M-3 6H3',
   stunt:'M-6 4H0V1L-6 4M-1-1Q3-6 7-2M4-4L7-2L5 0',
@@ -72,9 +72,38 @@ function project(x,z,v){
   const dx=(x-v.x)*v.s,dz=(z-v.z)*v.s;
   return [v.cx+v.cos*dx+v.sin*dz,v.cy-v.sin*dx+v.cos*dz];
 }
+function touches(a,b){
+  return a[0]<b[2]&&a[2]>b[0]&&a[1]<b[3]&&a[3]>b[1]
+}
+// CSS lays out the guide, credit and buttons differently in each orientation.
+function overlayBoxes(canvas,selector){
+  const controls=canvas.parentElement?.querySelectorAll?.(selector)
+  if(!controls?.length)return []
+  const frame=canvas.getBoundingClientRect(),boxes=[]
+  for(const control of controls){
+    const r=control.getBoundingClientRect()
+    if(r.width&&r.height&&r.right>frame.left&&r.left<frame.right&&r.bottom>frame.top&&r.top<frame.bottom){
+      boxes.push([r.left-frame.left-3,r.top-frame.top-3,r.right-frame.left+3,r.bottom-frame.top+3])
+    }
+  }
+  return boxes
+}
+function scaleMark(w,h,s,boxes){
+  const units=[10,25,50,100,250,500,1000,2000,5000]
+  const preferred=units.findIndex(n=>n*s>=Math.min(45,w*.16))
+  for(let i=preferred<0?units.length-1:preferred;i>=0;i--){
+    const meters=units[i],length=meters*s
+    if(length<15||length>w-20)continue
+    for(const bottom of [h-9,h-31,h-53]){
+      const left=w-12-length,rect=[left-4,bottom-24,w-7,bottom+3]
+      if(rect[1]>3&&!boxes.some(b=>touches(rect,b)))return {meters,length,left,bottom,rect}
+    }
+  }
+  return null
+}
 function label(g,text,x,y,size,color,align='left',weight=650){
   g.font=weight+' '+size+'px '+font;g.textAlign=align;g.textBaseline='middle';
-  g.lineWidth=3.5;g.strokeStyle='#19242a';g.lineJoin='round';g.strokeText(text,x,y);
+  g.lineWidth=3.5;g.strokeStyle='#102532';g.lineJoin='round';g.strokeText(text,x,y);
   g.fillStyle=color;g.fillText(text,x,y);
 }
 // Intersect the bearing with the inset map frame. The nose points toward
@@ -204,7 +233,7 @@ export class Maps {
     this.estates=estateLabels(world.buildings||[])
     this.rivers=data.rivers.map(([,width,p])=>({...feature(p),width}));
     this.rail=data.rail.filter(([tunnel])=>!tunnel).map(([,p])=>feature(p));
-    this.tiles=new Map();this.tileRatio=Math.min(1.5,window.devicePixelRatio||1);
+    this.tiles=new Map();this.tileRatio=Math.min(2,window.devicePixelRatio||1);
     this.player=null;this.selected=null;this.focus={x:world.bounds.x,z:world.bounds.z};this.scale=0;this.hit=[];
     this.lastMini=-1e5;this.pointers=new Map();this.dragged=false;this.frame=0;
     this.relief=this.shade();this.events();
@@ -218,7 +247,7 @@ export class Maps {
       const x=b.x0+i*dx,z=b.z0+j*dz,h=this.w.height(x,z);
       const slope=clamp((this.w.height(x-dx*.6,z-dz*.6)-h)*.30,-14,16);
       const m=clamp((h-85)/250,0,1),n=(j*c.width+i)*4;
-      arr[n]=41-6*m+slope;arr[n+1]=52+4*m+slope;arr[n+2]=53-8*m+slope;arr[n+3]=255;
+      arr[n]=34-8*m+slope;arr[n+1]=53+4*m+slope;arr[n+2]=65-12*m+slope;arr[n+3]=255;
     }
     g.putImageData(img,0,0);return c;
   }
@@ -228,7 +257,7 @@ export class Maps {
     const scale=2**zoom,size=TILE/scale,x=ix*size,z=iz*size,ratio=this.tileRatio;
     const canvas=document.createElement('canvas');canvas.width=canvas.height=Math.round(TILE*ratio);
     const g=canvas.getContext('2d',{alpha:false});
-    g.fillStyle='#151e24';g.fillRect(0,0,canvas.width,canvas.height);
+    g.fillStyle='#11222f';g.fillRect(0,0,canvas.width,canvas.height);
     g.setTransform(scale*ratio,0,0,scale*ratio,-x*scale*ratio,-z*scale*ratio);
     const b=this.border;
     if(boxVisible(b,x,z,size)){
@@ -240,12 +269,12 @@ export class Maps {
       g.globalAlpha=1;
       paintMarketMap(g,x,z,size,scale)
       if(scale>=.125){
-        g.fillStyle='#4d5b5e';
+        g.fillStyle='#425a69';
         for(const v of this.buildings)if(boxVisible(v,x,z,size))g.fill(v.path);
       }
       g.lineJoin='round';g.lineCap='round';
       for(const v of this.rivers)if(boxVisible(v,x,z,size,v.width)){
-        g.strokeStyle='#48808b';g.lineWidth=Math.max(v.width,1.55/scale);g.stroke(v.path);
+        g.strokeStyle='#46a5ac';g.lineWidth=Math.max(v.width,1.55/scale);g.stroke(v.path);
       }
       const local=this.roads.filter(v=>boxVisible(v,x,z,size,40) && (v.kind>0||scale>=.25));
       for(const margin of [true,false]){
@@ -253,7 +282,7 @@ export class Maps {
           const min=[.59,.78,1.04,1.58,2.02,2.36][v.kind]||.9;
           const width=Math.max(min,v.width*scale*(v.kind<2?.62:.77));
           g.lineWidth=(width+(margin?(scale<.12?.55:1.45):0))/scale;
-          g.strokeStyle=margin?'#283437':roadColors[v.kind]||'#a5a59c';g.stroke(v.path);
+          g.strokeStyle=margin?'#213642':roadColors[v.kind]||'#a5a59c';g.stroke(v.path);
         }
       }
       paintCourseMap(g,x,z,size,scale)
@@ -281,7 +310,7 @@ export class Maps {
     // The minimap anchors the player slightly below centre. Use the actual world view centre.
     const ox=(v.w/2-v.cx)/v.s,oz=(v.h/2-v.cy)/v.s;
     const xc=v.x+v.cos*ox-v.sin*oz,zc=v.z+v.sin*ox+v.cos*oz;
-    g.setTransform(v.dpr,0,0,v.dpr,0,0);g.fillStyle='#151e24';g.fillRect(0,0,v.w,v.h);
+    g.setTransform(v.dpr,0,0,v.dpr,0,0);g.fillStyle='#11222f';g.fillRect(0,0,v.w,v.h);
     g.save();g.translate(v.cx,v.cy);g.rotate(-v.yaw);g.scale(v.s,v.s);g.translate(-v.x,-v.z);
     for(let i=Math.floor((xc-rx)/size);i<=Math.floor((xc+rx)/size);i++)
       for(let j=Math.floor((zc-rz)/size);j<=Math.floor((zc+rz)/size);j++)
@@ -310,9 +339,20 @@ export class Maps {
     const v={...box,s:Math.min(w/205,h/144)*.46/(1+Math.min(.25,Math.abs(player.speed||0)*.006)),
       x:player.x,z:player.z,cx:w*.5,cy:h*.58,yaw,sin:Math.sin(yaw),cos:Math.cos(yaw)};
     const g=this.miniCtx;this.base(g,v);this.guidance(g,v,true);
+    if(this.radarWidth!==w||this.radarHeight!==h){
+      this.radarWidth=w;this.radarHeight=h
+      this.radarControls=overlayBoxes(this.small,'.mapkey')
+    }
+    const markers=rareCarMarkers(v,player,true)
+    const corners=[[w-16,16],[16,16],[16,h-16],[w-16,h-16]]
+    const [cx,cy]=corners.find(([x,y])=>markers.every(m=>Math.hypot(m.x-x,m.y-y)>23)&&
+      !this.radarControls.some(b=>touches([x-12,y-12,x+12,y+12],b)))||corners[0]
+    const occupied=[...this.radarControls,[cx-12,cy-12,cx+12,cy+12],[v.cx-13,v.cy-13,v.cx+13,v.cy+13]]
+    for(const m of markers)occupied.push([m.x-8,m.y-8,m.x+8,m.y+8])
     for(const p of this.j.places){
-      const [x,y]=project(p.x,p.z,v);
-      if(x>8&&y>8&&x<w-8&&y<h-8&&Math.hypot(x-v.cx,y-v.cy)>13)poi(g,p,x,y,p.id===this.j.target?.id,true);
+      const [x,y]=project(p.x,p.z,v),rect=[x-7,y-7,x+7,y+7]
+      if(x<=8||y<=8||x>=w-8||y>=h-8||occupied.some(b=>touches(rect,b)))continue
+      poi(g,p,x,y,p.id===this.j.target?.id,true);occupied.push(rect)
     }
     const dot=(point,color,r)=>{
       const [x,y]=project(point.x,point.z,v)
@@ -325,12 +365,11 @@ export class Maps {
       for(const car of player.traffic?.parked||[])if(!isExotic(car.type))dot(car,'#b3d5ea',2.9)
       for(const car of player.traffic?.near||[])if(!isExotic(car.type)&&!car.patrol&&car.speed<=1.35&&!car.impact)dot(car,'#b3d5ea',2.8)
     }
-    const markers=rareCarMarkers(v,player,true)
-    const corners=[[w-15,15],[15,15],[w-15,h-15],[15,h-15]]
-    const [cx,cy]=corners.find(([x,y])=>markers.every(m=>Math.hypot(m.x-x,m.y-y)>22))||corners[0]
     paintRareCars(g,v,markers,true,cx,cy)
     paintDrivers(g,v,this.online,true)
-    playerArrow(g,v.cx,v.cy,player.heading-yaw,1);
+    g.beginPath();g.arc(v.cx,v.cy,11,0,2*Math.PI);g.fillStyle='#122c39dc';g.fill();
+    g.lineWidth=1;g.strokeStyle='#c4e4e779';g.stroke();
+    playerArrow(g,v.cx,v.cy,player.heading-yaw,1.08);
     g.save();g.translate(cx,cy);
     g.beginPath();g.arc(0,0,10,0,Math.PI*2);g.fillStyle='rgba(21,31,35,.88)';g.fill();
     g.rotate(-yaw);g.beginPath();g.moveTo(0,-7);g.lineTo(3,-1);g.lineTo(-3,-1);g.closePath();g.fillStyle=lime;g.fill();
@@ -341,14 +380,15 @@ export class Maps {
     return Math.max(.004,Math.min((w-28)/(b.x1-b.x0),(h-30)/(b.z1-b.z0)));
   }
   overview(){
-    this.focus={x:this.w.bounds.x,z:this.w.bounds.z};this.scale=this.fit();this.draw()
+    this.framePick=false;this.focus={x:this.w.bounds.x,z:this.w.bounds.z};this.scale=this.fit();this.draw()
   }
   open(player,starting=false){
     this.player=player;
     this.starting=starting
     if(starting){
       const w=this.full.clientWidth,h=this.full.clientHeight
-      this.focus={x:w<610?360:150,z:310}
+      this.focus=this.selected?{x:this.selected.x,z:this.selected.z}:{x:w<610?360:150,z:310}
+      this.framePick=true
       this.scale=clamp(Math.min((w-65)/(w<610?2320:3450),(h-65)/2170),.108,.34)
     }else if(!this.scale)this.overview()
     else this.center(player)
@@ -358,6 +398,7 @@ export class Maps {
   }
   center(point=this.player){
     if(!point)return;
+    this.framePick=this.starting&&!!this.selected
     if(point.id==='bu5'||point.id==='bu505'){
       this.focus={x:point.x,z:point.z}
       this.scale=clamp(Math.max(this.scale,.95),this.fit(),1.7)
@@ -389,6 +430,7 @@ export class Maps {
   zoom(factor){this.zoomAt(factor,this.full.clientWidth/2,this.full.clientHeight/2);}
   zoomAt(factor,x,y){
     if(!Number.isFinite(factor)||factor<=0)return;
+    this.framePick=false
     const before=this.scale||this.fit(),after=clamp(before*factor,this.fit()*.78,1.7);
     this.focus.x+=(x-this.full.clientWidth/2)*(1/before-1/after);
     this.focus.z+=(y-this.full.clientHeight/2)*(1/before-1/after);
@@ -403,31 +445,58 @@ export class Maps {
     const box=canvasSize(this.full);if(!box)return;
     const {w,h}=box;this.scale=clamp(this.scale||this.fit(),this.fit()*.78,1.7);
     const v={...box,x:this.focus.x,z:this.focus.z,s:this.scale,cx:w/2,cy:h/2,yaw:0,sin:0,cos:1};
-    const g=this.fullCtx;this.base(g,v);this.guidance(g,v,false);
-    this.hit=[];const boxes=[];
-    const free=(x,y,r,b)=>!boxes.some(q=>x<q[2]&&r>q[0]&&y<q[3]&&b>q[1]);
-    const active=this.selected?.id||this.j.target?.id;
-    const large=this.starting
-    const places=this.j.places.slice().sort((a,b)=>Number(b.id===active)-Number(a.id===active));
-    for(const p of places){
-      const [x,y]=project(p.x,p.z,v);if(x<4||y<4||x>w-4||y>h-4)continue;
-      if(p.id!==active&&!free(x-9,y-9,x+9,y+9))continue;
-      if(large){
-        g.save();g.translate(x,y);g.scale(1.32,1.32);poi(g,p,0,0,p.id===active,false);g.restore()
-      }else poi(g,p,x,y,p.id===active,false)
-      const r=large?13:9
-      boxes.push([x-r,y-r,x+r,y+r]);this.hit.push({x,y,p,label:null});
-    }
-    for(const hit of this.hit){
-      const {x,y,p}=hit
-      if(this.scale<.055 && !['market','station','temple','lake','east',active].includes(p.id))continue;
-      const text=p.name,size=large?13:11;g.font='650 '+size+'px '+font;const tw=g.measureText(text).width;
-      for(const dir of [1,-1]){
-        const gap=large?18:13,start=dir===1?x+gap:x-gap-tw,end=start+tw;
-        if(start<4||end>w-4||!free(start-1,y-7,end+1,y+7))continue;
-        label(g,text,start,y,size,p.id===active?lime:paper);hit.label=[start-2,y-9,end+2,y+9];boxes.push(hit.label);break;
+    const g=this.fullCtx,boxes=overlayBoxes(this.full,'#startGuide,#wideMap,.maptools,.mapCredit')
+    const scale=scaleMark(w,h,v.s,boxes)
+    if(scale)boxes.push(scale.rect)
+    const free=(x,y,r,b)=>!boxes.some(q=>touches([x,y,r,b],q))
+    const selected=this.selected,large=this.starting,ring=large?23:13
+    if(large&&this.framePick&&selected){
+      const [px,py]=project(selected.x,selected.z,v)
+      const margin=ring+5
+      // Keep a special venue's overview if its entrance already sits comfortably in it.
+      const comfort=(x,y)=>x>=Math.max(margin,w*.20)&&x<=Math.min(w-margin,w*.80)&&
+        y>=Math.max(margin,h*.21)&&y<=Math.min(h-margin,h*.79)&&free(x-margin,y-margin,x+margin,y+margin)
+      if(!comfort(px,py)){
+        const xs=[.50,.59,.41,.68,.32,.76,.24],ys=[.52,.62,.42,.72,.32]
+        let best=null,score=Infinity
+        for(const y of ys)for(const x of xs)if(comfort(w*x,h*y)){
+          const d=(x-.50)**2+(y-.52)**2
+          if(d<score){best=[w*x,h*y];score=d}
+        }
+        const [ax,ay]=best||[w*.5,h*.5]
+        this.focus.x=v.x+=(px-ax)/v.s;this.focus.z=v.z+=(py-ay)/v.s
       }
     }
+    this.base(g,v);this.guidance(g,v,false)
+    this.hit=[]
+    const active=selected?selected.id:this.j.target?.id
+    const places=this.j.places.slice().sort((a,b)=>Number(b.id===active)-Number(a.id===active))
+    if(selected&&!places.some(p=>p.id&&p.id===selected.id))places.unshift(selected)
+    const addLabel=(hit,chosen)=>{
+      const {x,y,p}=hit,size=chosen?13:large?12:11.5,gap=chosen&&large?26:large?15:13
+      if(this.scale<.055&&!chosen&&!['market','station','temple','lake','east'].includes(p.id))return
+      g.font=(chosen?780:650)+' '+size+'px '+font
+      const tw=Math.ceil(g.measureText(p.name||'선택한 위치').width)
+      for(const [left,mid] of [[x+gap,y],[x-gap-tw,y],[x-tw/2,y-gap-6],[x-tw/2,y+gap+6]]){
+        const rect=[left-3,mid-9,left+tw+3,mid+9]
+        if(rect[0]<4||rect[1]<3||rect[2]>w-4||rect[3]>h-3||!free(rect[0],rect[1],rect[2],rect[3]))continue
+        label(g,p.name||'선택한 위치',left,mid,size,chosen?lime:paper,'left',chosen?780:650)
+        hit.label=rect;boxes.push(rect);break
+      }
+    }
+    for(const p of places){
+      const chosen=p===selected||!!active&&p.id===active
+      const point=chosen&&large&&selected?selected:p,[x,y]=project(point.x,point.z,v)
+      const r=chosen&&large?ring:large?11:9
+      if(x<r||y<r||x>w-r||y>h-r||!free(x-r,y-r,x+r,y+r))continue
+      if(p.id&&!(large&&chosen)){
+        g.save();g.translate(x,y);if(large)g.scale(1.15,1.15);poi(g,p,0,0,chosen,false);g.restore()
+      }
+      const hit={x,y,p,label:null}
+      this.hit.push(hit);boxes.push([x-r,y-r,x+r,y+r])
+      if(chosen)addLabel(hit,true)
+    }
+    for(const hit of this.hit)if(hit.p!==selected&&(!active||hit.p.id!==active))addLabel(hit,false)
     if(this.scale>=.36)for(const p of this.estates){
       if(this.hit.some(hit=>hit.label&&hit.p.name===p.name))continue
       const [x,y]=project(p.x,p.z,v)
@@ -440,14 +509,15 @@ export class Maps {
     }
     for(const p of this.w.villages){
       const [x,y]=project(p.x,p.z,v);if(x<24||y<14||x>w-24||y>h-14)continue;
-      if(!free(x-24,y-10,x+24,y+10))continue;
-      label(g,p.name,x,y,10.5,'#a4b3aa','center',550);boxes.push([x-25,y-10,x+25,y+10]);
+      g.font='600 11px '+font;const half=g.measureText(p.name).width/2+4;
+      if(x<half||x>w-half||!free(x-half,y-9,x+half,y+9))continue;
+      label(g,p.name,x,y,11,'#b2c7cc','center',600);boxes.push([x-half,y-9,x+half,y+9]);
     }
-    if(this.selected&&!this.selected.id){
+    if(this.selected&&!this.selected.id&&!large&&this.hit.some(hit=>hit.p===selected)){
       const [x,y]=project(this.selected.x,this.selected.z,v);
       g.beginPath();g.arc(x,y,6,0,2*Math.PI);g.fillStyle=lime;g.fill();g.strokeStyle='#172228';g.lineWidth=2.5;g.stroke();
     }
-    if(this.starting&&this.selected){
+    if(this.starting&&this.selected&&this.hit.some(hit=>hit.p===selected||hit.p.id&&hit.p.id===selected.id)){
       const [x,y]=project(this.selected.x,this.selected.z,v)
       g.save();g.translate(x,y)
       g.fillStyle='#d6fb5521';g.strokeStyle='#d6fb55a1';g.lineWidth=1.5
@@ -457,11 +527,13 @@ export class Maps {
       g.rotate(this.selected.heading||0);g.fillStyle='#172623'
       g.beginPath();g.moveTo(0,-9);g.lineTo(7,7);g.lineTo(0,4);g.lineTo(-7,7);g.closePath();g.fill()
       g.restore()
-    }else if(this.player){const [x,y]=project(this.player.x,this.player.z,v);paintRareCars(g,v,rareCarMarkers(v,this.player,false),false,0,0);paintDrivers(g,v,this.online,false);playerArrow(g,x,y,this.player.heading||0,1.2)}
-    const meters=[25,50,100,250,500,1000,2000].find(n=>n*v.s>=40)||2000;
-    const length=meters*v.s;g.strokeStyle=paper;g.lineWidth=1.5;g.beginPath();g.moveTo(w-17-length,h-18);
-    g.lineTo(w-17-length,h-14);g.lineTo(w-17,h-14);g.lineTo(w-17,h-18);g.stroke();
-    label(g,meters>=1000?(meters/1000)+' km':meters+' m',w-17-length,h-26,10,paper);
+    }else if(!this.starting&&this.player){const [x,y]=project(this.player.x,this.player.z,v);paintRareCars(g,v,rareCarMarkers(v,this.player,false),false,0,0);paintDrivers(g,v,this.online,false);playerArrow(g,x,y,this.player.heading||0,1.2)}
+    if(scale){
+      const {left,bottom,meters,length}=scale
+      g.strokeStyle=paper;g.lineWidth=1.5;g.beginPath();g.moveTo(left,bottom-4)
+      g.lineTo(left,bottom);g.lineTo(left+length,bottom);g.lineTo(left+length,bottom-4);g.stroke()
+      label(g,meters>=1000?(meters/1000)+' km':meters+' m',left,bottom-12,10,paper)
+    }
   }
   events(){
     const element=this.full;element.style.touchAction='none';
@@ -486,7 +558,7 @@ export class Maps {
         this.focus.x-=(after.x-before.x)/this.scale;this.focus.z-=(after.y-before.y)/this.scale;
       }else if(this.pointers.size===1){
         if(!this.dragged&&Math.hypot(n.x-this.down.x,n.y-this.down.y)<4)return;
-        this.dragged=true;this.focus.x-=(n.x-old.x)/this.scale;this.focus.z-=(n.y-old.y)/this.scale;
+        this.framePick=false;this.dragged=true;this.focus.x-=(n.x-old.x)/this.scale;this.focus.z-=(n.y-old.y)/this.scale;
       }
       this.bound();this.queue();
     });
@@ -499,13 +571,14 @@ export class Maps {
       element.focus?.({preventScroll:true});
       const mark=this.hit.find(v=>Math.hypot(v.x-pos.x,v.y-pos.y)<(this.starting?17:14)||
         (v.label&&pos.x>v.label[0]&&pos.y>v.label[1]&&pos.x<v.label[2]&&pos.y<v.label[3]));
-      if(mark){this.onPick?.(mark.p);this.queue();return;}
+      if(mark){if(this.onPick?.(mark.p)&&this.starting)this.framePick=true;this.queue();return;}
       const x=this.focus.x+(pos.x-element.clientWidth/2)/this.scale,z=this.focus.z+(pos.y-element.clientHeight/2)/this.scale;
       if(!this.w.inside(x,z)){this.invalid();return}
       const point=this.w.navPoint(x,z);if(!point||!this.w.inside(point.x,point.z)){this.invalid();return}
       const lift=this.w.viaducts.surface(point.x,point.z,-1,point.s.angle,point.s.index);
       const selected=this.onPick?.({x:point.x,z:point.z,name:point.s.name||this.w.village(point.x,point.z)||'선택한 위치',
         heading:point.s.angle,roadIndex:point.s.index,lift,offset:point.d});
+      if(selected&&this.starting)this.framePick=true
       if(selected&&point.d*this.scale>Math.min(element.clientWidth,element.clientHeight)*.25)this.center(point);
       this.queue();
     };

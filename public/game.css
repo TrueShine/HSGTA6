@@ -12,13 +12,11 @@ button:hover{color:var(--lime)}
 kbd{font:700 12px/1 Pretendard,sans-serif;padding:4px 6px;color:#fff;border:1px solid #ffffff70;border-radius:5px;background:#10172048;white-space:nowrap}
 canvas{display:block;touch-action:none;outline:none}
 [hidden]{display:none!important}
-#game,#hud,#rain,.shade,#loading,#overlay{position:fixed;inset:0;height:100%;width:100%}
+#game,#hud,.shade,#loading,#overlay{position:fixed;inset:0;height:100%;width:100%}
 #game{cursor:grab}#game:active{cursor:grabbing}
-#hud,#rain,.shade{pointer-events:none}
+#hud,.shade{pointer-events:none}
 #hud{isolation:isolate;touch-action:none}
 .shade{z-index:-1;background:linear-gradient(180deg,#030d1c53,transparent 19%,transparent 73%,#07101c87 100%),radial-gradient(ellipse at center,transparent 57%,#040b181c)}
-#rain{display:none;opacity:.4;background:repeating-linear-gradient(108deg,transparent 0 14px,#daeeff33 15px,transparent 16px 55px);mask-image:repeating-linear-gradient(8deg,transparent 0 54px,#000 72px,transparent 112px);animation:rain .33s infinite linear}
-@keyframes rain{to{background-position:-70px 190px}}
 [data-icon]{display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;flex-shrink:0}
 [data-icon] svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #location,.toolbar,#missions,#radar,#speed,.shortcuts,#nav,#toast,#flag,.touch,.credit{position:absolute}
@@ -69,8 +67,52 @@ canvas{display:block;touch-action:none;outline:none}
 #flag span{display:block;font-size:12px;background:var(--ink);padding:5px 8px;border-radius:6px;color:white;margin:4px;white-space:nowrap}
 #toast{top:calc(var(--pad) + 78px);left:50%;transform:translate(-50%,8px);opacity:0;transition:opacity .2s,transform .2s;font-size:15px;padding:11px 19px;border-radius:10px;width:max-content;max-width:92%;text-align:center;word-break:keep-all}
 #toast.visible{opacity:1;transform:translate(-50%,0)}
-#photo{position:fixed;bottom:28px;left:0;right:0;display:flex;justify-content:center;gap:14px}
-#photo button{border-radius:28px;padding:12px 18px;display:flex;align-items:center;gap:8px;font-size:14px}
+#photo{position:fixed;inset:0;pointer-events:none;padding:var(--pad);background:linear-gradient(#060e1854,transparent 19%,transparent 79%,#06101954)}
+#photo header,.lensRow,#lensGrades,#photo button{display:flex;align-items:center;gap:8px}
+#photo header{margin-top:env(safe-area-inset-top)}
+#photo .wordmark{margin-right:auto;font-size:clamp(26px,3vw,56px);text-shadow:var(--shadow)}
+#photo button{height:42px;min-width:42px;border-radius:12px;justify-content:center;font-size:14px;font-weight:800;pointer-events:auto;white-space:nowrap}
+#photo button[aria-pressed=true],#photo [data-action=capture]{background:var(--lime);color:var(--ink);border-color:transparent}
+#photo [data-action=capture]{padding:0 16px}
+#composition{position:absolute;inset:0;opacity:.67;background:linear-gradient(90deg,transparent calc(100% - 1px),#ebf8ff 0) 0 0 / calc(100% / 3 + .1px) 100%,linear-gradient(0deg,transparent calc(100% - 1px),#ebf8ff 0) 0 0 / 100% calc(100% / 3 + .1px)}
+#focusBox{position:absolute;transform:translate(-50%,-50%);width:48px;height:48px;border:2px solid var(--lime);border-radius:12px;box-shadow:0 0 0 1px #161d0040,0 0 28px #252d0e4d}
+.lensPanel{pointer-events:auto;position:absolute;bottom:max(var(--pad),env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#0c151eee;border:1px solid var(--border);box-shadow:0 8px 29px #030a122b;backdrop-filter:blur(21px);width:min(656px,100% - 2*var(--pad));border-radius:19px;padding:10px 14px}
+#photo .lensPanel button{height:35px;min-width:36px;font-size:13px;background:transparent;border-width:0;backdrop-filter:none;border-radius:9px}
+#photo .lensPanel button[aria-pressed=true]{color:var(--lime);background:#d6fb551b}
+#photo #lensFold{background:#ffffff0b}
+#lensFold[aria-expanded=false] svg{transform:rotate(180deg)}
+#lensGrades{gap:2px}
+#photo #lensGrades button{padding-inline:14px}
+#focusHelp{font-size:12px;color:#b1bdc5;margin-left:auto}
+#photo #lensReset{padding-inline:10px;margin-left:auto}
+#lensTools{display:grid;grid-template-columns:repeat(3,1fr);gap:26px;margin-top:9px;padding:12px 8px 0;border-top:1px solid var(--border)}
+#lensTools label{min-width:0;font-size:13px;font-weight:700}
+#lensTools output{color:var(--lime);font-variant-numeric:tabular-nums;float:right}
+#lensTools input{display:block;width:100%;height:30px;margin:0;accent-color:var(--lime);cursor:ew-resize;touch-action:none}
+@media(max-width:680px),(max-height:470px){
+  #photo{--pad:12px}
+  #photo header,.lensRow{gap:5px}
+  #photo button{height:37px;min-width:37px;border-radius:10px;font-size:12px;gap:4px}
+  #photo [data-action=capture]{padding-inline:10px}
+  #photo [data-icon] svg{width:18px;height:18px}
+  #focusHelp{display:none}
+  .lensPanel{padding:6px 9px;border-radius:14px}
+  #photo .lensPanel button{height:32px;font-size:12px;min-width:32px}
+  #photo #lensGrades button{padding-inline:9px}
+  #lensTools{padding:8px 3px 0;gap:15px;margin-top:5px}
+  #lensTools label{font-size:11px}
+}
+@media(max-width:365px){
+  #photo{--pad:8px}
+  #photo #lensGrades button{padding-inline:6px}
+  #photo .wordmark{font-size:21px}
+  #photo #lensReset{padding-inline:6px}
+  #lensTools{gap:10px}
+  #lensTools output{font-size:10px}
+}
+@media(max-width:680px) and (min-height:480px){
+  #focusHelp{display:block;position:fixed;top:-31px;left:50%;transform:translateX(-50%);font-size:11px;white-space:nowrap;background:#0b1621d9;border-radius:16px;padding:5px 11px;color:white}
+}
 #loading,#overlay{background:rgba(6,12,18,.63);display:grid;place-items:center;backdrop-filter:blur(13px);padding:3vmin}
 #overlay{padding-inline:0}
 #loading{z-index:9;text-align:center;background:radial-gradient(ellipse at top left,#2a3d42,#0d151b 63%);color:#a8b4bd;font-size:14px}
@@ -288,91 +330,157 @@ canvas{display:block;touch-action:none;outline:none}
   #nav:not([hidden]) ~ #speed,#nav:not([hidden]) ~ #radar{top:calc(max(30dvh,179px) + 17px + env(safe-area-inset-top))}
 }
 
-/* The launch map shares the navigation map and projects the selected lane in metres. */
+/* A live view and an interactive departure map share the same WebGL world. */
 .startOnly{display:none}
-#overlay.starting{padding:0;background:#121c23;backdrop-filter:none}
+#overlay.starting{padding:0;background:#0e161c;backdrop-filter:none}
 .starting #menu{width:100%;height:100%;max-height:100dvh;border:0;border-radius:0;box-shadow:none}
 .starting #menu header{display:none}
-.starting #mapPane{grid-template-columns:clamp(338px,29vw,460px) minmax(0,1fr);grid-template-rows:1fr}
+.starting #mapPane{display:grid;grid-template-columns:minmax(0,1fr) clamp(366px,32vw,542px);grid-template-rows:46% minmax(0,1fr)}
 .starting .mapwrap{grid-column:2;grid-row:1;background:#18252a}
-.starting .places{grid-column:1;grid-row:1;background:#10191f;box-shadow:9px 0 38px #05091240;z-index:1}
+.starting .places{grid-column:2;grid-row:2;background:#10191f;z-index:1;box-shadow:0 -10px 40px #060d142e}
 .starting .startOnly{display:flex}
-.starting .launchHeader{justify-content:space-between;align-items:center;padding:clamp(18px,3.2vh,38px) 7.6%}
-.starting #menu .wordmark{display:block;font-size:clamp(26px,2.3vw,42px);white-space:nowrap}
-.county{display:flex;align-items:center;gap:8px;font-size:14px;line-height:1.2}
-.county img{background:white;padding:4px;border-radius:7px;width:34px;height:34px;object-fit:contain}
-.county small{display:block;font-size:10px;letter-spacing:0;color:#9eaeaf;margin-top:2px;white-space:nowrap}
-.starting .launchImage{height:clamp(100px,22vh,270px);position:relative;background:#1a272c;flex-shrink:0;overflow:hidden}
-.launchImage canvas,.vehiclePreview canvas{height:100%;width:100%;object-fit:cover}
-.launchImage b{position:absolute;bottom:12px;left:7.6%;font:italic 800 16px Barlow,sans-serif;background:#0e171cd9;letter-spacing:.6px;border-left:3px solid var(--lime);padding:5px 10px}
-.starting #selected{padding:clamp(17px,2.8vh,33px) 7.6% 22px}
-.starting #selected h2{font-size:clamp(26px,2.4vw,38px);letter-spacing:-1px;line-height:1.12;margin:0 0 7px;word-break:keep-all;overflow-wrap:anywhere}
-.starting #selected .kicker{display:block;font:800 13px Pretendard,sans-serif;letter-spacing:.4px;margin:0 0 9px}
-.starting #selected p{font-size:14px;line-height:1.4;margin:0;color:#a1b2bc}
-.starting .launchCaption{align-items:baseline;justify-content:space-between;padding:20px 7.6% 9px;font-size:14px}
+#startScene{grid-column:1;grid-row:1/3;position:relative;overflow:hidden;isolation:isolate;background:#13212c;min-height:0;min-width:0;flex-direction:column;justify-content:space-between;--inset:clamp(24px,3.4vw,70px)}
+#startScene #game{position:absolute;z-index:-2;inset:0}
+#startScene:after{content:"";position:absolute;inset:0;pointer-events:none;z-index:-1;background:linear-gradient(180deg,#04111ed6,#0c1b2a32 18%,transparent 35%,transparent 55%,#06101c66 73%,#050d16ef 97%),linear-gradient(90deg,#020d1e2e,transparent 30%,transparent 80%,#060f1e2b)}
+#startScene .launchHeader,.launchSummary{display:flex;align-items:center;justify-content:space-between;gap:14px;pointer-events:none}
+.launchHeader{padding:calc(var(--inset)*.87 + env(safe-area-inset-top)) var(--inset) 0 calc(var(--inset) + env(safe-area-inset-left))}
+.starting #menu .wordmark{display:block;font-size:clamp(34px,3.75vw,76px);white-space:nowrap;letter-spacing:-.036em;text-shadow:0 5px 22px #0004}
+.launchHeader .wordmark svg{fill:var(--lime);width:1.04em;vertical-align:-.035em;transform:skewX(-6deg);margin-right:.22em}
+.county{display:flex;align-items:center;gap:9px;font-size:14px;line-height:1.25;text-shadow:0 1px 8px #09131f99}
+.county img{background:white;padding:4px;border-radius:8px;width:34px;height:34px;object-fit:contain}
+.county small{display:block;font-size:10px;letter-spacing:0;color:#dee8f3;margin-top:1px;white-space:nowrap}
+.launchFooter{padding:0 var(--inset) max(env(safe-area-inset-bottom),4.9vh) calc(var(--inset) + env(safe-area-inset-left));pointer-events:none}
+.launchSummary{margin-bottom:clamp(20px,3.7vh,56px);align-items:flex-end}
+#featureTitle{display:grid;gap:8px;text-shadow:0 2px 12px #07101c70;min-width:0}
+#startDetail{color:var(--lime);font-size:clamp(13px,1.05vw,17px);line-height:1.3;letter-spacing:.02em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#startVehicle{font-size:clamp(30px,3.4vw,60px);font-weight:850;line-height:1.16;letter-spacing:-.045em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:.11em}
+#featureTitle.model #startVehicle{font:italic 800 clamp(42px,5.1vw,90px)/1.04 Barlow,sans-serif;letter-spacing:-.012em}
+#startWeather{display:flex;align-items:center;flex:none;border-radius:25px;border:1px solid #fff3;background:#0c161ecc;backdrop-filter:blur(12px)}
+#startWeather button,#startModes button{display:flex;align-items:center;justify-content:center;gap:9px;height:44px;pointer-events:auto}
+#startWeather button{min-width:36px;font-size:14px}
+#startWeather #weatherPick{min-width:92px;gap:6px}
+#weatherPick svg{color:#ffdc84}
+#startModes svg,#startWeather svg,#wideMap svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.85;width:21px;height:21px;flex-shrink:0}
+#startWeather [data-icon] svg{width:15px;height:15px}
+#startModes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-top:1px solid #ffffff3d}
+#startModes button{white-space:nowrap;font-weight:800;font-size:clamp(13px,1.12vw,20px);height:clamp(53px,7.4vh,80px);color:#c7d2db;border-top:3px solid transparent;margin-top:-1px}
+#startModes button:hover{color:white;background:#fff1}
+#startModes button[aria-pressed=true]{color:var(--lime);border-color:currentColor;background:linear-gradient(#cfed3d1a,transparent)}
+#startModes svg{width:1.52em;height:1.52em;stroke-width:1.69}
+.vehiclePreview canvas{height:100%;width:100%;object-fit:cover}
+.starting #selected{padding:clamp(14px,2.5vh,26px) 6.6%;border-top:1px solid #ffffff20}
+.starting #selected h2{font-size:clamp(22px,2vw,36px);letter-spacing:-.036em;line-height:1.17;margin:0 0 6px;word-break:keep-all;overflow-wrap:anywhere}
+.starting #selected .kicker{display:block;font:800 12px Pretendard,sans-serif;letter-spacing:.4px;margin:0 0 7px}
+.starting #selected p{font-size:14px;line-height:1.35;margin:0;color:#a1b2bc}
+.starting .launchCaption{align-items:baseline;justify-content:space-between;padding:16px 6.6% 8px;font-size:14px}
 .launchCaption span{font-size:12px;color:#a2b2b7}
-.starting #placeList{padding:0 5% 8px;scrollbar-color:#405357 transparent;scrollbar-width:thin;overscroll-behavior:contain;min-height:0}
-.starting #placeList button{font-weight:700;align-items:center;gap:14px;border:0;border-radius:8px;padding:13px 9px;font-size:15px}
+.starting #placeList{padding:0 4.4% 8px;scrollbar-color:#405357 transparent;scrollbar-width:thin;overscroll-behavior:contain;min-height:0}
+.starting #placeList button{font-weight:700;align-items:center;gap:14px;border:0;border-radius:8px;padding:12px 9px;font-size:15px}
 .starting #placeList button i{font:italic 800 16px Barlow,sans-serif;color:#778993;min-width:18px}
 .starting #placeList small{margin-left:auto;font-size:12px;font-weight:550}
 .starting #placeList button.active{background:#d6fb5511}
 .starting #placeList button.active i{color:inherit}
-.starting .launchControls{padding:18px 7.6% max(env(safe-area-inset-bottom),3.5vh);box-shadow:0 -8px 27px #111b2140}
-#startDrive{display:flex;align-items:center;height:57px;border-radius:11px;font-weight:850;letter-spacing:-.4px}
-.starting #startGuide{position:absolute;top:max(24px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);align-items:center;gap:9px;padding:13px 20px;border-radius:30px;background:#0e171de8;border:1px solid #fff2;box-shadow:0 5px 24px #0003;white-space:nowrap;font-size:14px;pointer-events:none}
-#startGuide svg{color:var(--lime);width:17px;height:17px}
-.starting .maptools{bottom:36px;left:25px;flex-direction:column;gap:5px}
-.starting .maptools button{background:#10191fe8;width:43px;height:43px}
-.starting .mapCredit{position:absolute;font-size:10px;color:#bdc7cd;left:25px;bottom:12px;text-decoration:none;text-shadow:0 0 6px #000}
-@media(max-width:860px){
-  .starting #mapPane{grid-template-columns:295px minmax(0,1fr)}
-  .starting .launchHeader{padding:16px 18px}
-  .starting #startGuide{font-size:12px;padding:10px 14px}
-}
-@media(max-height:660px) and (min-width:641px){
-  .starting .launchImage{height:23vh}
-  .starting #selected{padding:12px 7.6%}
-  .starting #selected h2{font-size:23px;margin-bottom:3px}
-  .starting #selected .kicker{font-size:11px;margin-bottom:5px}
-  .starting .launchCaption{padding:10px 7.6% 6px}
-  .starting .launchHeader{padding:10px 7.6%}
-  .starting .launchControls{padding:9px 7.6% max(10px,env(safe-area-inset-bottom))}
-  #startDrive{height:44px;font-size:15px}
-}
-@media(max-height:480px) and (min-width:641px){
-  .starting .launchImage,.starting .launchCaption{display:none}
-  .starting #selected{padding:7px 7.6%}
-  .starting #selected h2{font-size:18px}
-  .starting #selected p{font-size:11px}
-  .starting #placeList button{padding:8px 9px;font-size:14px}
-  .starting .maptools{left:13px;bottom:26px}
-  .starting .maptools button{width:35px;height:35px}
-  .starting #startGuide{top:11px}
-}
-@media(max-width:640px){
-  .starting #mapPane{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(222px,41%)}
-  .starting .mapwrap{grid-column:1;grid-row:1}
-  .starting .places{grid-column:1;grid-row:2;position:relative;box-shadow:0 -4px 26px #06131452}
-  .starting .launchHeader{position:fixed;inset:0 0 auto;pointer-events:none;background:linear-gradient(#0c151cd1,transparent);padding:max(13px,env(safe-area-inset-top)) 19px 36px}
-  .starting #menu .wordmark{font-size:26px}
-  .starting .county{font-size:12px;text-shadow:0 1px 4px black}
-  .starting .county img{width:30px;height:30px}
-  .starting .county small{color:#dee6e9;font-size:9px}
-  .starting .launchImage{position:absolute;top:14px;right:16px;height:66px;width:31%;border-radius:7px}
-  .starting .launchImage b{font-size:10px;bottom:4px;padding:2px 5px;left:4px}
-  .starting #selected{display:flex;min-height:94px;padding:13px 36% 13px 20px}
-  .starting #selected h2{font-size:20px;margin-bottom:5px}
-  .starting #selected .kicker{font-size:11px;margin-bottom:5px}
+.starting .launchControls{padding:15px 6.6% max(env(safe-area-inset-bottom),3.4vh) 6.6%;box-shadow:0 -8px 27px #111b2140}
+#startDrive{display:flex;align-items:center;height:55px;border-radius:11px;font-weight:850;letter-spacing:-.4px}
+.starting #startGuide{position:absolute;top:calc(18px + env(safe-area-inset-top));left:18px;align-items:center;gap:8px;padding:10px 13px;border-radius:15px;background:#0b151fed;border:1px solid #fff2;box-shadow:0 5px 24px #0003;max-width:calc(100% - 87px);font-size:12px;line-height:1.4;word-break:keep-all;pointer-events:none}
+#startGuide svg{color:var(--lime);width:16px;height:16px}
+.starting .maptools{bottom:30px;left:17px;flex-direction:column;gap:4px}
+.starting .maptools button,#wideMap{background:#10191fe8;width:36px;height:36px;border-radius:9px}
+#wideMap{align-items:center;justify-content:center;position:absolute;top:calc(18px + env(safe-area-inset-top));right:17px}
+#wideMap svg{width:19px;height:19px}
+.starting .mapCredit{position:absolute;font-size:10px;color:#bdc7cd;left:18px;bottom:10px;text-decoration:none;text-shadow:0 0 6px #000}
+.starting #mapPane.wide #startScene{display:none}
+.starting #mapPane.wide .mapwrap{grid-column:1;grid-row:1/3}
+.starting #mapPane.wide .places{grid-column:2;grid-row:1/3}
+.starting #mapPane.wide #selected{padding-top:max(25px,env(safe-area-inset-top))}
+@media(max-width:1050px),(max-height:700px){
+  .starting #mapPane{grid-template-columns:minmax(0,1fr) 323px;grid-template-rows:47% minmax(0,1fr)}
+  .starting #selected{padding:13px 5%}
+  .starting #selected h2{font-size:21px;margin-bottom:3px}
   .starting #selected p{font-size:12px}
+  .starting #selected .kicker{font-size:11px;margin-bottom:4px}
+  .starting .launchCaption{padding:10px 5% 6px}
+  .starting .launchControls{padding:9px 5% max(10px,env(safe-area-inset-bottom))}
+  #startDrive{height:46px}
+  #startModes button{flex-direction:column;font-size:12px;gap:6px;height:62px}
+  #startWeather button{height:38px;min-width:31px;font-size:13px}
+  #startWeather #weatherPick{min-width:75px}
+  .starting .maptools button,#wideMap{width:33px;height:33px}
+  .starting #startGuide{font-size:11px;padding:8px 12px}
+}
+@media(max-width:1080px) and (orientation:portrait),(max-width:560px){
+  .starting #mapPane{grid-template-columns:1fr;grid-template-rows:minmax(0,44fr) minmax(0,27fr) minmax(191px,29fr)}
+  #startScene{grid-column:1;grid-row:1;--inset:17px}
+  .starting .mapwrap{grid-column:1;grid-row:2}
+  .starting .places,.starting #mapPane.wide .places{grid-column:1;grid-row:3;position:relative}
+  .starting #mapPane.wide{grid-template-rows:25% 32% minmax(0,1fr)}
+  .launchHeader{padding-top:max(15px,env(safe-area-inset-top))}
+  .starting #menu .wordmark{font-size:clamp(23px,6.6vw,36px)}
+  .county{font-size:11px;gap:6px}
+  .county img{width:26px;height:26px}
+  .county small{font-size:8px}
+  .launchFooter{padding-bottom:3px}
+  .launchSummary{margin-bottom:10px;align-items:center}
+  #featureTitle{gap:3px}
+  #startDetail{font-size:11px}
+  #startVehicle{font-size:22px}
+  #featureTitle.model #startVehicle{font-size:31px}
+  #startWeather button{height:34px;font-size:11px;min-width:29px}
+  #startWeather svg{width:16px;height:16px}
+  #startWeather #weatherPick{min-width:70px}
+  #startModes button{height:53px;font-size:11px;gap:5px;flex-direction:column}
+  #startModes svg{width:20px;height:20px}
+  .starting #selected,.starting #mapPane.wide #selected{display:flex;padding:10px 18px;min-height:54px}
+  .starting #selected>div{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:3px 10px}
+  .starting #selected h2{font-size:18px;margin:0}
+  .starting #selected .kicker{font-size:11px;margin:0}
+  .starting #selected p{font-size:11px;grid-column:2}
   .starting .launchCaption{display:none}
-  .starting #placeList{padding:5px 13px}
-  .starting #placeList button{font-size:14px;padding:10px}
-  .starting .launchControls{padding:10px 18px max(14px,env(safe-area-inset-bottom))}
-  #startDrive{height:46px;font-size:16px}
-  .starting .maptools{bottom:31px;left:13px;gap:3px}
-  .starting .maptools button{width:35px;height:35px}
-  .starting .mapCredit{bottom:10px;left:13px;font-size:9px}
-  .starting #startGuide{top:max(62px,calc(env(safe-area-inset-top) + 43px));font-size:11px;padding:9px 12px;gap:5px}
+  .starting #placeList{padding:4px 10px}
+  .starting #placeList button{font-size:14px;padding:8px 10px}
+  .starting .launchControls{padding:8px 15px max(12px,env(safe-area-inset-bottom))}
+  .starting .maptools{bottom:21px;left:10px;gap:3px;flex-direction:row}
+  .starting .maptools button,#wideMap{width:35px;height:35px}
+  .starting .mapCredit{bottom:6px;left:11px;font-size:9px}
+  .starting #startGuide{left:10px;top:9px;font-size:11px;padding:6px 10px;gap:5px}
+  #wideMap{right:10px;top:9px}
+  .wide #wideMap,.starting .wide #startGuide{top:max(12px,env(safe-area-inset-top))}
+}
+@media(max-height:592px) and (min-width:561px){
+  .starting #mapPane{grid-template-columns:minmax(0,1fr) clamp(268px,36vw,348px);grid-template-rows:minmax(0,1fr) minmax(157px,46%)}
+  #startScene{--inset:15px}
+  .starting #menu .wordmark{font-size:24px}
+  .county{display:none}
+  .launchSummary{margin-bottom:9px}
+  #featureTitle{gap:3px}
+  #startDetail{font-size:11px}
+  #startVehicle{font-size:21px}
+  #featureTitle.model #startVehicle{font-size:29px}
+  #startModes button{height:50px;font-size:11px;gap:5px}
+  .launchFooter{padding-bottom:max(4px,env(safe-area-inset-bottom))}
+  .starting .launchCaption{display:none}
+  .starting #selected{padding:8px 5%}
+  .starting #selected h2{font-size:16px;margin-bottom:1px}
+  .starting #selected p{font-size:11px}
+  .starting #selected .kicker{display:none}
+  .starting #placeList button{font-size:13px;padding:6px 10px}
+  .starting .maptools{left:10px;flex-direction:row;bottom:20px}
+  .starting #startGuide{left:10px;top:9px;padding:6px 9px;font-size:10px}
+  #wideMap{top:9px;right:9px}
+  .starting .mapCredit{left:11px;bottom:5px;font-size:9px}
+  #startDrive{height:39px}
+  #startWeather button{height:32px;font-size:11px;min-width:26px}
+}
+@media(max-height:685px) and (orientation:portrait){
+  #startScene{--inset:13px}
+  #startModes button{height:42px;font-size:10px;gap:3px}
+  #startModes svg{width:17px;height:17px}
+  #startDetail{display:none}
+  .launchSummary{margin-bottom:7px}
+  #featureTitle.model #startVehicle{font-size:26px}
+}
+@media(max-height:650px) and (orientation:portrait),(max-height:415px) and (orientation:landscape){
+  .starting #mapPane:not(.wide) #startGuide{display:none}
 }
 
 /* The list scrolls independently of the selected car and its controls. */
@@ -382,7 +490,10 @@ canvas{display:block;touch-action:none;outline:none}
 #pane .inventory .kicker{font-size:14px;margin:0 0 5px}
 #pane .inventory h2 span{font-size:15px;color:#9eafbb;margin-left:3px}
 .inventory h2 small{float:right;font-size:13px;letter-spacing:0;color:#ffcf71;margin-top:12px}
-.makes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;border-radius:11px;padding:4px;background:#050b104f;flex-shrink:0}
+.makes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;border-radius:11px;padding:4px;background:#050b104f;flex-shrink:0}
+.makes [data-make="동물"]{color:#bde5cf}
+.makes [data-make="특수"]{grid-column:span 2}
+.garage [data-action="saddle"]{grid-column:1/-1}
 .makes button{height:33px;border-radius:8px;color:#9eafbb;font-size:14px;font-weight:800}
 .makes button[aria-pressed=true]{color:var(--lime);background:#25353c}
 .makes [data-make="희귀"]{color:#ffcf71}
@@ -1016,11 +1127,25 @@ body:has(#hud.riding) #menu nav :is([data-tab="garage"],[data-tab="missions"]){d
 #fairRide i{grid-column:1/-1}
 #fairPhase{grid-column:1/-1;color:#ffd28a;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
 #fairLeft{color:#a6f6da;font-variant-numeric:tabular-nums}
-#hud.fairRider :is(.touch,#speed,#radar,#missions,.shortcuts,#flag,#boarding,#roofToggle,#rareCar,#rarePin,#training,#driftReadout,#siren){display:none!important}
+#hud.fairRider :is(#actions,#speed,#radar,#missions,.shortcuts,#flag,#boarding,#roofToggle,#rareCar,#rarePin,#training,#driftReadout,#siren),
+#hud.fairRider:not(.bumperRider) .touch,#hud.mounted [data-action=attack]{display:none!important}
+#hud.mounted #boarding{left:auto;right:calc(var(--pad) + env(safe-area-inset-right));bottom:calc(var(--pad) + env(safe-area-inset-bottom));font-variant-numeric:tabular-nums;transform:none}
+.touchControls #hud.mounted #boarding{bottom:calc(102px + env(safe-area-inset-bottom));font-size:12px;padding:9px 12px}
+#fairTickets:not(.atRanch) [data-action^=animal-],#fairTickets.atRanch [data-action^=ride-]{display:none}
+#fairTickets [data-action=ride-bumper]{background:#ffce83;color:#18232c}
+#fairTickets [data-action=ride-bumper] kbd{color:inherit;background:#fff4;border-color:#45352b42}
+#fairTickets [data-action=ride-ranch],#fairTickets [data-action^=animal-]{background:#2b5144;color:#ceffdf}
+#fairRide.bumped{border-color:#ffd38b;box-shadow:0 1px 15px #ff92496b}
+#bumperInvite{position:absolute;left:calc(var(--pad) + env(safe-area-inset-left));top:calc(64px + var(--pad) + env(safe-area-inset-top));padding:11px 16px;border-radius:12px;color:#ffdfaa;background:#1c2430ed;border:1px solid #ffce8378;font-size:13px}
+.touchControls #hud.bumperRider #pedals{display:flex}
+.touchControls #hud.bumperRider #fairRide{bottom:calc(19px + env(safe-area-inset-bottom))}
+#hud.bumperRider #fairTime{background:#ffce83;transition:transform .08s}
+#hud.bumperRider #fairRide>div{min-width:238px}
 #hud:has(#fairTickets:not([hidden])) #flag{display:none}
-@media(max-width:1470px){
-  #fairTickets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
-  #fairTickets:has(#fairCar[hidden]) [data-action=ride-slingshot]{grid-column:span 2}
+@media(max-width:1710px){
+  #fairTickets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr))}
+  #fairTickets.atRanch{grid-template-columns:repeat(4,minmax(0,1fr))}
+  #fairTickets:has(#fairCar[hidden]) [data-action=ride-ranch]{grid-column:span 2}
   #hud:has(#fairTickets:not([hidden])) #toast{top:calc(var(--pad) + 119px + env(safe-area-inset-top))}
 }
 @media(max-width:1160px){
@@ -1043,7 +1168,8 @@ body:has(#hud.riding) #menu nav :is([data-tab="garage"],[data-tab="missions"]){d
   .eventSummary .eventArt{position:static;width:115px;display:block;margin-bottom:12px}
   #fairTickets,#fairRide{gap:3px;padding:4px;border-radius:13px}
   #fairTickets button,#fairRide button{font-size:12px;min-height:39px;padding:8px}
-  #fairTickets{width:min(96vw,390px)}
+  #fairTickets{width:min(97vw,448px)}
+  #fairTickets button{font-size:clamp(10px,2.83vw,12px);padding:7px 2px}
   #fairRide>div{font-size:13px;padding:0 6px;min-width:163px;gap:4px 7px}
   #fairPhase{font-size:12px}
   #hud:has(#fairTickets:not([hidden])) #toast{top:calc(212px + env(safe-area-inset-top))}
@@ -1051,8 +1177,25 @@ body:has(#hud.riding) #menu nav :is([data-tab="garage"],[data-tab="missions"]){d
   #hud.competing #toast{top:calc(198px + env(safe-area-inset-top))}
 }
 @media(max-width:385px){
-  #fairTickets button,#fairRide button{padding:6px;font-size:11px}
+  #fairRide button{padding:6px;font-size:11px}
   #fairRide>div{font-size:12px;min-width:150px}
+}
+@media(orientation:portrait) and (max-width:800px){
+  .touchControls #hud.bumperRider #fairRide{top:calc(113px + env(safe-area-inset-top));bottom:auto}
+  #hud.bumperRider #fairRide>div{min-width:clamp(172px,50vw,216px);font-size:12px;gap:4px}
+  #bumperInvite{top:calc(62px + env(safe-area-inset-top));font-size:11px;padding:9px}
+  #hud.bumperRider #chatRecent{top:calc(178px + env(safe-area-inset-top))}
+}
+@media(orientation:landscape) and (max-width:870px){
+  .touchControls #hud.bumperRider #fairRide{bottom:calc(12px + env(safe-area-inset-bottom))}
+  #hud.bumperRider #fairRide>div{min-width:187px;font-size:12px;gap:4px 8px}
+  #hud.bumperRider #fairRide button{font-size:12px;padding:8px}
+}
+@media(orientation:landscape) and (max-width:670px){
+  .touchControls #hud.bumperRider #fairRide{top:calc(56px + env(safe-area-inset-top));bottom:auto}
+  #hud.bumperRider #fairRide>div{min-width:165px;font-size:11px}
+  #hud.bumperRider #comms{top:calc(114px + env(safe-area-inset-top))}
+  #bumperInvite{top:calc(112px + env(safe-area-inset-top))}
 }
 @media(max-height:764px) and (max-width:510px) and (orientation:portrait){
   #hud:has(#fairTickets:not([hidden])) :is(#radar,#speed){top:calc(max(218px,28dvh + 22px) + env(safe-area-inset-top))}
@@ -1118,3 +1261,74 @@ body:has(#hud.riding) #menu nav :is([data-tab="garage"],[data-tab="missions"]){d
   #quickChat button{padding:8px;font-size:12px}
 }
 @media(max-height:400px){#chatRoom p,.chatFoot:has(#chatIssue:empty){display:none}#chatRoom[open]{gap:5px}}
+
+/* Playback uses the full scene. Only the film controls intercept a drag. */
+#replay{position:fixed;inset:0;pointer-events:none;padding:var(--pad);background:linear-gradient(#07111c75,transparent 19%,transparent 66%,#07101a80)}
+.replayHeading,.replayTools,.replaySeek,#replay button,.replaySpeed{display:flex;align-items:center}
+.replayHeading{gap:10px;margin-top:env(safe-area-inset-top);text-shadow:var(--shadow)}
+.replayHeading .wordmark{font-size:clamp(27px,3.45vw,57px)}
+.replaySpeed{gap:5px;font-size:12px;margin-right:auto;padding-left:16px;margin-left:7px;border-left:1px solid #ffffff66}
+.replaySpeed b{font:italic 800 28px/.98 Barlow}
+#replay button{justify-content:center;gap:8px;white-space:nowrap;font-size:14px;line-height:1;font-weight:800;height:42px;min-width:42px;border-radius:12px;background:#ffffff12;border:1px solid #ffffff12}
+#replay .replayHeading button,.replayPanel{pointer-events:auto;background:#0c151ef0;border:1px solid var(--border);box-shadow:0 8px 29px #030a122b;backdrop-filter:blur(21px)}
+#replay .replayHeading [data-action=capture],#replay .replayHeading [data-action=studio]{padding:0 15px}
+.replayPanel{position:absolute;bottom:max(var(--pad),env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);border-radius:19px;padding:8px 17px 15px;width:min(calc(100% - 2 * var(--pad)),790px)}
+.replaySeek{gap:12px;font-size:13px;font-variant-numeric:tabular-nums}
+.replaySeek>span{min-width:41px;text-align:center}
+#clipElapsed{color:var(--lime)}
+#clipLength{color:#93a2ac}
+.replaySeek>div{flex:1;position:relative}
+#replayTime{appearance:none;display:block;position:relative;cursor:ew-resize;width:100%;height:34px;margin:0;touch-action:none;padding:0;background:linear-gradient(90deg,var(--lime) 0 var(--elapsed),#53616c var(--elapsed) 100%) center/100% 4px no-repeat}
+#replayTime::-webkit-slider-thumb{appearance:none;width:15px;height:15px;border-radius:100%;background:var(--lime);box-shadow:0 0 0 4px #d6fb552b}
+#replayTime::-moz-range-thumb{width:15px;height:15px;border-radius:100%;background:var(--lime);border:0}
+#replayMarks{position:absolute;inset:0 8px;pointer-events:none}
+#replayMarks i{position:absolute;top:4px;transform:translateX(-50%) rotate(45deg);width:6px;height:6px;background:#ffbb6a}
+.replayTools{gap:7px;margin-top:4px}
+#replay #clipPlay{background:var(--lime);color:var(--ink);border:0}
+#clipPlay [data-icon=play] svg{fill:currentColor}
+#clipPlay.playing [data-icon=play],#clipPlay:not(.playing) [data-icon=pause]{display:none}
+#clipRate{width:66px;font-variant-numeric:tabular-nums}
+#replay #clipMoment{width:104px;color:#ffcc8b}
+.replayTools .clipHint{color:#aab9c3;font-size:13px;flex:1;text-align:center}
+#replay [data-action=camera]{width:124px;margin-left:auto}
+#replay button:hover{border-color:#d6fb5570}
+#replay [data-icon]{display:grid;place-items:center}
+@media(max-width:680px),(max-height:470px){
+  #replay{--pad:13px}
+  .replayPanel{padding:4px 9px 9px;border-radius:14px}
+  .replayHeading,.replaySeek{gap:6px}
+  .replayHeading [data-action=capture]>:last-child,.replayHeading [data-action=studio]>:last-child,.clipHint{display:none}
+  #replay .replayHeading [data-action=capture],#replay .replayHeading [data-action=studio]{padding:0}
+  .replaySpeed{font-size:10px;padding-left:10px;margin-left:4px}
+  .replaySpeed b{font-size:22px}
+  .replayTools{gap:4px;margin-top:0}
+  #replay button{height:40px;min-width:36px;font-size:12px;gap:4px;border-radius:9px}
+  #replay [data-icon] svg{width:18px;height:18px}
+  #replay #clipRate{width:46px}
+  #replay #clipMoment{width:72px}
+  #replay [data-action=camera]{width:82px}
+}
+@media(max-width:365px){
+  #replay{--pad:8px}
+  #replay [data-action=camera]{width:64px}
+  #replay [data-action=camera] [data-icon]{display:none}
+  #replay #clipMoment{width:61px}
+  .replayPanel{padding-inline:5px}
+}
+
+.pauseHeader{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding-bottom:20px;border-bottom:1px solid var(--border)}
+#pane .pauseHeader h2{margin:0}
+#pane .pauseHeader .kicker{margin-bottom:4px}
+#pane .pauseHeader .buttons{margin:0;gap:7px}
+#pane .weatherChoices .btn{display:flex;align-items:center;gap:7px}
+.weatherChoices svg{width:1.25em;height:1.25em;fill:none;stroke:currentColor;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:720px){
+  #pane .settings .preferences{order:-1;padding-bottom:18px;border-bottom:1px solid var(--border)}
+  #pane .settings .choices{gap:6px;margin:13px 0 21px}
+  #pane .settings .btn,#pane .pauseHeader .btn{padding:12px clamp(9px,2.8vw,15px);font-size:clamp(12px,3.5vw,14px)}
+}
+#lapSplit{position:absolute;left:50%;top:calc(100% + 5px);transform:translateX(-50%);white-space:pre;color:#91edf7;background:#0b1f2bef;border:1px solid #91edf74a;border-radius:9px;padding:6px 12px;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
+#lapSplit.ahead{color:var(--lime)}
+#lapSplit.behind{color:#ffae86}
+@media(min-width:1081px) and (max-width:1199px){#startModes button{font-size:12px}}
+@media(max-height:550px),(max-width:800px){#lapSplit{font-size:11px;padding:5px 8px}}

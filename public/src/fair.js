@@ -27,6 +27,7 @@ const rideById=Object.fromEntries(fairRides.map(r=>[r.id,r]))
 export const fairRide=id=>typeof id==='string'?rideById[id]:id
 export function onFair(x,z,pad=0){
   if(onDragonPlatform(x,z))return true
+  if(x>=995-pad&&x<=1073+pad&&z>=1480-pad&&z<=1511+pad)return true
   if(x>=998-pad&&x<=1054+pad&&z>=1361-pad&&z<=1405+pad)return true
   if(Math.abs(z-fair.z)>fair.halfDepth+pad||x<fair.x-fair.halfWidth-pad||x>entrance[0]+5+pad)return false
   if(x<=fair.x+fair.halfWidth+pad)return true

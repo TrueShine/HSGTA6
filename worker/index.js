@@ -2,6 +2,7 @@ import {LIMIT,range,idleMs,readMessage,displayName,names} from './protocol.js'
 import {movement,contact} from './collision.js'
 import {RoomGames} from './matches.js'
 import {RoomSeats} from './seats.js'
+import {RoomRink} from './rink.js'
 const wsRoute='/online/ws',statusRoute='/online/status'
 const response=(body,status)=>new Response(body,{status,headers:{'Cache-Control':'no-store'}})
 export default {
@@ -41,6 +42,7 @@ export class DriveRoom {
     }
     this.armedAt=Infinity
     this.seats=new RoomSeats(this,send)
+    this.rink=new RoomRink(this.members,send)
     this.games=new RoomGames(this.members,send,()=>this.armAlarm())
     this.games.sync(Date.now())
   }
@@ -156,6 +158,7 @@ export class DriveRoom {
   }
   move(socket,m,next,now,sent){
     if(!this.seats.acceptMove(m,next,now))return
+    this.rink.move(m,next,now)
     // Align simultaneous paths by capture time. Ignore clocks outside a short
     // window, and never allow a packet to rewind its own socket's timeline.
     const prev=m.state,at=sent>=now-400&&sent<=now+40?sent:now
@@ -249,6 +252,7 @@ export class DriveRoom {
     const old=this.members.get(socket)||socket.deserializeAttachment()
     if(!old)return
     this.members.delete(socket)
+    if(old.kart)this.rink.move(old,null,Date.now())
     this.seats.remove(old,Date.now())
     for(const key of this.contacts.keys())if(key.split(':').includes(old.id))this.contacts.delete(key)
     try{socket.serializeAttachment(null)}catch{}

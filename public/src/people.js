@@ -420,6 +420,75 @@ function arm(mesh,body,phase,stride,side,p,hero,airborne) {
   const wrist=add(elbow,[-side*(.018+.009*stride),-.232*Math.cos(lowerAngle),.232*Math.sin(lowerAngle)]);
   const forearm=sleeves(mesh,shoulder,elbow,wrist,side,p,hero);
   relaxedHand(mesh,forearm,side,p,hero);
+  return forearm;
+}
+
+// Fabric panels are visible on both faces. The dark ribs sit just under the
+// canopy so the frame reads from street level under a shop or street light.
+const umbrellaFabric=[
+  ['#397871','#508d81'],['#975367','#b16876'],['#435e75','#59738a'],
+  ['#b98c46','#cfaa65'],['#425465','#596674'],['#806780','#9c8399']
+];
+function umbrellaArm(mesh,body,p,variant,detail){
+  const side=variant%3===0?-1:1;
+  const shoulder=body([side*.193,.470,0]),elbow=body([side*.259,.224,-.061]);
+  const wrist=body([side*.189,.333,-.236]);
+  const grip=body([side*.171,.355,-.273]);
+  sleeves(mesh,shoulder,elbow,wrist,side,p,false);
+  const hand=q=>add(grip,[q[0]+side*.010,q[1],q[2]+.011]);
+  rings(mesh,hand,[[-.039,.022,.024],[-.023,.035,.034],[.025,.039,.038],[.043,.026,.027]],
+    6,p[6],.79,true,true);
+  const accent='#48565a',metal='#93a19e',handle='#694a3b';
+  const base=add(grip,[side*.012,-.094,-.016]),tip=add(grip,[-side*.105,.764,.118]);
+  const pole=(a,b,r,color)=>{
+    const axis=normalize(sub(b,a)),u=normalize(cross(axis,[0,0,1])),v=cross(axis,u);
+    const point=(p,i)=>add(p,mul(i%2===0?u:v,i<2?r:-r));
+    for(let i=0;i<4;i++)mesh.quad(point(a,i),point(a,(i+1)%4),point(b,(i+1)%4),point(b,i),color);
+  };
+  pole(base,tip,.009,metal);
+  if(detail>1){
+    const arc=[base,add(base,[side*.007,-.023,0]),add(base,[side*.029,-.029,0]),
+      add(base,[side*.045,-.014,0]),add(base,[side*.044,.008,0])];
+    for(let i=1;i<arc.length;i++)pole(arc[i-1],arc[i],.012,handle);
+    pole(base,grip,.014,handle);
+  }
+  const [fabric,light]=umbrellaFabric[variant-1],sectors=8;
+  const point=(index,radius,drop)=>{
+    const a=index*TAU/sectors+variant*.25;
+    const x=Math.sin(a)*radius,z=Math.cos(a)*radius;
+    return add(tip,[x,-drop+x*.056*side-z*.069,z]);
+  };
+  const hub=add(tip,[0,-.270,0]),cap=add(tip,[0,.029,0]);
+  for(let i=0;i<sectors;i++){
+    const j=i+1,k=i+.5,tone=i%3===1?light:fabric;
+    const start=point(i,.314,.053),end=point(j,.314,.053);
+    const bow=point(k,.337,.038),corner=point(i,.549,.223),next=point(j,.549,.223),
+      hem=point(k,.526,.187);
+    mesh.tri(tip,start,bow,tone);mesh.tri(tip,bow,end,tone);
+    mesh.quad(start,corner,hem,bow,tone);mesh.quad(bow,hem,next,end,tone);
+    if(detail>1){
+      // Rib tips separate the scallops, with a short stretcher to the sliding hub.
+      const underside=v=>add(v,[0,-.010,0]),s=underside(start),c=underside(corner);
+      const edge=underside(point(i+.022,.313,.054));
+      mesh.tri(hub,s,edge,accent);
+      mesh.tri(underside(tip),edge,s,metal);
+      mesh.tri(s,edge,c,metal);
+    }
+    mesh.tri(point(i,.017,0),cap,point(j,.017,0),accent);
+  }
+}
+
+function shoppingTote(mesh,hand,side,variant){
+  // A short gusset and loop handles hang from the hand throughout its swing.
+  const bag=([x,y,z])=>add(hand,[x+side*(.015-y*.17),y,z]);
+  const fabric=variant===3?'#ab7852':'#5c8077',hem=variant===3?'#d2ae85':'#aab799';
+  for(const s of [-1,1]){
+    const handle=(z,y)=>bag([s*(.011+.023*clamp(-y/.15,0,1)),y,z]);
+    ribbon(mesh,handle,[-.078,-.155],[-.007,-.010],.014,hem,s);
+    ribbon(mesh,handle,[.007,-.010],[.078,-.155],.014,hem,s);
+  }
+  rings(mesh,bag,[[-.405,.041,.099],[-.380,.065,.126],[-.176,.064,.136],[-.148,.052,.125]],
+    6,[fabric,fabric,hem],.34,true,true);
 }
 
 function relaxedHand(mesh,forearm,side,p,hero) {
@@ -468,7 +537,7 @@ function sleeves(mesh,shoulder,elbow,wrist,side,p,hero) {
  * Append a posed adult to mesh. Variant 0 is the driver, 1–6 are town residents.
  * Phase is gait-cycle radians. Stride ranges from idle (0) to sprint (1).
  */
-export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false,outfit=0) {
+export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false,outfit=0,rainGear=0) {
   stride=clamp(stride,0,1);
   variant=((Math.trunc(variant)%palettes.length)+palettes.length)%palettes.length;
   const hero=variant===0,p=hero?worn(outfit):palettes[variant],sides=hero?12:8;
@@ -500,7 +569,13 @@ export function buildPerson(mesh,phase=0,stride=0,variant=0,airborne=false,outfi
     soles.push(...sole.map(soleScale));
   }
   jacket(mesh,body,sides,p,variant);
-  for(const side of [-1,1]) arm(mesh,body,phase,stride,side,p,hero,airborne);
+  const umbrella=!hero&&!airborne&&rainGear>0,umbrellaSide=variant%3===0?-1:1;
+  for(const side of [-1,1]){
+    if(umbrella&&side===umbrellaSide){umbrellaArm(mesh,body,p,variant,rainGear);continue;}
+    const tote=!hero&&!airborne&&rainGear>=0&&(variant===3||variant===6)&&side===1;
+    const forearm=arm(mesh,body,phase,tote?stride*.55:stride,side,p,hero,airborne);
+    if(tote)shoppingTote(mesh,forearm.map([.009,-.081,-.009]),side,variant);
+  }
   const headBase=body([0,.609,-.003]);
   const scale=variant===2||variant===6?.96:1;
   const ny=yaw*.32,cy=Math.cos(ny),sy=Math.sin(ny);

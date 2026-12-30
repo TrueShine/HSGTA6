@@ -1,5 +1,7 @@
 // Procedural vehicle, weather and interaction sounds. The graph is created by a user gesture.
 import {electricCar,flatbed,fleet,isAircraft,isExotic,motors,specialFleet} from './fleet.js'
+import {TrafficPasses} from './traffic-audio.js'
+import {fireworkAt} from './fair-fireworks.js'
 
 const engines = {
   sport:   {idle:850, limit:6900, cylinders:4, drive:4.10, idleGain:.091, highGain:.13, cutoff:590, bite:1.15, wave:[1,.55,.38,.17,.13,.09,.075,.046]},
@@ -127,6 +129,7 @@ export class Sound {
       if (this.context) {
         const now=this.context.currentTime;
         this.fadeThrusters(now);
+        this.passes?.fade(now);
         timeConstant(this.master.gain,0,now,.019);
         for (const source of this.voices) {
           try { source.stop(now+.09); } catch { /* A short effect may have already ended. */ }
@@ -184,7 +187,7 @@ export class Sound {
     this.mechanics=toneLayer(ctx,this.exhaust,'triangle',76);
     this.inverter=toneLayer(ctx,this.master,'sine',160);
     this.electricRotor=toneLayer(ctx,this.master,'triangle',65);
-    this.nearby=toneLayer(ctx,this.master,'sine',190);
+    this.passes=new TrafficPasses(index=>this.trafficVoice(index));
     this.siren=toneLayer(ctx,this.master,'triangle',620);
     this.squeal=toneLayer(ctx,this.master,'sine',782);
     this.grain=noiseLayer(ctx,this.exhaust,this.noise,'bandpass',810,1.15,.151);
@@ -205,17 +208,38 @@ export class Sound {
     this.lastEffect.clear();
   }
 
+  trafficVoice(index) {
+    const ctx=this.context;
+    const panner=ctx.createStereoPanner?.()??ctx.createPanner?.();
+    if(panner){
+      if(!panner.pan){panner.panningModel='equalpower';panner.rolloffFactor=0;}
+      panner.connect(this.master);
+    }
+    const output=panner||this.master;
+    return {car:null,quietUntil:0,tone:toneLayer(ctx,output,'triangle',88),
+      tire:noiseLayer(ctx,output,this.noise,'bandpass',740,.73,.13+index*.71),
+      pan:(v,now)=>{
+        if(!panner)return;
+        if(panner.pan){timeConstant(panner.pan,v,now,.055);return;}
+        const z=-Math.sqrt(1-v*v);
+        if(panner.positionX){
+          timeConstant(panner.positionX,v,now,.055);timeConstant(panner.positionZ,z,now,.055);
+        }else panner.setPosition?.(v,0,z);
+      }};
+  }
+
   update(state={}, dt=1/60) {
     const paused=Boolean(state.paused);
     const audible=this.enabled && this.context?.state==='running';
     const now=this.context?.currentTime;
-    if (!audible || paused || state.walking || state.type!==this.vehicle || !(state.speed>6))
+    if(!audible||paused)this.lastFair=this.lastGlass=null;
+    if (!audible || paused || state.walking || state.bumper || state.type!==this.vehicle || !(state.speed>6))
       this.resetOverrun();
     if (paused!==this.paused) {
       this.paused=paused;
       this.accumulated=0;
       if(audible){
-        if(paused)this.fadeThrusters(now);
+        if(paused){this.fadeThrusters(now);this.passes?.fade(now);}
         timeConstant(this.master.gain,paused?0:.64,now,paused?.021:.055);
       }
     }
@@ -227,7 +251,7 @@ export class Sound {
     this.accumulated=0;
     this.phase+=elapsed;
     const speed=Math.abs(finite(state.speed)), throttle=level(state.throttle);
-    const walking=Boolean(state.walking), wet=level(state.rain);
+    const bumper=Boolean(state.bumper),walking=Boolean(state.walking||bumper),wet=level(state.rain);
     const type=state.type,ev=electricCar(type),bus=type==='bus';
     const flight=type==='roadster'&&!walking?state.flight:null;
     const aircraft=!walking&&isAircraft(type);
@@ -288,6 +312,17 @@ export class Sound {
         timeConstant(layer.gain,0,now,.05);
     }
     if(!audible)return;
+    const volume=fireworkAt(this.lastFair,state.fairTime,state.listener,state.light);
+    if(volume)this.play('firework',volume*(state.cockpit?.56:1));
+    this.lastFair=state.fairTime;
+    const glass=state.cockpit&&wet>.5?state.glassTime:null;
+    if(Number.isFinite(glass)&&Number.isFinite(this.lastGlass)&&glass>this.lastGlass&&glass-this.lastGlass<.25){
+      // Same 2.35 s cycle and 34% half sweep as glassWiper in windscreen.js.
+      for(const phase of [.02,.36]){
+        if(Math.floor(glass/2.35-phase)>Math.floor(this.lastGlass/2.35-phase))this.play('wiper',phase);
+      }
+    }
+    this.lastGlass=glass;
     if(train){
       // Tie clicks during the lift, then the front and rear axles passing
       // the rail joints. Drive the sound by distance, not the render rate.
@@ -317,24 +352,33 @@ export class Sound {
     this.lastRideCue=cue;
     if(flight)this.updateThrusters(flight,now);
     else this.fadeThrusters(now);
-    const rotation=Math.min(ev?96:32,speed);
-    const pull=.10+.90*throttle;
-    const motor=motors[type];
-    const levelEV=ev?motor[2]*Math.min(1,speed/2):1;
-    timeConstant(this.inverter.source.frequency,ev?212+rotation*motor[0]:164+rotation*19.5,now,.080);
-    timeConstant(this.electricRotor.source.frequency,flight?68+52*level(flight.thrust):
-      ev?69+rotation*motor[1]:47+rotation*5.2,now,.085);
-    timeConstant(this.inverter.gain,electric&&!airborne?levelEV*(.002+.033*pull)*Math.min(1,.17+speed/4):0,now,.065);
-    timeConstant(this.electricRotor.gain,flight ? .018+.025*level(flight.thrust) :
-      electric?levelEV*(.021+.048*pull*Math.min(1,speed/5)):0,now,.07);
+    if(bumper){
+      // Brushed motor and reduction gear share the EV oscillators. They spool
+      // from actual cart velocity, including a silent standstill under load.
+      const wheel=level((speed-.12)/9.28),spin=Math.sqrt(wheel);
+      const pedal=level(Math.abs(finite(state.listener?.pedal,throttle)));
+      timeConstant(this.electricRotor.source.frequency,70+157*wheel+15*pedal,now,.078);
+      timeConstant(this.inverter.source.frequency,304+505*wheel+43*pedal,now,.075);
+      timeConstant(this.electricRotor.gain,spin*(.014+.035*pedal),now,.055);
+      timeConstant(this.inverter.gain,spin*(.004+.024*pedal),now,.046);
+      timeConstant(this.road.gain,.047*spin,now,.068);
+      timeConstant(this.road.filter.frequency,245+570*wheel,now,.08);
+    }else{
+      const rotation=Math.min(ev?96:32,speed),pull=.10+.90*throttle,motor=motors[type];
+      const levelEV=ev?motor[2]*Math.min(1,speed/2):1;
+      timeConstant(this.inverter.source.frequency,ev?212+rotation*motor[0]:164+rotation*19.5,now,.080);
+      timeConstant(this.electricRotor.source.frequency,flight?68+52*level(flight.thrust):
+        ev?69+rotation*motor[1]:47+rotation*5.2,now,.085);
+      timeConstant(this.inverter.gain,electric&&!airborne?levelEV*(.002+.033*pull)*Math.min(1,.17+speed/4):0,now,.065);
+      timeConstant(this.electricRotor.gain,flight ? .018+.025*level(flight.thrust) :
+        electric?levelEV*(.021+.048*pull*Math.min(1,speed/5)):0,now,.07);
+      timeConstant(this.road.gain,airborne||thrill?0:moving**.70*(train?.16:.075+.034*wet),now,airborne ? .04 : .16);
+      timeConstant(this.road.filter.frequency,train?140+310*moving:270+730*moving+180*wet,now,.16);
+    }
     const siren=level(state.siren);
     timeConstant(this.siren.gain,.068*siren*siren,now,.12);
     if(siren>.005)timeConstant(this.siren.source.frequency,750+320*Math.sin(this.phase*4.7),now,.045);
-    const nearby=(bus&&!walking?0:level(state.nearBus))*(walking?1:.48);
-    timeConstant(this.nearby.source.frequency,166+nearby*81+3.2*Math.sin(this.phase*.9),now,.24);
-    timeConstant(this.nearby.gain,.026*nearby*nearby,now,.19);
-    timeConstant(this.road.gain,airborne||thrill?0:moving**.70*(train?.16:.075+.034*wet),now,airborne ? .04 : .16);
-    timeConstant(this.road.filter.frequency,train?140+310*moving:270+730*moving+180*wet,now,.16);
+    this.passes?.update(state,now);
     timeConstant(this.wind.gain,(thrill?.31:train?.23:.12)*moving*moving,now,thrill?.09:.18);
     timeConstant(this.wind.filter.frequency,370+(thrill?1050:620)*moving,now,.17);
     timeConstant(this.rain.gain,wet*(walking?.14:.080),now,.29);
@@ -490,6 +534,32 @@ export class Sound {
     this.lastEffect.set(name,now);
     switch(name) {
       case 'step': this.footstep(speed); break;
+      case 'wiper': {
+        const up=speed<.34;
+        this.burst('bandpass',now,.68,.043,up?610:1150,up?1640:480,.87,this.master,.102);
+        this.burst('lowpass',now+.024,.14,.042,385,160);
+        break;
+      }
+      case 'firework': {
+        const gain=level(speed);
+        this.burst('lowpass',now,.88,.56*gain,390+680*gain,67,.77);
+        this.burst('sine',now,.52,.19*gain,115,38);
+        this.burst('bandpass',now+.133,.82,.16*gain,1180,238,.64);
+        this.burst('lowpass',now+.271,.75,.14*gain,504,85);
+        break;
+      }
+      case 'hoof': {
+        const pitch=this.step++%2?.89:1.09;
+        this.burst('bandpass',now,.064,.23,1040*pitch,325,.83);
+        this.burst('sine',now,.092,.10,162*pitch,62);
+        this.burst('lowpass',now+.046,.048,.16,880,139);
+        break;
+      }
+      case 'bumper':
+        this.burst('lowpass',now,.169,.41,971,123);
+        this.burst('sine',now,.163,.23,172,48);
+        this.burst('bandpass',now+.034,.18,.16,2550,481,2.3);
+        break;
       case 'land':
         this.footstep(Math.max(speed,5));
         this.burst('lowpass',now,.115,.16,305,85,.74,this.feet);
@@ -585,6 +655,7 @@ export class Sound {
       try { source.stop(); } catch { /* Already ended. */ }
     }
     this.voices.clear();
+    this.passes=null;
     if (this.context && this.context.state!=='closed') this.context.close().catch(()=>{});
     this.context=null;
   }

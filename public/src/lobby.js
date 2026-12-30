@@ -4,6 +4,8 @@ import {loopGates} from './rocket-pad.js'
 import {onPark} from './stunt-park.js'
 import {gameName} from './challenges.js'
 import {onFair} from './fair.js'
+import {saddleHeight} from './mounts.js'
+import {bumperNumber} from './bumper.js'
 import {specs} from './actors.js'
 import {distance,screenPoint} from './math.js'
 
@@ -43,7 +45,7 @@ export function staggerSpawn(player,online,returning=false){
 }
 
 export function tagPoint(p,matrix){
-  const roof=p.fair?1.43:p.walking?1.98+(p.jump||0):(specs[p.type]?.height||1.5)+.34
+  const roof=p.fair===bumperNumber?1.79:p.fair?1.43:p.walking?(p.mount?saddleHeight(p.mount)+1.24:1.98)+(p.jump||0):(specs[p.type]?.height||1.5)+.34
   const up=p.fair&&p.fairUp
   const pos=up?screenPoint(matrix,p.x+roof*up[0],p.y+roof*up[1],p.z+roof*up[2]):screenPoint(matrix,p.x,p.y+roof,p.z)
   return pos.w>.35&&Math.abs(pos.x)<1&&Math.abs(pos.y)<1?pos:null

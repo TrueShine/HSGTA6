@@ -32,7 +32,7 @@ export class SharedRides{
   }
   near(local=null){
     const p=this.p
-    if(!this.net.id||!p.walking||p.riding||p.fair||!p.car||p.jump||p.impact||p.roof||p.car.roof||
+    if(!this.net.id||!p.walking||p.mount||p.riding||p.fair||!p.car||p.jump||p.impact||p.roof||p.car.roof||
       p.car.wreck||this.game.games.mode)return null
     let best=local?distanceToDoor(p,local):2.4,choice=null
     for(const peer of this.net.peers.values()){

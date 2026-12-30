@@ -31,8 +31,8 @@ export function eventCards(records,btn){
     card('chicken',records.chicken?'최고 '+won(records.chicken):'8조각 · '+roundClock(CHICKEN_MS),gameName('chicken'),
       '시장에서 부영5차 505동까지. 치킨을 흘리지 않고 따뜻하게 배달하면 팁을 받습니다.',
       btn('배달 시작','chicken',true))+
-    card('fair','놀이기구 7종','화순 별빛랜드',
-      '청룡열차의 360° 루프, 70m 번개 드롭, 허리케인과 로켓 슬링샷을 타 보세요.',
+    card('fair','놀이기구 8종','화순 별빛랜드',
+      '친구와 범퍼카 한판! 청룡열차 360° 루프와 70m 번개 드롭도 기다립니다.',
       btn('놀이공원 가기','visitFair',true))+'</div>'
 }
 

@@ -1,4 +1,5 @@
 import {nearestVehicle,boardVehicle} from './boarding.js'
+import {dismountAnimal,mountTypes,moveMount,saddleHeight} from './mounts.js'
 import {offPavement,placePedestrian,longitudinalGrade} from './terrain.js'
 import {restoreBody,strikeVehicle,strikeWall,strikePedestrian,tickImpacts,explodeVehicle} from './impact.js'
 import {stoneStart,touchesStone} from './hanyang-path.js'
@@ -60,7 +61,7 @@ export class Driver {
     this.patrol=this.type==='sedan'&&!!(p.patrol??this.patrol)
     this.showSlot=p.showSlot??(this.showSlot===garageId(this)?this.showSlot:null)
     this.siren=false
-    this.walking=false;this.car=null;this.spin=0;this.shock=0;this.shower=null;this.strike=0
+    this.walking=false;this.mount='';this.car=null;this.spin=0;this.shock=0;this.shower=null;this.strike=0
     this.x=p.x;this.z=p.z;this.heading=p.heading??0
     this.trainingBase=onField(p.x,p.z)?fieldPlaces.find(v=>v.vehicle===this.type):null
     this.speed=0;this.lateral=0;this.steer=0;this.jump=0;this.boosting=false;this.offroad=false
@@ -145,18 +146,19 @@ export class Driver {
     this.emit('repair','차체 수리 완료')
   }
   nearCar(){return nearestVehicle(this)}
-  canStand(x,z,peers=null){
+  canStand(x,z,peers=null,radius=.28){
     if(this.jump<.65&&touchesStone(x,z,0,this.lift,.4,.4))return false
     if(!this.roof&&besideRamp(x,z,.2))return false
     if(this.roof){
       if(roofSupport(this.w,this.roof,x,z,this.heading,null)!=='clear')return false
-    }else if(this.w.viaducts?.collision(x,z,.28,this.lift)||this.w.blocked(x,z,.28,this.lift))return false
+    }else if(this.w.viaducts?.collision(x,z,radius,this.lift)||this.w.blocked(x,z,radius,this.lift))return false
     const inside=car=>{
       if(Math.abs((car.lift||0)-this.lift)>2.6)return false
       const dx=x-car.x,dz=z-car.z
       if(Math.abs(dx)>7||Math.abs(dz)>7)return false
       const c=Math.cos(car.heading),s=Math.sin(car.heading),spec=specs[car.type]
-      return Math.abs(dx*c+dz*s)<spec.width/2+.2&&Math.abs(dx*s-dz*c)<spec.length/2+.2
+      const clearance=radius-.08
+      return Math.abs(dx*c+dz*s)<spec.width/2+clearance&&Math.abs(dx*s-dz*c)<spec.length/2+clearance
     }
     if(peers)for(const peer of peers.values()){
       if(!peer.ready)continue
@@ -168,6 +170,7 @@ export class Driver {
   }
   interact(){
     if(this.wreck||this.impact)return
+    if(this.mount){dismountAnimal(this);return}
     if(this.flight||this.demo||this.fall){this.emit('hint','주행 모드에서 정차한 뒤 내릴 수 있습니다');return}
     if(this.walking){
       const target=this.nearCar()
@@ -207,10 +210,12 @@ export class Driver {
     this.emit('hint','하차할 공간이 부족합니다')
   }
   leap(){
-    if(this.walking&&!this.strike&&!this.riding&&!this.impact&&!this.jump&&!this.vy){this.vy=5.2;this.emit('jump')}
+    if(this.walking&&!this.strike&&!this.riding&&!this.impact&&!this.jump&&!this.vy){
+      this.vy=this.mount?mountTypes[this.mount].jump:5.2;this.emit('jump')
+    }
   }
   attack(yaw=this.heading){
-    if(!this.walking||this.riding||this.strike||this.impact||this.jump||this.vy||this.fall||this.wreck)return
+    if(!this.walking||this.mount||this.riding||this.strike||this.impact||this.jump||this.vy||this.fall||this.wreck)return
     // The sign chooses a move. Its magnitude is the phase sent to nearby players.
     this.strike=Math.random()<.5?.01:-.01
     this.heading=yaw;this.speed=this.stride=0
@@ -250,7 +255,10 @@ export class Driver {
     else if(this.flight)fly(this,input,dt,collisions)
     else if(this.walking){
       if(this.strike)this.swing(dt)
-      else if(!walkImpact(this,dt))this.walk(input,dt,yaw)
+      else if(!walkImpact(this,dt)){
+        if(this.mount)moveMount(this,input,dt)
+        else this.walk(input,dt,yaw)
+      }
     }
     else this.drive(input,dt,wet)
     if(!this.walking&&isAircraft(this.type)){
@@ -442,12 +450,13 @@ export class Camera {
     this.seat=null;this.headTurn=0
     this.yaw=player.demo?-Math.PI/2:player.heading;this.angle=0;this.up=0;this.dragTime=0
     this.followY=player.y;this.camDist=6.6
+    this.roadMotion=null
     this.eye=[0,0,0];this.target=[0,0,0]
   }
   cycle(player){
     this.mode=(this.mode+1)%4
     this.snap(player)
-    return ['추적 시점','높은 시점','보닛 시점',player.walking?'도보 1인칭':'운전석 1인칭'][this.mode]
+    return ['추적 시점','높은 시점','보닛 시점',player.mount?'안장 1인칭':player.walking?'도보 1인칭':'운전석 1인칭'][this.mode]
   }
   drag(dx,dy,walking){
     if(this.mode===3){
@@ -472,8 +481,37 @@ export class Camera {
       this.fov+=jolt*.055
     }
   }
+  roadResponse(p,dt){
+    // Derive weight transfer from measured acceleration. The brake key alone
+    // must not move the view of a car waiting at a light.
+    const speed=Math.abs(p.speed||0)
+    let m=this.roadMotion
+    if(!m||m.actor!==p||m.life!==p.life||m.type!==p.type||Math.hypot(p.x-m.x,p.z-m.z)>26){
+      if(m){this.yaw=p.heading;this.followY=p.y;this.camDist=6.6;this.dragTime=0}
+      m=this.roadMotion={actor:p,life:p.life,type:p.type,x:p.x,z:p.z,heading:p.heading,speed,
+        cruise:smooth(3,47,speed),load:0,slip:0,bend:0,aim:0}
+    }
+    const interval=Math.max(dt,.001)
+    const load=clamp((speed-m.speed)/interval/12,-1,1)
+    const turn=wrap(p.heading-m.heading)/interval
+    const moving=smooth(2,12,p.speed||0)
+    // Follow part of the actual velocity vector in a slide. Keep a view of
+    // the outside flank and look into the corner without tilting the horizon.
+    const slip=clamp(Math.atan2(p.lateral||0,Math.max(3,speed)),-.60,.60)*moving
+    m.slip=damp(m.slip,slip,5,dt)
+    m.bend=damp(m.bend,clamp(turn*.72,-1,1)*moving,3.5,dt)
+    m.aim=damp(m.aim,this.dragTime>0||this.rear?0:m.bend,6,dt)
+    m.load=damp(m.load,load,3.8,dt)
+    m.cruise=damp(m.cruise,smooth(3,47,speed),2.6,dt)
+    m.x=p.x;m.z=p.z;m.heading=p.heading;m.speed=speed
+    return m
+  }
   follow(player,dt,aspect){
     this.viewUp=null;this.seat=null
+    const onRoad=this.mode<2&&!player.walking&&!player.demo&&!player.fall&&!player.wreck&&
+      !player.flight&&(!isSpecial(player.type)||player.type==='bike')
+    const motion=onRoad?this.roadResponse(player,dt):null
+    if(!onRoad)this.roadMotion=null
     if(this.mode===3&&!player.fall&&!player.wreck)return this.firstPerson(player,dt,aspect)
     if(player.flight?.mode==='loop'||player.fall?.loop)return loopCamera(this,player,dt,aspect,specs[player.type])
     if(player.demo||player.flight?.mode==='ramp'){
@@ -484,8 +522,10 @@ export class Camera {
     if(this.dragTime===Infinity&&Math.abs(player.speed)>.4)this.dragTime=0
     this.dragTime-=dt
     const speed=Math.abs(player.speed),bus=(player.type==='bus'||isAircraft(player.type))&&!player.walking
-    if(this.dragTime<=0&&!player.walking){
-      this.yaw=lerpAngle(this.yaw,player.heading,1-Math.exp(-dt*(speed>3?4.5:3.7)))
+    if(this.dragTime<=0&&(!player.walking||player.mount)){
+      const heading=player.heading+(motion?motion.slip*.72+motion.bend*.065:0)
+      const followRate=(speed>3?4.5:3.7)-(motion?Math.abs(motion.slip)*1.4:0)
+      this.yaw=lerpAngle(this.yaw,heading,1-Math.exp(-dt*followRate))
       this.up=damp(this.up,0,4,dt)
     }
     if(player.flight){
@@ -507,20 +547,24 @@ export class Camera {
       return
     }
     const walk=player.walking,tank=!walk&&player.type==='tank'
+    const saddle=saddleHeight(player.mount)
     // Frame the occupied cockpit at low speed. Ease back to the usual road
     // view as speed builds, keeping the steering axis centred throughout.
     const close=!walk&&mode===0&&isConvertible(player.type)&&!player.fall&&!player.wreck
       ?1-smooth(2,20,speed):0
     const closed=close*(player.canopy||0)
     let d=walk?(mode===1?5.5:3.85):bus?14.2:mode===1?10.5:6.9
+    if(saddle)d+=1.15
     if(close)d=mix(d,6.2+(specs[player.type].length-4.8)*.62,close)
     if(!walk&&(tank||player.type==='apc'))d+=tank?3.6:2.8
+    if(motion)d+=motion.cruise*1.24+motion.load*.38
     d*=1+portrait*.39
     // Clear the turret in the default view so the muzzle and impact stay visible.
-    const lookDist=walk?3.34:bus||tank?7.6:5.8-4.15*close+1.55*closed
+    const lookDist=(walk?3.34:bus||tank?7.6:5.8-4.15*close+1.55*closed)+(motion?motion.cruise*1.65:0)
     const high=walk?(mode===1?3.8:2.22):bus||tank?(mode===1?8.16:5.38):mode===1?5.75:2.96-.44*close-.61*closed
-    const focus=walk?1.22+(player.jump||0)*.66:bus||tank?1.93:1.05
-    let height=high+d*Math.sin(this.up)
+    const focus=walk?(saddle?saddle+.57:1.22)+(player.jump||0)*.66:bus||tank?1.93:1.05
+    let height=high+d*Math.sin(this.up)+(saddle?saddle*.68+.25+(player.jump||0)*.47:0)
+    if(motion)height+=motion.cruise*.22-motion.load*.12
     d*=Math.cos(this.up)
     // A high chase camera (especially the bus camera) must pass under the girders.
     if(height>4.7&&player.lift<1){
@@ -545,15 +589,25 @@ export class Camera {
     const y=Math.max(this.followY+height,this.w.height(dx,dz)+.62)
     const faceSlope=clamp(heightAt(x+fx*lookDist,z+fz*lookDist)-player.y,-2.85,2.85)
     const look=Math.min(lookDist,this.camDist*1.27)
+    const side=motion?motion.aim*Math.min(1.1,this.camDist*.18):0
     this.eye=[dx,y,dz]
-    this.target=[x+fx*look,this.followY+focus+faceSlope*.78-this.up*1.27,z+fz*look]
-    this.fov=(walk?.93:1.04-.105*close)+portrait*.25
+    this.target=[x+fx*look-fz*side,this.followY+focus+faceSlope*.78-this.up*1.27,z+fz*look+fx*side]
+    this.fov=(walk?.93:1.04-.105*close)+portrait*.25+(motion?motion.cruise*.12:0)
   }
   firstPerson(p,dt,aspect){
     const portrait=clamp(1.2-aspect,0,1)
     const rear=this.rear?Math.PI:0,bike=!p.walking&&p.type==='bike'
     let frame
-    if(p.walking){
+    if(p.mount){
+      this.dragTime-=dt
+      if(this.dragTime<=0){
+        this.headTurn=damp(this.headTurn,0,5.4,dt)
+        this.up=damp(this.up,0,5.4,dt)
+      }
+      this.yaw=p.heading+this.headTurn
+      const bob=p.jump||p.vy?0:Math.cos(p.phase*2)*p.stride*.025
+      frame=pose(p.x,p.y+saddleHeight(p.mount)+.76+p.jump+bob,p.z,this.yaw+rear,-this.up-.12)
+    }else if(p.walking){
       const bob=p.jump||p.vy?0:Math.sin(p.phase*2)*(p.stride||0)*.024
       frame=pose(p.x,p.y+1.63+p.jump+bob,p.z,this.yaw+rear,-this.up)
     }else{

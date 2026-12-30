@@ -2,10 +2,11 @@
 import {fair,fairRides,fairRoads} from './fair.js'
 import {dragonLength,dragonRide,dragonZones,nearDragon,trackAt} from './dragon.js'
 import {thrillRides} from './thrill.js'
+import {bumperRide,court} from './bumper.js'
 import {TAU} from './math.js'
 const lawn='#81985d',stone='#c6b7a1',border='#9c9580',cream='#e3d6ba',terracotta='#b9856f'
-const bounds={left:fair.x-fair.halfWidth-.5,right:1146,top:1360,bottom:fair.z+fair.halfDepth+.5}
-const marks=[...fairRides,...thrillRides]
+const bounds={left:fair.x-fair.halfWidth-.5,right:1146,top:1360,bottom:1510}
+const marks=[...fairRides,...thrillRides,bumperRide]
 const visible=(x,z,r)=>x+r>=bounds.left&&x-r<=bounds.right&&z+r>=bounds.top&&z-r<=bounds.bottom
 function line(g,points,width,color){
   g.beginPath();for(let i=0;i<points.length;i++)g[i?'lineTo':'moveTo'](...points[i])
@@ -53,12 +54,20 @@ function medallion(g,map){
   }
 }
 function garden(g,map){
+  g.fillStyle=map?'#486b5a':lawn;g.fillRect(995,1480,78,31)
+  g.fillStyle=map?'#978560':'#bb9d73';g.fillRect(997,1486,36,22)
+  oval(g,1015,1494,17,9,map?'#a19775':'#cbb589')
+  g.fillStyle=map?'#518481':border;g.fillRect(court.x-16,court.z-11,32,22)
+  g.fillStyle=map?'#39576a':stone;g.fillRect(court.x-15,court.z-10,30,20)
   for(const north of [false,true])roundGarden(g,0,map?'#788777':border,north)
   for(const north of [false,true])roundGarden(g,.53,map?'#486b5a':lawn,north)
   g.lineCap='round';g.lineJoin='round'
   const width=[8,4.8,5.2,4.8,4,5,4.5,5.5,6]
   paths.forEach((p,i)=>line(g,p,width[i]+.60,map?'#849084':border))
   paths.forEach((p,i)=>line(g,p,width[i],map?'#8c9688':stone))
+  line(g,[[1061,1460],[1055,1470],[1054,1484]],4.5,map?'#8c9688':stone)
+  line(g,[[1010,1444],[1015,1465],[1015,1487]],4.8,map?'#8c9688':stone)
+  line(g,[[1015,1482],[1054,1482]],4.3,map?'#8c9688':stone)
   circle(g,1050,1444,8.2,map?'#87968b':stone)
   oval(g,1019,1429,11,20,map?'#4c827d':terracotta)
   oval(g,1019,1429,10.5,19.5,map?'#5a7d75':'#c9b49b')

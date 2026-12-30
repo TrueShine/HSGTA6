@@ -8,6 +8,8 @@ import {dragonRide,dragonSeat,dragonDistance,dragonHighlight,dragonZones} from '
 import {look} from '../public/src/math.js'
 import {Online} from '../public/src/online.js'
 import {readMessage} from '../worker/protocol.js'
+import {mountAnimal,dismountAnimal} from '../public/src/mounts.js'
+import {court,newBumper,radius} from '../public/src/bumper.js'
 
 const now=1900000000
 const keys=['kickflip','ramp','launch','loop','ride-drop','ride-hurricane','ride-slingshot']
@@ -31,10 +33,83 @@ function setup(t){
   return {p:player,g:game,v:visit,node,online}
 }
 
-test('all seven attractions park the car once, switch cameras, disembark and return to the customised car',t=>{
+test('bumper practice waits for a driver, runs indefinitely, reconnects and restores the exact parked car',t=>{
+  const {v,p,g,online,node}=setup(t)
+  online.id=''
+  v.action('ride-bumper')
+  assert.equal(p.fair,8);assert.equal(v.bumper.cars.length,4)
+  const initial=v.bumper.cars.map(c=>[c.x,c.z])
+  assert.match(node('fairPhase').textContent,/WASD/)
+  for(let i=0;i<300;i++)v.bumper.drive(.02,{forward:0,turn:0})
+  assert.deepEqual(v.bumper.cars.map(c=>[c.x,c.z]),initial)
+  for(let i=0;i<260;i++)v.bumper.drive(.02,{forward:1,turn:0})
+  assert.ok(v.bumper.hits>=1)
+  v.update(now+7200);v.panel()
+  assert.match(node('fairLeft').textContent,/충돌 [1-9]/)
+  assert.ok(v.action('camera')&&g.cam.mode===3)
+  g.paused=true
+  v.bumper.drive(.02,{forward:1,turn:-1})
+  assert.ok(p.braking&&!p.pedal&&!p.steer)
+  online.id='profile';g.paused=false
+  v.bumper.drive(.02,{forward:1,turn:-.5})
+  assert.equal(v.bumper.cars.length,1)
+  const client=new Online(()=>{}),wire=[]
+  client.send=w=>{wire.push(w);return true}
+  client.broadcast(p,true,20);client.broadcast(p,true,130)
+  assert.equal(wire.length,2)
+  const state=readMessage(wire[0]).state
+  assert.equal(state.pedal,1);assert.equal(state.steer,-.5)
+  v.bumper.slot=2;online.id=''
+  v.bumper.drive(.02,{forward:0,turn:0})
+  assert.deepEqual(v.bumper.cars.map(c=>c.slot),[0,1,2,3])
+  assert.ok(v.action('interact')&&v.bumper===null&&p.walking&&!p.fair&&!p.braking)
+  assert.ok(v.action('fairCar')&&p.registration==='123가 9876'&&!p.walking&&p.tune===13)
+})
+test('bumper cameras clear the illuminated rim from every slot, side and corner',t=>{
+  const {v,p}=setup(t)
+  v.action('ride-bumper')
+  const points=Array.from({length:10},(_,i)=>newBumper(i))
+  for(const dx of [-1,0,1])for(const dz of [-1,0,1]){
+    points.push({x:court.x+dx*(court.halfWidth-radius),z:court.z+dz*(court.halfDepth-radius),heading:0})
+  }
+  for(const {x,z,heading} of points)for(const aspect of [.46,2.1]){
+    Object.assign(p,{x,z,heading})
+    for(let k=0;k<24;k++)for(const tilt of [-.65,.65]){
+      const {eye,target}=v.bumper.camera(false,aspect,k*Math.PI/12,tilt)
+      assert.ok([...eye,...target].every(Number.isFinite))
+      assert.ok(eye[1]>p.y+1.35)
+      assert.ok(Math.abs(eye[0]-court.x)<court.halfWidth-.27)
+      assert.ok(Math.abs(eye[2]-court.z)<court.halfDepth-.27)
+    }
+  }
+})
+
+test('ranch guests can switch species, travel together and see each other dismount',t=>{
+  const {p,v}=setup(t),wire=[],client=new Online(()=>{}),other=new Online(()=>{})
+  client.send=w=>{wire.push(w);return true}
+  const observe=()=>{
+    client.broadcast(p,true,wire.length*500)
+    const {state}=readMessage(wire.at(-1))
+    if(!other.peers.size)other.add({name:'친구',id:'a',state})
+    else other.receive({op:'state',id:'a',state})
+    other.id='b';other.update(null,0,false)
+    return other.peers.get('a')
+  }
+  assert.ok(v.action('ride-ranch')&&v.atRanch())
+  for(const kind of ['pig','cow','horse']){
+    assert.ok(mountAnimal(p,kind))
+    const guest=observe()
+    assert.equal(guest.mount,kind)
+    assert.ok(guest.walking&&!guest.solid&&guest.parked&&guest.outfit===3)
+  }
+  assert.ok(dismountAnimal(p))
+  const guest=observe()
+  assert.ok(!guest.mount&&guest.solid&&guest.walking)
+})
+test('all seven timed rides park the car once, switch cameras, disembark and return to the customised car',t=>{
   const {p,g,v,node}=setup(t)
-  assert.equal(attractions.length,7)
-  for(const [i,ride] of attractions.entries()){
+  assert.equal(attractions.length,8)
+  for(const [i,ride] of attractions.slice(0,7).entries()){
     assert.ok(v.available()&&v.action(keys[i]));assert.equal(v.active.id,ride.id)
     assert.equal(p.fair,i+1);assert.ok(p.walking);assert.equal(p.car.tune,13)
     assert.equal(node('fairRide').hidden,false);assert.equal(node('fairTickets').hidden,true)
@@ -96,7 +171,7 @@ test('each dispatch shares elapsed time and distinct real seats through the onli
   const {v,p,online}=setup(t),wire=[],client=new Online(()=>{})
   client.send=data=>{wire.push(data);return true}
   for(const [i,ride] of attractions.entries()){
-    if(i<3)continue
+    if(!ride.seat)continue
     const other={id:'a',ready:true,outfit:4,walking:true,fair:i+1,fairSlot:0,fairStart:(now-8)*1000}
     online.peers.set('a',other)
     v.update(now);v.board(ride);v.positionGuests()

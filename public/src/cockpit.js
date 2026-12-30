@@ -55,10 +55,7 @@ export function buildCockpit(kind='car',paint='#343c43',spec={},convertible=fals
     legend(cabin,'D',-.044,clusterY+.008,clusterZ+.020,.0025,accent)
     if(wide){
       const x=.238,y=clusterY,z=clusterZ+.014
-      for(const dy of [-.024,0,.027])cabin.beam([x-.070,y+dy,z],[x+.070,y+dy+.009,z],.0012,'#516d73')
-      for(const dx of [-.049,-.01,.038,.062])cabin.beam([x+dx,y-.035,z],[x+dx-.012,y+.032,z],.0015,'#527479')
-      cabin.beam([x-.038,y-.032,z+.002],[x+.010,y+.006,z+.002],.0023,accent,5)
-      cabin.beam([x+.010,y+.006,z+.002],[x+.006,y+.031,z+.002],.0023,accent,5)
+      cabin.quad([x-.068,y+.039,z],[x+.068,y+.039,z],[x+.068,y-.039,z],[x-.068,y-.039,z],'#a1b7bc',47)
     }
   }
   if(digital||dash==='round'){
@@ -87,8 +84,8 @@ export function buildCockpit(kind='car',paint='#343c43',spec={},convertible=fals
     }
   }
   cabin.beam([.293,roof,-.80],[.293,.249,-.80],.007,'#383f41')
-  plate(cabin,.293,.232,-.795,.19,.054,.021,.012,'#343b3c','#899da3')
-  cabin.box(.293,.225,-.793,.163,.013,.002,'#657976')
+  plate(cabin,.293,.232,-.795,.268,.082,.021,.012,'#343b3c','#171e22')
+  cabin.quad([.169,.197,-.793],[.417,.197,-.793],[.417,.267,-.793],[.169,.267,-.793],'#aac1ca',46)
   needle.tri([-.002,-.004,.006],[.002,-.004,.006],[0,dialR*.77,.006],'#f18b62',3)
   needle.box(0,0,.006,.006,.006,.004,'#d1dada')
   const unit=digital?.027:.031,digitPivot=[digital?cx-.036:0,digital?screenY+.005:clusterY-.008,digital?screenZ+.007:clusterZ+.022]

@@ -15,6 +15,8 @@ import {onPark} from './stunt-park.js'
 import {onFair,fairSolids,fairGateRoad} from './fair.js'
 import {dragonStructure} from './dragon-structure.js'
 import {thrillRides} from './thrill.js'
+import {court} from './bumper.js'
+import {paddockSolids} from './paddock.js'
 import {chickenCartSolid} from './chicken.js'
 import {parkArtSolids} from './stunt-props.js'
 import {ssangchungProfile} from './ssangchung.js'
@@ -230,8 +232,12 @@ export class World {
       this.barriers.insert({...bounds,ring,height,y:this.height(bounds.x,bounds.z)},4)
     }
     this.practiceWalls=practiceWalls(this)
-    for(const object of [...fieldStructures,...parkArtSolids,...fairSolids,...dragonStructure(this).solids,chickenCartSolid])solid(object.ring,object.height)
+    for(const object of [...fieldStructures,...parkArtSolids,...fairSolids,...paddockSolids,...dragonStructure(this).solids,chickenCartSolid])solid(object.ring,object.height)
     for(const ride of thrillRides)for(const object of ride.solids)solid(object.ring,object.height)
+    const {x:cx,z:cz,halfWidth:hw,halfDepth:hd}=court
+    const x0=cx-hw-.48,x1=cx+hw+.48,z0=cz-hd-.48,z1=cz+hd+.48
+    solid([x0,z0,x1,z0,x1,z1,x0,z1],1.19)
+    solid([cx-10.5,z0-.55,cx-4.6,z0-.55,cx-4.6,z0,cx-10.5,z0],3.96)
     for(const wall of this.practiceWalls)solid(wall.ring,.85)
     for(const [x,z,w,d,h] of [...forecourtSolids,...westEntrySolids,trailFence,...practicePillars,...padSolids,[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
       [-36.15,764.2,.95,1.94,5.55],[-51.92,766.92,4.32,3.43,3.08],[-45.76,764.31,.71,3.72,1.32]]){

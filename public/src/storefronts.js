@@ -1,4 +1,5 @@
 import {hansot,shopPaint} from './shop-corners.js'
+import {roomFamily,shopGlass,windowReveal} from './shop-interior.js'
 
 // Signs use clockwise ground-plan outlines. Along each facade +u reads left to right
 // from the street and +v runs from the glass towards the pavement.
@@ -99,7 +100,7 @@ export function storefront(mesh,sign,b,face,rnd,body,profile=null){
         const t=(i+.5)/pendants
         tile(t-.008,t+.008,1.89,2.27,'#58574f')
         shape([[t-.11,1.72],[t+.11,1.72],[t+.046,1.91],[t-.046,1.91]],kind==='grill'?metal:'#debd7f')
-        panel(U(t-.09),U(t+.09),1.70,1.74,.145,'#f5dfaa',4)
+        panel(U(t-.09),U(t+.09),1.70,1.74,.145,'#f0d39e',5)
       }
       if(kind==='pub'||kind==='cafe'){
         for(let i=0;i<(compact?3:5);i++){
@@ -125,7 +126,7 @@ export function storefront(mesh,sign,b,face,rnd,body,profile=null){
       }
     }
     // Lit transom and diagonal reflection leave the display readable.
-    tile(.025,.975,2.22,2.27,'#d7c9a4',4)
+    tile(.025,.975,2.22,2.25,'#b9b395',5)
     shape([[.05,1.99],[.08,2.12],[.31,2.12],[.27,1.99]],'#a7b7af')
   }
 
@@ -147,7 +148,9 @@ export function storefront(mesh,sign,b,face,rnd,body,profile=null){
     const wl=leftDoor?dr+.065:l+.08,wr=leftDoor?r-.08:dl-.065
     panel(l,r,.03,2.64,.016,body||'#d5cbbb')
     panel(l+.033,r-.033,.12,2.57,.040,'#8c9994',6)
-    panel(wl,wr,.30,2.35,.065,inside,1)
+    const family=roomFamily(kind),seed=(b.i||0)+j*3
+    shopGlass(mesh,p,wl,wr,.30,2.35,.074,inside,family,seed,(wr-wl)/2.65)
+    windowReveal(mesh,p,wl,wr,.30,2.35,.074,.169)
     panel(wl,wr,.15,.35,.145,'#717e76')
     if(wr-wl>.55)furnish(kind,wl,wr,accent)
     if(observed&&name==='요넥스'){
@@ -160,9 +163,16 @@ export function storefront(mesh,sign,b,face,rnd,body,profile=null){
       }
     }
     panel(dl,dr,.11,2.44,.11,'#a9b4ac',6)
-    panel(dl+.06,dr-.06,.16,2.36,.14,'#617977',2)
+    shopGlass(mesh,p,dl+.06,dr-.06,.16,2.36,.143,'#6e7974',family,seed+1)
     panel(dl+.07,dr-.07,.79,.87,.16,'#bfc8b8')
-    panel(dr-doorSize*.19,dr-doorSize*.19+.036,.95,1.49,.18,'#d9dacc',6)
+    const handleX=dr-doorSize*.19+.018
+    panel(handleX-.018,handleX+.018,.95,1.49,.228,'#d9dacc',6)
+    for(const side of [-1,1]){
+      const a=handleX+side*.018
+      mesh.quad(p(a,.95,.205),p(a,.95,.228),p(a,1.49,.228),p(a,1.49,.205),'#8b958e',6)
+    }
+    for(const h of [.98,1.46])mesh.quad(p(handleX-.016,h,.15),p(handleX+.016,h,.15),
+      p(handleX+.016,h,.207),p(handleX-.016,h,.207),'#7d8580',6)
     panel(l+.06,r-.06,2.41,2.49,.19,'#bcc2b7',6)
     for(const u of [l+.04,r-.04,wl+(wr-wl)*.66])panel(u-.027,u+.027,.20,2.4,.177,'#aaaFA4',6)
     block(mid,2.975,.142,sw,.88,.215,bg)

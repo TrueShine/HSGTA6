@@ -1,9 +1,10 @@
 // One public room. High-rate state travels only between nearby drivers.
 import {chatText} from './chat-text.js'
 import {bodies} from './bodies.js'
+import {bumperNumber,bumperRide} from './bumper.js'
 export const LIMIT=10,visibleLimit=LIMIT-1,range=320,idleMs=120000
 const modes=new Set(['cruise','landing','stunt','ramp','loop','park','fall','sink'])
-const fairSeats=[0,24,10,10,12,12,12,6]
+const fairSeats=[0,24,10,10,12,12,12,6,bumperRide.slots]
 const bounds={x:[-16000,16000],y:[-1500,4000],z:[-16000,16000],lift:[-500,2000],speed:[-300,300],lateral:[-100,100],lean:[-1.6,1.6],stride:[0,3],strike:[-1,1],jump:[0,30],steer:[-1,1],wing:[0,1],canopy:[0,1],explosion:[0,1]}
 const revision=n=>Number.isInteger(n)&&n>=0&&n<=65535
 export const names=['뽕','찌','르','고','팡','화','순','쥐','티','에']
@@ -108,10 +109,18 @@ export function readMessage(data){
     if(!v.walking||!Number.isInteger(v.fair)||!fairSeats[v.fair])return null
     if(!Number.isInteger(v.fairSlot)||v.fairSlot<0||v.fairSlot>=fairSeats[v.fair])return null
     state.fair=v.fair;state.fairSlot=v.fairSlot;state.solid=false
-    if(v.fair>=4){
+    if(v.fair===bumperNumber){
+      if(!Number.isFinite(v.pedal)||Math.abs(v.pedal)>1||v.fairStart!==undefined||!revision(v.life))return null
+      state.pedal=v.pedal
+    }else if(v.fair>=4){
       if(!Number.isSafeInteger(v.fairStart)||v.fairStart<=0)return null
       state.fairStart=v.fairStart
     }else if(v.fairStart!==undefined)return null
+  }
+  if(v.pedal!==undefined&&v.fair!==bumperNumber)return null
+  if(v.mount!==undefined){
+    if(!v.walking||v.fair||v.flight||v.demo||v.rooftop||v.strike||!['pig','cow','horse'].includes(v.mount))return null
+    state.mount=v.mount;state.solid=false
   }
   if(v.delivery!==undefined){
     if(typeof v.delivery!=='boolean'||v.delivery&&state.type!=='rexton')return null

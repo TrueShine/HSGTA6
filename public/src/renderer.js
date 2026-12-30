@@ -5,6 +5,12 @@ import {specs} from './actors.js'
 import {Skidmarks} from './skidmarks.js'
 import {TyreDust} from './dust.js'
 import {Thrusters} from './thrusters.js'
+import {Rainfall} from './rainfall.js'
+import {StreetLights} from './streetlights.js'
+import {Optics} from './optics.js'
+import {CabinDisplays} from './rear-view.js'
+import {FrameBudget} from './frame-budget.js'
+import {meshBox,inView} from './view-bounds.js'
 
 // Program-local uniform state. Shared, undamaged meshes require no uploads until
 // the previous body in this pass actually had contact data.
@@ -48,10 +54,11 @@ function program(gl,vert,frag) {
 }
 
 export const skies = [
-  {name:'맑은 오후',sky:[.16,.53,.85],horizon:[.89,.94,.96],sun:[-.54,.75,.42],night:0,amber:.05},
-  {name:'노을',sky:[.26,.38,.65],horizon:[1,.72,.53],sun:[.77,.26,.54],night:.09,amber:1},
-  {name:'한밤중',sky:[.032,.066,.15],horizon:[.16,.21,.34],sun:[.34,.65,-.76],night:1,amber:.03},
-  {name:'비 오는 날',sky:[.27,.36,.48],horizon:[.75,.81,.83],sun:[-.24,.87,-.49],night:.26,amber:0,rain:1}
+  {id:'day',name:'맑은 오후',icon:'sun',minutes:940,sky:[.095,.40,.77],horizon:[.87,.935,.97],sun:[-.50,.68,.54],night:0,amber:.064},
+  {id:'sunset',name:'노을',icon:'sunset',minutes:1125,sky:[.23,.32,.61],horizon:[1,.68,.425],sun:[-.048,.129,-.99],night:.105,amber:1},
+  {id:'night',name:'한밤중',icon:'moon',minutes:1275,sky:[.016,.037,.094],horizon:[.13,.196,.335],sun:[.18,.305,-.935],night:1,amber:.03},
+  {id:'rain',name:'비 오는 날',icon:'rain',minutes:1015,sky:[.22,.31,.43],horizon:[.70,.795,.846],sun:[-.24,.87,-.49],night:.31,amber:0,rain:1},
+  {id:'rainnight',name:'비 오는 밤',icon:'rain',minutes:1330,sky:[.022,.053,.117],horizon:[.145,.196,.32],sun:[.22,.41,-.88],night:1,amber:.025,rain:1}
 ]
 
 function grainTexture(gl) {
@@ -74,11 +81,20 @@ function grainTexture(gl) {
   return t
 }
 
+// Anchor the orthographic projection on its texel grid. Small changes in the
+// driver's position or look direction otherwise slide every shadow edge.
+export function sunMatrix(focus,sun,size){
+  const eye=focus.map((v,i)=>v+sun[i]*225)
+  const matrix=multiply(ortho(70,3,475),look(eye,focus))
+  for(const i of [12,13])matrix[i]=Math.round(matrix[i]*size*.5)*2/size
+  return matrix
+}
+
 export class Renderer {
-  constructor(canvas,atlas) {
+  constructor(canvas,atlas,world) {
     const gl=this.gl=canvas.getContext('webgl2',{antialias:true,alpha:false,depth:true,powerPreference:'high-performance',preserveDrawingBuffer:false})
     if(!gl)throw new Error('WebGL 2를 사용할 수 없습니다. 브라우저의 그래픽 가속을 켜고 다시 열어 주세요.')
-    this.canvas=canvas;this.atlas=atlas;this.version=-1
+    this.canvas=canvas;this.atlas=atlas;this.version=-1;this.terrain=world
     this.world=program(gl,src.worldVS,src.worldFS)
     this.depth=program(gl,src.shadowVS,src.shadowFS)
     this.sky=program(gl,src.skyVS,src.skyFS)
@@ -87,14 +103,19 @@ export class Renderer {
     this.grain=grainTexture(gl)
     this.atlasTexture=gl.createTexture()
     this.inkTile=new Float32Array(4);this.roadTexture=undefined
-    this.objects=[];this.contacts=[]
-    this.skidmarks=new Skidmarks(gl,program,()=>this.quality>0)
-    this.dust=new TyreDust(gl,program)
-    this.thrusters=new Thrusters(gl,program)
+    this.objects=[];this.contacts=[];this.ghosts=[]
+    this.ghostAlpha=0;this.still=false
+    this.displays=null;this.dashboard=null
+    this.trails=this.makeTrails();this.filmTrails=null
+    this.lights=new StreetLights()
+    // The optional camera pass may exceed a small GPU's shader limits.
+    try{this.optics=new Optics(gl,program)}
+    catch(e){console.warn('카메라 효과를 지원하지 않아 기본 화질로 전환합니다.',e)}
     this.shadowSize=gl.getParameter(gl.MAX_TEXTURE_SIZE)>=2048?2048:1024
     this.makeShadow()
     this.light={...skies[0]}
-    this.scale=1
+    this.budget=new FrameBudget()
+    this.fullFrame=false
     this.quality=1
     this.draws=0
     this.triangles=0
@@ -159,7 +180,7 @@ export class Renderer {
     attr(2,1,gl.UNSIGNED_BYTE,false,15);attr(3,3,gl.UNSIGNED_BYTE,true,16)
     attr(4,2,gl.SHORT,false,20)
     gl.bindVertexArray(null)
-    return {vao,vbo,count:mesh.count}
+    return {vao,vbo,count:mesh.count,box:mesh.count>=120?meshBox(mesh):null}
   }
   dispose(mesh){
     if(!mesh)return
@@ -173,13 +194,47 @@ export class Renderer {
   resize() {
     const c=this.canvas
     const w=Math.max(1,c.clientWidth),h=Math.max(1,c.clientHeight)
-    const k=Math.min(devicePixelRatio,1.75,Math.sqrt(2700000/(w*h)))*this.scale
+    const base=Math.min(devicePixelRatio,1.75,Math.sqrt(2700000/(w*h)))
+    const scale=this.quality?1:.76
+    const k=base*scale*(this.fullFrame?1:this.budget.scale)
     if(c.width!==Math.round(w*k)||c.height!==Math.round(h*k)){
       c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k))
     }
     return w/h
   }
-  render(camera,player,time,weather,dt,preview=null) {
+  makeTrails(){
+    const gl=this.gl
+    return {skidmarks:new Skidmarks(gl,program,()=>this.quality>0),
+      dust:new TyreDust(gl,program),thrusters:new Thrusters(gl,program),rain:new Rainfall(gl,program)}
+  }
+  updateTrails(p,model,time,warp,clip=null){
+    // Scrubbing and live driving own separate ribbons, particle queues and
+    // clocks. Reconstruct the recent trail on a seek, never across a cut.
+    const fx=clip?(this.filmTrails??=this.makeTrails()):this.trails
+    const feed=(v,m,t,reset)=>{
+      fx.thrusters.update(v,m,t,reset)
+      fx.skidmarks.update(this.terrain,v,t,reset)
+      fx.dust.update(this.terrain,v,t,reset)
+    }
+    if(clip){
+      if(clip.rewind||time<this.filmTime||time-this.filmTime>.15){
+        fx.skidmarks.count=fx.skidmarks.next=0
+        fx.rain.lastTime=-Infinity;fx.rain.count=fx.rain.next=0
+        let reset=true
+        for(const f of clip.history){
+          if(f.time>=time)break
+          if(f.time<time-2.2)continue
+          feed(f.player,null,f.time,reset)
+          reset=false
+        }
+        warp=reset
+      }else if(time===this.filmTime)return fx
+      this.filmTime=time
+    }
+    feed(p,model,time,warp)
+    return fx
+  }
+  render(camera,player,time,weather,dt,preview=null,fx=this.trails) {
     const gl=this.gl
     if(preview){
       if(this.canvas.width!==preview.width)this.canvas.width=preview.width
@@ -196,13 +251,15 @@ export class Renderer {
     for(const key of ['night','amber','rain'])light[key]=mix(light[key]||0,targetLight[key]||0,t)
     const sun=unit(...light.sun),x=player.x,y=player.y,z=player.z
     const focus=[x+view[2]*-12,y,z+view[10]*-12]
-    const sunEye=focus.map((v,i)=>v+sun[i]*225)
-    const sm=multiply(ortho(70,3,475),look(sunEye,focus))
+    const sm=sunMatrix(focus,sun,this.shadowSize)
     const shadows=this.quality>0 && light.night<.87 && light.rain<.85
     this.syncAtlas()
+    const cockpit=this.dashboard&&camera.seat
+    const screens=cockpit?(this.displays??=new CabinDisplays(gl)):null
+    if(screens)screens.mapFrame(this.dashboard.canvas,this.dashboard.stamp)
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND)
     gl.disable(gl.CULL_FACE)
-    this.reflections.update(gl,this.objects,this.atlasTexture,x,y,z,this.quality)
+    this.reflections.update(gl,this.objects,this.atlasTexture,x,y,z,this.quality,light)
     if(shadows){
       gl.bindFramebuffer(gl.FRAMEBUFFER,this.shadowFrame)
       gl.viewport(0,0,this.shadowSize,this.shadowSize)
@@ -211,7 +268,7 @@ export class Renderer {
       const {p,u}=this.depth
       gl.useProgram(p);gl.uniformMatrix4fv(u.uMatrix,false,sm)
       for(const obj of this.objects){
-        if(!obj.shadow)continue
+        if(!obj.shadow||!inView(obj,sm))continue
         this.depth.damage(obj.damage)
         gl.uniformMatrix4fv(u.uModel,false,obj.model)
         gl.bindVertexArray(obj.mesh.vao)
@@ -220,6 +277,7 @@ export class Renderer {
       gl.disable(gl.POLYGON_OFFSET_FILL)
       gl.bindFramebuffer(gl.FRAMEBUFFER,null)
     }
+    const film=this.optics?.begin(this.canvas.width,this.canvas.height,this.quality>0||!!camera.lens)
     gl.viewport(0,0,this.canvas.width,this.canvas.height)
     gl.clear(gl.DEPTH_BUFFER_BIT)
     const setSky=u=>{
@@ -232,6 +290,9 @@ export class Renderer {
     }
     gl.disable(gl.DEPTH_TEST)
     gl.useProgram(this.sky.p);setSky(this.sky.u)
+    gl.uniform1f(this.sky.u.uRain,light.rain)
+    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,this.grain)
+    gl.uniform1i(this.sky.u.uGrain,1)
     const a=Math.tan(fov*.5),b=a*aspect
     gl.uniformMatrix3fv(this.sky.u.uBasis,false,new Float32Array([
       view[0]*b,view[4]*b,view[8]*b,view[1]*a,view[5]*a,view[9]*a,-view[2],-view[6],-view[10]
@@ -240,6 +301,7 @@ export class Renderer {
     gl.enable(gl.DEPTH_TEST)
     const {p,u}=this.world
     gl.useProgram(p);setSky(u)
+    this.lights.bind(gl,u,this.objects,camera,player,light,this.quality)
     gl.uniformMatrix4fv(u.uMatrix,false,matrix);gl.uniformMatrix4fv(u.uShadow,false,sm)
     gl.uniform3fv(u.uEye,eye);gl.uniform3f(u.uCar,x,y,z)
     gl.uniform2f(u.uDir,Math.sin(player.heading),-Math.cos(player.heading))
@@ -257,8 +319,11 @@ export class Renderer {
     gl.uniform1i(u.uStreet,5)
     gl.uniform3fv(u.uProbe,this.reflections.origin)
     gl.uniform4fv(u.uInkTile,this.inkTile)
+    bind(6,'uMirror',this.grain)
+    bind(7,'uDashboard',screens?.mapWidth?screens.map:this.grain)
+    gl.uniform2f(u.uScreens,screens?.ready?1:0,screens?.mapWidth?1:0)
     bind(3,'uGround',this.grain)
-    let previous,vehicle
+    let previous,vehicle,district
     const draw=obj=>{
       const {mesh,model}=obj
       this.world.damage(obj.damage)
@@ -266,8 +331,14 @@ export class Renderer {
         vehicle=!!mesh.vehicle
         gl.uniform1i(u.uVehicle,vehicle?1:0)
       }
+      if(district!==!!mesh.district){
+        district=!!mesh.district
+        gl.uniform1i(u.uDistrict,district?1:0)
+      }
       if(previous!==model){gl.uniformMatrix4fv(u.uModel,false,model);previous=model}
-      gl.uniform1f(u.uBrake,obj.brake||0)
+      // Contact meshes have no brake lights. Reuse the per-object scalar
+      // for their fade when the feet leave the ground.
+      gl.uniform1f(u.uBrake,obj.fade??obj.brake??0)
       if(mesh.tex){
         gl.bindTexture(gl.TEXTURE_2D,mesh.tex);gl.uniform4fv(u.uTile,mesh.tile)
       }
@@ -275,19 +346,52 @@ export class Renderer {
       gl.drawArrays(gl.TRIANGLES,0,mesh.count)
       this.draws++;this.triangles+=mesh.count/3
     }
-    for(const obj of this.objects)draw(obj)
+    if(screens?.ready){
+      if(screens.due(camera.seat,time,this.quality)){
+        screens.capture(camera.seat,time,this.quality,light,u,this.objects,this.dashboard.end,draw)
+        gl.bindFramebuffer(gl.FRAMEBUFFER,film?this.optics.render.frame:null)
+        gl.viewport(0,0,this.canvas.width,this.canvas.height)
+        gl.uniform3fv(u.uEye,eye)
+        gl.uniformMatrix4fv(u.uMatrix,false,matrix)
+        gl.uniform1f(u.uShadows,shadows?1:0)
+      }
+      bind(6,'uMirror',screens.mirror)
+      gl.activeTexture(gl.TEXTURE3)
+    }
+    this.dashboard=null
+    for(const obj of this.objects)if(inView(obj,matrix))draw(obj)
+    if(film)gl.colorMask(true,true,true,false)
     gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
+    if(this.ghosts.length){
+      // Resolve only the nearest shell so every wheel, panel and piece of
+      // glass doesn't accumulate another layer of cyan over the road.
+      gl.uniform1f(u.uGhost,this.ghostAlpha)
+      gl.colorMask(false,false,false,false)
+      for(const obj of this.ghosts)draw(obj)
+      gl.colorMask(true,true,true,!film);gl.depthFunc(gl.EQUAL);gl.depthMask(false)
+      for(const obj of this.ghosts)draw(obj)
+      gl.depthFunc(gl.LESS);gl.uniform1f(u.uGhost,0)
+      this.ghosts.length=0
+    }
     gl.depthMask(false)
     for(const obj of this.contacts)draw(obj)
-    const markTriangles=preview?0:this.skidmarks.draw(matrix,time)
+    const markTriangles=preview?0:fx.skidmarks.draw(matrix,time)
     if(markTriangles){this.draws++;this.triangles+=markTriangles}
-    const smokeTriangles=preview?0:this.skidmarks.drawSmoke(matrix,view,time,light.night)
+    const smokeTriangles=preview?0:fx.skidmarks.drawSmoke(matrix,view,time,light.night)
     if(smokeTriangles){this.draws++;this.triangles+=smokeTriangles}
-    const dustTriangles=preview?0:this.dust.draw(matrix,view,time,light,this.quality)
+    const dustTriangles=preview?0:fx.dust.draw(matrix,view,time,light,this.quality)
     if(dustTriangles){this.draws++;this.triangles+=dustTriangles}
-    const jets=preview?0:this.thrusters.draw(matrix,view,time,light,this.quality)
+    const drops=preview&&preview!==this.canvas?0:fx.rain.draw(matrix,view,eye,player,time,light,this.quality,this.terrain)
+    if(drops){this.draws++;this.triangles+=drops}
+    const jets=preview?0:fx.thrusters.draw(matrix,view,time,light,this.quality)
     if(jets){this.draws++;this.triangles+=jets}
     gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null)
+    if(film){
+      gl.colorMask(true,true,true,true)
+      const motion=!this.still&&!preview&&fx===this.trails
+      this.optics.finish(view,b,a,eye,sun,light,this.grain,camera,player,time,motion)
+      this.draws+=4;this.triangles+=4
+    }
     this.objects.length=this.contacts.length=0
     return matrix
   }

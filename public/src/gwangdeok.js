@@ -2,6 +2,48 @@
 const tau=Math.PI*2
 const steel='#838d90',iron='#51595b',concrete='#aaa99c',wire='#363d3e'
 const pipe=(m,a,b,r,c,mat=0)=>m.beam(a,b,r,c,mat)
+/** @type {Array<[number,number,boolean,boolean]>} */
+const eastPoles=[[1139.30,332.55,true,true],[1139.68,283.0,false,false],[1139.94,235.6,true,false]]
+/** @type {Array<[number,number,boolean,boolean]>} */
+const westPoles=[[1122.60,325.65,false,false],[1122.87,279.95,true,false],[1123.12,236.8,false,false]]
+// Clamp the fittings to the existing utility poles. Their lenses face the roadway.
+const lightPoles=[eastPoles[0],westPoles[0],eastPoles[1],westPoles[1],eastPoles[2],westPoles[2]]
+export function gwangdeokLampHeads(w){
+  return lightPoles.map(([x,z])=>{
+    const side=x>1130?-1:1
+    return {x:x+side*2.70,y:w.height(x,z)+7.17,z:z+.28}
+  })
+}
+function streetLights(m,w){
+  for(const {x,y,z} of gwangdeokLampHeads(w)){
+    const side=x>1130?-1:1,mast=x-side*2.70
+    const root=[mast,y-.68,z-.12],joint=[x-side*.86,y+.03,z]
+    m.box(mast,y-.71,z-.24,.28,.30,.27,'#6e797a',6)
+    pipe(m,root,joint,.065,steel,6)
+    pipe(m,[mast,y-1.11,z-.12],[x-side*1.46,y-.18,z],.035,'#78817f',6)
+    pipe(m,joint,[x,y+.075,z],.061,steel,6)
+    // A shallow weather-cast housing, faceted nose and two separately glazed LED panels.
+    const profile=[[-.53,-.12],[-.39,-.21],[.39,-.21],[.54,-.10],[.54,.10],[.39,.21],[-.39,.21],[-.53,.12]]
+    const p=(i,h,k=1)=>[x+profile[i][0]*k,y+h,z+profile[i][1]*k]
+    for(let i=0;i<8;i++){
+      const j=(i+1)%8
+      m.quad(p(i,.01),p(i,.116,.87),p(j,.116,.87),p(j,.01),'#637474',6)
+      m.tri([x,y+.14,z],p(j,.116,.87),p(i,.116,.87),'#8d9b9b',6)
+      if(i>0&&i<7)m.tri(p(0,.01),p(i,.01),p(j,.01),'#465654')
+    }
+    for(const d of [-.19,.19])
+      m.quad([x+d-.161,y,z-.135],[x+d+.161,y,z-.135],[x+d+.161,y,z+.135],[x+d-.161,y,z+.135],'#ffe4a7',5)
+  }
+}
+// A square post touching solid surfaces at both ends needs only its four sides.
+function post(m,x,z,lo,hi,r,color,mat=0){
+  const corner=[[r,r],[-r,r],[-r,-r],[r,-r]]
+  const pt=(j,h)=>[x+corner[j][0],h,z+corner[j][1]]
+  for(let j=0;j<4;j++){
+    const next=(j+1)%4
+    m.quad(pt(next,lo),pt(j,lo),pt(j,hi),pt(next,hi),color,mat)
+  }
+}
 function drum(m,x,y,z,low,high,r0,r1,colors,sides=10){
   const ring=(i,r,h)=>[x+r*Math.cos(i*tau/sides),y+h,z+r*Math.sin(i*tau/sides)]
   for(let i=0;i<sides;i++){
@@ -104,7 +146,7 @@ function cornerSigns(m,sign,pole){
 }
 function hedge(m,x,y,z,rx,rz,t){
   const colors=['#657651','#596c4b','#61714e','#70815a','#667951','#596c4d']
-  const n=7,ring=(i,scale,h)=>{
+  const n=6,ring=(i,scale,h)=>{
     const a=t+i*tau/n,v=1+.05*Math.sin(i*2.18+t)
     return [x+Math.cos(a)*rx*scale*v,y+h,z+Math.sin(a)*rz*scale*v]
   }
@@ -129,7 +171,7 @@ function fence(m,world){
   const brick=['#965e4d','#a56d59','#9c6854'],light='#d3d4c6'
   for(const [j,[x,z]] of points.entries()){
     const y=world.height(x,z)
-    m.box(x,y+.47,z,.39,1.13,.39,brick[j%3])
+    post(m,x,z,y-.095,y+1.035,.195,brick[j%3])
     for(const h of [.23,.50,.77]){
       const top=y+h+.018,lo=y+h,d=.197
       m.quad([x-d,lo,z+d],[x+d,lo,z+d],[x+d,top,z+d],[x-d,top,z+d],'#bd9f86')
@@ -156,19 +198,88 @@ function fence(m,world){
     }
     for(let i=1;i<=6;i++){
       const u=a0+(a1-a0)*i/7
-      pipe(m,at(u,.325),at(u,arch(u)-.018),.014,light,6)
+      const low=at(u,.325),hi=at(u,arch(u)-.018)
+      // Rail joints cover the ends of each square picket.
+      post(m,low[0],low[2],low[1],hi[1],.014,light,6)
     }
   }
+}
+function planter(m,w,x,z,d,flower){
+  const y=w.height(x,z),r=.295
+  const corners=[[-r,-d],[r,-d],[r,d],[-r,d]]
+  const p=(i,h,k=1)=>[x+corners[i][0]*k,y+h,z+corners[i][1]*k]
+  for(let i=0;i<4;i++){
+    const j=(i+1)%4
+    m.quad(p(j,-.06,.82),p(i,-.06,.82),p(i,.32),p(j,.32),'#a49982')
+    m.quad(p(j,.32),p(i,.32),p(i,.38,1.04),p(j,.38,1.04),'#d2c4a4')
+    m.quad(p(j,.38,1.04),p(i,.38,1.04),p(i,.38,.86),p(j,.38,.86),'#d9cfb8')
+  }
+  m.quad(p(3,.36,.89),p(2,.36,.89),p(1,.36,.89),p(0,.36,.89),'#5d5b49')
+  for(let i=0;i<5;i++){
+    const sx=x+(i%2?.07:-.06),sz=z+(i-2)*d*.33,h=y+.465+.035*(i%3)
+    for(let k=0;k<5;k++){
+      const a=k*tau/5+i
+      const leaf=[sx+Math.cos(a)*.19,y+.39,sz+Math.sin(a)*.23]
+      const edge=[sx+Math.cos(a+.49)*.145,h+.018,sz+Math.sin(a+.49)*.16]
+      m.tri([sx,h-.06,sz],leaf,edge,k%2?'#65804d':'#7f965a',15)
+      // Low cup-shaped flower clusters remain visibly coloured from a car.
+      const b=a+tau/5
+      m.tri([sx,h+.028,sz],[sx+Math.cos(a)*.096,h+.083,sz+Math.sin(a)*.088],
+        [sx+Math.cos(b)*.096,h+.083,sz+Math.sin(b)*.088],k%3?flower:'#e8c484')
+    }
+  }
+}
+function bicycle(m,w,x,z){
+  const y=w.height(x,z),r=.303
+  // A step-through commuter bicycle leans towards the 103-dong fence.
+  const pt=(along,h,across=0)=>[x+across-h*.11,y+h,z+along]
+  for(const hub of [-.54,.53]){
+    const rim=(i,radius)=>pt(hub+Math.sin(i*tau/14)*radius,r+Math.cos(i*tau/14)*radius)
+    for(let i=0;i<14;i++){
+      m.quad(rim(i,r),rim(i+1,r),rim(i+1,r-.042),rim(i,r-.042),'#333d3d')
+      if(i%2===0)m.tri(pt(hub,r),rim(i,r-.041),rim(i+.11,r-.041),'#c5c8b6',6)
+    }
+  }
+  const rear=pt(-.54,r),crank=pt(-.05,.27),saddle=pt(-.235,.72),fork=pt(.37,.73),wheel=pt(.53,r)
+  for(const [a,b] of [[rear,saddle],[saddle,crank],[crank,rear],[crank,fork],[fork,wheel],[pt(-.13,.48),pt(.35,.63)]])
+    pipe(m,a,b,.022,'#487c74',1)
+  pipe(m,saddle,pt(-.265,.85),.016,steel,6)
+  m.obox(...pt(-.276,.865),.17,.065,.22,1,0,'#514a40')
+  pipe(m,fork,pt(.335,.895),.021,steel,6)
+  pipe(m,pt(.335,.895,-.20),pt(.335,.895,.20),.019,'#667471',6)
+  m.obox(...pt(.51,.76),.29,.16,.24,1,0,'#9c8b6c')
+  m.obox(...pt(.51,.846),.26,.012,.21,1,0,'#645e4c')
+}
+function serviceCabinet(m,w,x,z){
+  const y=w.height(x,z),face=x-.173
+  m.obox(x,y+.04,z,.39,.15,1.03,1,0,'#a9a797')
+  m.obox(x,y+.66,z,.34,1.13,.94,1,0,'#87948c')
+  m.obox(x,y+1.23,z,.39,.056,.99,1,0,'#727e79')
+  const panel=(z0,z1,y0,y1,offset,color)=>{
+    const u=face-offset
+    m.quad([u,y+y0,z+z0],[u,y+y0,z+z1],[u,y+y1,z+z1],[u,y+y1,z+z0],color)
+  }
+  for(const side of [-1,1]){
+    const a=side*.225
+    panel(a-.208,a+.208,.16,1.17,.002,'#bbc3b6')
+    for(let i=0;i<3;i++)panel(a-.14,a+.14,.27+i*.042,.282+i*.042,.006,'#7b877b')
+    panel(side*.053-.01,side*.053+.01,.71,.78,.006,'#586764')
+  }
+  m.tri([face-.008,y+.97,z-.20],[face-.008,y+.88,z-.255],[face-.008,y+.88,z-.145],'#d5ae59')
 }
 
 export function buildGwangdeok(m,world,sign){
   const row=sites=>sites.map(([x,z,heavy,signs])=>pole(m,x,world.height(x,z),z,heavy,signs))
-  const east=row([[1139.30,332.55,true,true],[1139.68,283.0,false,false],[1139.94,235.6,true,false]])
-  const west=row([[1122.60,325.65,false,false],[1122.87,279.95,true,false],[1123.12,236.8,false,false]])
+  const east=row(eastPoles),west=row(westPoles)
   for(const poles of [east,west])for(let j=1;j<poles.length;j++)span(m,poles[j-1],poles[j])
   for(const [a,b] of [[east[0],west[0]],[west[1],east[1]]]){
     for(const dx of [-.20,.24])cable(m,[a.x+dx,a.y+a.h-3.12,a.z+.08],[b.x+dx,b.y+b.h-3.12,b.z+.08],.32,.020)
   }
   cornerSigns(m,sign,east[0])
   fence(m,world)
+  streetLights(m,world)
+  planter(m,world,1120.53,314.80,1.10,'#b67187')
+  planter(m,world,1140.68,257.60,.90,'#e6c070')
+  bicycle(m,world,1117.08,316.34)
+  serviceCabinet(m,world,1140.56,266.0)
 }

@@ -1,4 +1,5 @@
 import {SPAWN} from './driver.js'
+import {LapGhost} from './lap-ghost.js'
 import {distance,closestSegment,mix,wrap} from './math.js'
 import {practiceStart,driftStart,courseMission} from './practice.js'
 import {loopStart} from './loop.js'
@@ -90,6 +91,7 @@ export class Journey {
       {id:'hill',title:'수만리 힐클라임',kind:'산악 주행',desc:'군청에서 출발해 만연사 앞길과 수만리로 이어지는 산악 구간을 완주하세요. 굽은 길에서는 속도를 줄이세요.',
         start:byId('office'),targets:[byId('temple'),byId('east')],goal:310}
     ]
+    this.ghost=new LapGhost(this.missions.find(m=>m.id==='practice').targets)
     this.active=null;this.target=null;this.route=[]
     this.elapsed=0;this.step=0;this.wait=0;this.nextRoute=0;this.remaining=0
     this.result=null;this.visitTime=0
@@ -98,6 +100,8 @@ export class Journey {
     try{localStorage.setItem('hs-drive-progress-v1',JSON.stringify({records:this.records,visited:[...this.visited]}))}catch{}
   }
   clear(){
+    this.grid=null
+    this.ghost.clear()
     this.active=null;this.target=null;this.route=[];this.step=0;this.elapsed=0;this.wait=0;this.result=null
   }
   goTo(p){
@@ -142,6 +146,10 @@ export class Journey {
     driver.damage=[];driver.teleport(start)
     if(driver.hitAt(driver.x,driver.z,driver.heading))driver.relocate(start)
     this.active=mission;this.target=mission.targets[0]
+    if(mission.id==='practice'){
+      this.ghost.start(driver)
+      this.grid={x:driver.x,z:driver.z,life:driver.life,type:driver.type}
+    }
     this.refresh()
     this.emit('start',mission.title)
   }
@@ -185,6 +193,14 @@ export class Journey {
   }
   update(dt){
     const player=this.player
+    // Loading the course, changing view and joining from a phone must not
+    // cost lap time. Release the clock and ghost on the same simulation tick.
+    if(this.grid){
+      if(player.life===this.grid.life&&player.type===this.grid.type&&!player.walking&&!player.flight&&
+        !player.fall&&!player.wreck&&Math.abs(player.speed)<.05&&distance(player,this.grid)<.02)return
+      this.grid=null
+    }
+    if(this.active?.id==='practice')this.ghost.update(player,this.elapsed+dt)
     if(player.flight||player.demo){
       if(this.active)this.elapsed+=dt
       this.wait=0
@@ -227,10 +243,12 @@ export class Journey {
       if(this.wait<active.stop)return
     }
     this.step++;this.wait=0
+    if(circuit)this.ghost.checkpoint(player,this.step,this.elapsed)
     if(this.step<active.targets.length){
       this.target=active.targets[this.step];this.refresh()
       this.emit('waypoint',this.step+' / '+active.targets.length+' 완료')
     }else{
+      if(circuit)this.ghost.finish()
       const before=this.records[active.id]
       const best=!before||this.elapsed<before
       if(best)this.records[active.id]=this.elapsed
