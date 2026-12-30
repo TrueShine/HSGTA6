@@ -1,5 +1,7 @@
+import {projector,enamelBadge,hoodFold} from './crossover-trim.js'
 // 2024 X5 xDrive40i. Coordinates are metres, with the nose towards -Z.
 import {tint} from './mesh.js'
+import {buildSideMirror} from './suv-mirror.js'
 
 export const x5Spec=Object.freeze({
   axleFront:1.565,axleRear:1.410,track:1.6875,radius:.3738,length:4.935,width:2.004
@@ -55,13 +57,23 @@ function shell(m,paint){
         [w*.949,lip],[w*.716,top+.007],[w*.54,top-.008],[0,top]]
         .map(([x,y])=>[s*x,y,curvedZ(z,x,w)])
     }
-    let last=section(stations[0])
-    for(const z of stations.slice(1)){
-      const next=section(z)
-      const cols=[rubber,tint(paint,.76),tint(paint,.92),paint,tint(paint,1.013),paint,tint(paint,.975),paint]
-      for(let k=0;k<next.length-1;k++)panel(m,[last[k],next[k],next[k+1],last[k+1]],[s,k>3?1:.03,0],cols[k],k?1:0)
-      last=next
+    // Only the lower three bands follow the wheel openings. Keep the end curvature on both.
+    const upper=stations.filter(z=>Math.abs(z)>1.85||body.some(row=>row[0]===z))
+    const cols=[rubber,tint(paint,.76),tint(paint,.92),paint,tint(paint,1.013),paint,tint(paint,.975),paint]
+    for(const {steps,start,end} of [{steps:stations,start:0,end:3},{steps:upper,start:3,end:8}]){
+      let last=section(steps[0])
+      for(const z of steps.slice(1)){
+        const next=section(z)
+        for(let k=start;k<end;k++)panel(m,[last[k],next[k],next[k+1],last[k+1]],[s,k>3?1:.03,0],cols[k],k?1:0)
+        last=next
+      }
     }
+    const folds=[-2.44,-2.30,-2.06,-1.62,-1.26].map(z=>{
+      const [w,,top]=interpolate(body,z),f=.40+.29*(z+2.44)/1.18
+      const y=f<.54?top-.008*f/.54:top-.008+.015*(f-.54)/.176
+      return [s*w*f,y+.002,curvedZ(z,w*f,w)]
+    })
+    hoodFold(m,folds,.012,tint(paint,.83),tint(paint,1.06))
     for(const dir of [-1,1]){
       const z=dir*halfLength,[w,,top,lo]=interpolate(body,z),at=(u,h)=>[s*u*w,h,curvedZ(z,u*w,w)]
       // Vertical jamb at the outer edge and a curved bumper/bonnet transition.
@@ -188,6 +200,11 @@ function ends(m,paint,dir){
       surface(kidney,chrome,6,.008)
       const inner=kidney.map(([x,y])=>[.254+(x-.254)*.922,.85+(y-.85)*.875])
       surface(inner,'#171c20',0,.010)
+      for(let j=0;j<inner.length;j++){
+        const k=(j+1)%inner.length
+        const vertex=(pt,d)=>p(side*pt[0],pt[1],d)
+        panel(m,[vertex(kidney[j],.009),vertex(kidney[k],.009),vertex(inner[k],.014),vertex(inner[j],.014)],out,j<4?'#c2cbd0':'#66757b',6)
+      }
       for(let i=0;i<8;i++){
         const x=.065+i*.049
         const low=.728+Math.max(0,i-6)*.065
@@ -200,11 +217,12 @@ function ends(m,paint,dir){
         surface([[x,.946],[x+.114,.960],[x+.091,.979],[x+.01,.974]],'#73858b',2,.010)
         line([x+.01,.974],[x+.072,.962],.014,'#e3f4f2',3,.012)
         line([x+.072,.962],[x+.091,1.003],.015,'#e3f4f2',3,.012)
-        line([x+.009,.938],[x+.054,.942],.014,'#d9e9e5',5,.013)
+        projector(m,(u,v,d)=>p(side*(x+.044)+u,.941+v,d),.035,.014,.016)
       }
       // Outer vertical air curtain and triangular lower opening.
       surface([[.687,.784],[.899,.878],[.966,.865],[.946,.534],[.904,.413],[.763,.402],[.667,.487]],'#31393f',0,.007)
       surface([[.780,.719],[.917,.802],[.926,.765],[.900,.496],[.834,.470]],'#151c20',0,.010)
+      for(const y of [.566,.644,.722])line([.840,y-.021],[.907,y+.020],.014,'#69777b',6,.013)
       line([.732,.455],[.891,.464],.019,'#9ca8ad',6,.011)
       surface([[.0,.609],[.472,.612],[.615,.563],[.733,.404],[.536,.352],[0,.356]],'#242a2d',0,.009)
       for(let i=0;i<3;i++)line([.0,.401+i*.052],[.496+i*.030,.405+i*.052],.009,'#626c70',0,.011)
@@ -221,6 +239,7 @@ function ends(m,paint,dir){
       line([.625,1.054],[.764,1.011],.027,red,4,.012)
       line([.764,1.011],[.914,1.022],.019,red,4,.012)
       line([.277,1.019],[.386,1.033],.012,'#c6cdd0',6,.012)
+      line([.66,.670],[.707,.958],.007,tint(paint,.42),0,.012)
       line([.0,.642],[.770,.646],.010,'#71787a',0,.008)
       surface([[.775,.674],[.898,.688],[.915,.725],[.794,.71]],'#a93c3e',4,.008)
       surface([[0,.326],[.777,.326],[.920,.400],[.905,.571],[.747,.548],[.47,.511],[0,.505]],dark,0,.007)
@@ -230,6 +249,14 @@ function ends(m,paint,dir){
       surface(exhaust.map(([x,y])=>[.71+(x-.71)*.82,.418+(y-.418)*.64]),'#191d20',0,.013)
     }
   }
+  if(dir===1){
+    enamelBadge(m,(u,v,d)=>p(u,1.054+v,.009+d),.039,.039,false)
+    // Slanted metal model lettering on the passenger side of the split tailgate.
+    for(const path of [[[.473,.860],[.522,.908]],[[.490,.908],[.515,.860]],[[.583,.908],[.540,.908],[.534,.885],[.571,.885],[.568,.860],[.525,.860]]]){
+      for(let i=1;i<path.length;i++)stroke(path[i-1],path[i],.008,'#b6c4c9',6,.013)
+    }
+  }
+  else enamelBadge(m,(u,v,d)=>[u,1.051-v*.109+d,-2.409-v],.045,.042,false)
   // Neutral Korean-format plate carrier for the runtime registration overlay.
   const cy=dir===1?.833:.55,pw=.52,ph=.113
   const rect=(x,y,width,height,c,off)=>patch([[x-width/2,y-height/2],[x+width/2,y-height/2],[x+width/2,y+height/2],[x-width/2,y+height/2]],c,0,off)
@@ -256,16 +283,7 @@ function sides(m,paint){
       shape([[z-.093,1.009],[z-.064,1.037],[z+.082,1.038],[z+.101,1.025],[z+.069,1.005]],tint(paint,.69),1)
       shape([[z-.077,1.025],[z-.061,1.041],[z+.072,1.041],[z+.087,1.030]],chrome,6,.005)
     }
-    // Mirrors project outboard on black stems, with a separate returning glass face.
-    m.beam([s*.852,1.204,-.83],[s*1.000,1.235,-.79],.028,black)
-    const lo=[[-.015,-.09],[-.043,-.047],[-.045,.080],[-.002,.119],[.062,.065],[.065,-.042]]
-    const top=lo.map(([u,v])=>[s*(1.018+u*.83),1.309,-.796+v*.87])
-    const lower=lo.map(([u,v])=>[s*(1.018+u),1.238,-.796+v])
-    panel(m,top,[0,1,0],paint,1);panel(m,lower,[0,-1,0],dark)
-    for(let i=0;i<lo.length;i++){
-      const j=(i+1)%lo.length
-      panel(m,[lower[i],lower[j],top[j],top[i]],[s*(lo[i][0]+lo[j][0]),0,lo[i][1]+lo[j][1]],i===2?'#72848c':paint,i===2?2:1)
-    }
+    buildSideMirror(m,'x5',s,paint)
   }
   // Gate spoiler, high-mounted stop strip, rear wiper and small shark-fin aerial.
   panel(m,[[-.763,1.694,1.64],[.763,1.694,1.64],[.747,1.655,1.92],[-.747,1.655,1.92]],[0,1,0],paint,1)

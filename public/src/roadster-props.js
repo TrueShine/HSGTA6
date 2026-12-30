@@ -1,3 +1,4 @@
+import {buildDisplayWheel} from './roadwheel.js'
 import {face,outline} from './british-grand.js'
 
 // Parked display cars, in metres. Each section gives Z, shoulder half-width
@@ -185,8 +186,9 @@ export function buildProp(m,type){
   for(const s of [-1,1])for(const z of cfg.axles)wheel(m,type,cfg,s,z)
 }
 
-export function buildShowWheel(m,type,side){
-  wheel(m,type,props[type],side,0,true)
+export function buildShowWheel(m,type,side,detail=true){
+  if(detail)buildDisplayWheel(m,type,side,props[type].r)
+  else wheel(m,type,props[type],side,0,true)
 }
 
 export function buildShowBody(m,type,color){

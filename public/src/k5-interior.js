@@ -108,5 +108,5 @@ export function drawK5Cabin(actors,body,v,dist,occupied){
       push(p,multiply(body,pose(seatX,hip,front)),dist<45)
     }
   }
-  if(actors.r.contacts)actors.r.contacts.push({model:body,mesh:actors.geometry('k5-clear-windows',buildK5Windows),damage:v.damage})
+  if(actors.r.contacts)actors.r.contacts.push({model:body,mesh:actors.geometry('k5-clear-windows',buildK5Windows),damage:v.damage,glazing:true})
 }

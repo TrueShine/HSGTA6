@@ -27,7 +27,10 @@ test('all four tyres follow the bank and grade on a short car, K5 and long bus',
     for(const type of ['morning','sport','bus']){
       draws.length=0
       actors.vehicle({x,z,heading,type,color:'#12161d'},true)
-      for(const wheel of draws.slice(-4)){
+      const rim=actors.cache.get(type==='bus'?'buswheel':'wheel-'+type)
+      const wheels=draws.filter(o=>o.mesh===rim)
+      assert.equal(wheels.length,4)
+      for(const wheel of wheels){
         const gap=clearance(wheel,(a,b)=>w.height(a,b))
         assert.ok(gap>=-.001&&gap<.09,type+' wheel clearance '+gap)
       }

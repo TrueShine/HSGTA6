@@ -1,5 +1,6 @@
 // QL launch body, in metres, with its front at negative Z.
 import {tint} from './mesh.js'
+import {buildSideMirror} from './suv-mirror.js'
 
 export const sportageSpec=Object.freeze({
   axleFront:1.33,axleRear:1.34,track:1.612,radius:.35155,length:4.480,width:1.855
@@ -8,17 +9,17 @@ const endsAt=2.226,silver='#bbc3c6',trim='#343a3e',charcoal='#22282b'
 const axes=[-sportageSpec.axleFront,sportageSpec.axleRear],well=.394
 const sections=[
   // Half width, bonnet centre and fender line. The headlamps sit on the raised fenders.
-  [-endsAt,.858,.873,.914],[-2.09,.891,.888,.967],[-1.84,.916,.944,1.025],
-  [-1.41,.9275,1.011,1.055],[-.99,.915,1.050,1.065],[-.58,.906,1.066,1.074],
+  [-endsAt,.858,.873,.914],[-2.09,.891,.888,.989],[-1.84,.916,.986,1.060],
+  [-1.41,.9275,1.048,1.086],[-.99,.915,1.050,1.065],[-.58,.906,1.066,1.074],
   [.13,.904,1.082,1.080],[.85,.917,1.123,1.103],[1.35,.9275,1.15,1.136],
   [1.77,.921,1.170,1.149],[2.05,.904,1.174,1.15],[endsAt,.873,1.151,1.126]
 ]
 const roof=[
   // Belt width/height and roof width/height across each pillar.
   [-1.08,.823,1.057,.815,1.058],[-.91,.824,1.066,.776,1.190],[-.54,.836,1.073,.688,1.488],
-  [-.36,.838,1.078,.670,1.571],[-.12,.84,1.086,.674,1.602],[.62,.837,1.110,.681,1.614],
-  [1.11,.837,1.133,.683,1.600],[1.46,.825,1.153,.676,1.566],[1.64,.812,1.173,.682,1.535],
-  [1.85,.800,1.179,.728,1.345],[2.03,.789,1.183,.775,1.191]
+  [-.36,.838,1.078,.670,1.555],[-.12,.84,1.086,.674,1.593],[.62,.837,1.110,.681,1.608],
+  [1.11,.837,1.133,.683,1.583],[1.46,.825,1.153,.676,1.542],[1.64,.812,1.173,.682,1.496],
+  [1.85,.800,1.179,.728,1.323],[2.03,.789,1.183,.775,1.191]
 ]
 function lerp(a,b,t){return a+(b-a)*t}
 function sample(rows,z){
@@ -54,7 +55,7 @@ function skin(m,paint){
     }
     let old=cross(ordered[0])
     for(const z of ordered.slice(1)){
-      const next=cross(z),colors=[trim,tint(paint,.82),paint,tint(paint,.97),paint,paint,tint(paint,.97),paint]
+      const next=cross(z),colors=[trim,tint(paint,.957),paint,tint(paint,.97),paint,paint,tint(paint,.97),paint]
       for(let j=0;j<next.length-1;j++)patch(m,[old[j],next[j],next[j+1],old[j+1]],[s,j>=4?1:.04,0],colors[j],j?1:0)
       old=next
     }
@@ -73,13 +74,28 @@ function skin(m,paint){
     const strip=(zy,color,mat=0,inset=0)=>patch(m,zy.map(([z,y])=>[s*(sample(sections,z)[0]+inset),y,z]),[s,0,0],color,mat)
     strip([[-.92,.303],[-.88,.231],[.86,.231],[.935,.318],[.81,.35],[-.845,.329]],trim)
     strip([[-.85,.266],[.84,.269],[.872,.292],[-.84,.286]],silver,6,.003)
-    for(const [z,end] of [[-.88,-.84],[.14,.125],[1.0,.80]]){
-      strip([[z,.996],[z+.010,.996],[end+.009,.377],[end,.377]],'#566268',0,.001)
+    const seam=path=>{
+      for(let i=1;i<path.length;i++){
+        const [z,y]=path[i-1],[t,h]=path[i]
+        strip([[z,y],[z+.007,y],[t+.007,h],[t,h]],'#525c62',0,.002)
+      }
     }
-    for(const z of [-.005,.80]){
-      strip([[z-.068,.980],[z-.043,1.016],[z+.090,1.016],[z+.096,.992]],tint(paint,.74),1,.002)
-      strip([[z-.059,1.000],[z-.041,1.021],[z+.078,1.021],[z+.082,1.004]],silver,6,.005)
+    seam([[-.872,1.059],[-.913,.866],[-.879,.372]])
+    seam([[.188,1.071],[.150,.725],[.169,.37]])
+    seam([[1.298,1.115],[1.197,.828],[1.138,.765],[1.016,.678],[.922,.568],[.875,.423]])
+    for(const z of [-.018,1.078]){
+      const y=z>0?1.052:1.008
+      strip([[z-.110,y],[z-.030,y-.024],[z+.097,y-.010],[z+.139,y+.021],[z+.018,y+.034],[z-.113,y+.026]],tint(paint,.72),1,.002)
+      strip([[z-.112,y+.010],[z-.076,y+.034],[z+.108,y+.034],[z+.127,y+.018],[z+.092,y+.009]],silver,6,.010)
+      strip([[z-.088,y+.016],[z+.075,y+.017],[z+.099,y+.027],[z-.076,y+.028]],tint(paint,1.05),1,.014)
     }
+    // Tapered combination lamps wrap around the quarter panels.
+    strip([[1.642,1.118],[1.693,1.136],[1.96,1.132],[2.046,1.113],[2.04,.985],[1.924,.996],[1.727,1.072]],'#572431',1,.006)
+    for(let k=0;k<2;k++){
+      const y=1.017+k*.046
+      strip([[1.681+.086*(1-k),1.10+.017*k],[1.996,y],[2.039,y],[2.04,y+.019],[1.923,y+.030]],'#d13e43',4,.008)
+    }
+    strip([[1.989,.623],[2.018,.561],[2.098,.552],[2.10,.605]],'#a53629',1,-.009)
   }
   for(const dir of [-1,1]){
     const z=dir*endsAt,[w,top,lip]=sample(sections,z),P=(k,y)=>[w*k,y,turn(z,w*k,w)]
@@ -105,13 +121,18 @@ function cab(m,paint){
     }
   }
   for(const s of [-1,1]){
-    for(const [lowerLeft,upperLeft,upperRight,lowerRight] of [[-.885,-.37,.084,.14],[.19,.14,.780,.881],[.948,.841,1.358,1.63]]){
+    // Front and rear door glass share an upswept belt. The QL ends in
+    // a short fixed quarter pane leaning forward at the lower corner.
+    for(const [lowerLeft,upperLeft,upperRight,lowerRight] of [[-.954,-.326,.231,.144],[.224,.304,1.030,1.014],[1.031,1.046,1.401,1.311]]){
       const window=(l0,l1,r1,r0,lo,hi,v,c,mat)=>patch(m,[point(s,l0,lo,v),point(s,r0,lo,v),point(s,r1,hi,v),point(s,l1,hi,v)],[s,.25,0],c,mat)
       window(lowerLeft,upperLeft,upperRight,lowerRight,.075,.89,.006,silver,6)
       window(lowerLeft+.012,upperLeft+.008,upperRight-.007,lowerRight-.012,.102,.867,.010,charcoal,1)
       window(lowerLeft+.039,upperLeft+.030,upperRight-.025,lowerRight-.035,.135,.838,.015,lowerLeft<0?'#58737b':'#41535b',2)
     }
-    patch(m,[point(s,.13,.13,.017),point(s,.194,.13,.017),point(s,.142,.88,.017),point(s,.08,.88,.017)],[s,.23,0],charcoal)
+    for(const [a,b,c,d] of [[.092,.275,.341,.19],[.972,1.064,1.073,.986]]){
+      patch(m,[point(s,a,.089,.021),point(s,b,.089,.021),point(s,c,.884,.021),point(s,d,.884,.021)],[s,.23,0],charcoal,1)
+    }
+    patch(m,[point(s,.183,.092,.023),point(s,.189,.092,.023),point(s,.269,.884,.023),point(s,.263,.884,.023)],[s,.25,0],'#080f18')
     m.beam([s*.621,1.59,-.31],[s*.636,1.625,-.16],.015,trim)
     m.beam([s*.636,1.625,-.16],[s*.648,1.628,.92],.017,silver,6)
     m.beam([s*.648,1.628,.92],[s*.644,1.59,1.22],.016,trim)
@@ -131,9 +152,10 @@ function cab(m,paint){
   for(const [a,b] of [[-.18,.44],[.465,1.02]]){
     patch(m,[crown(a,-.51,.016),crown(a,.51,.016),crown(b,.51,.016),crown(b,-.51,.016)],[0,1,0],'#354346',2)
   }
-  patch(m,[[-.698,1.567,1.44],[.698,1.567,1.44],[.679,1.551,1.786],[-.679,1.551,1.786]],[0,1,0],paint,1)
-  m.box(0,1.536,1.780,1.276,.033,.035,trim)
-  m.box(0,1.536,1.799,.441,.014,.005,'#d7433d',4)
+  patch(m,[[-.698,1.550,1.44],[.698,1.550,1.44],[.688,1.50,1.878],[-.688,1.50,1.878]],[0,1,0],paint,1)
+  for(const s of [-1,1])patch(m,[[s*.698,1.55,1.44],[s*.687,1.50,1.88],[s*.68,1.414,1.713],[s*.68,1.479,1.608]],[s,0,0],paint,1)
+  m.box(0,1.482,1.865,1.36,.033,.035,trim)
+  m.box(0,1.482,1.886,.441,.014,.005,'#d7433d',4)
 }
 
 // Slice the graphic into narrow strips following the bumper's curvature.
@@ -152,7 +174,9 @@ function curvedPatch(points,emit){
   }
   const count=Math.ceil((hi-lo)/.10)
   for(let j=0;j<count;j++){
-    const left=lo+(hi-lo)*j/count,right=lo+(hi-lo)*(j+1)/count
+    // Retain the original end vertices. A rounded final bound generates
+    // coincident intersections on the very tip of a tapered tail lamp.
+    const left=j===0?lo:lo+(hi-lo)*j/count,right=j===count-1?hi:lo+(hi-lo)*(j+1)/count
     const strip=clip(clip(points,left,1),right,-1)
     if(strip.length>=3)emit(strip)
   }
@@ -215,36 +239,45 @@ function lampsAndBumpers(m,paint){
     rect(-dir*.245,plateY,.019,.112,'#487d9f',0,.013)
   }
 
-  // The high-set swept headlight lobes sit on the fenders rather than sharing
-  // the grille's flat front plane. A raised lens stays visible from above.
+  // The lip wraps around the front bumper and the lens climbs the shoulder.
+  // Each optic has its own forward-facing bezel, separate from the sloping lid.
   for(const s of [-1,1]){
-    const lamp=(u,v,h=0)=>{
-      const z=-2.192+.517*v+.047*u
-      const x=s*lerp(lerp(.474,.712,v),lerp(.778,.893,v),u)
-      const [,top,shoulder]=sample(sections,z)
-      return [x,Math.max(top,shoulder)+.009+.018*(1-u)+.012*Math.sin(Math.PI*v)+.062*v+h,z]
+    const rows=[
+      [.487,.886,-2.206, .528,.957,-2.155],
+      [.565,.868,-2.193, .642,1.043,-2.027],
+      [.699,.902,-2.137, .779,1.091,-1.849],
+      [.801,.949,-2.061, .865,1.099,-1.668],
+      [.857,1.012,-1.924, .885,1.080,-1.702]
+    ]
+    const edge=(i,t,inset=0)=>{
+      const [x,y,z,u,v,w]=rows[i]
+      const depth=t<.72?t*.58*(v-y):lerp(.72*.58*(v-y),w-z,(t-.72)/.28)
+      if(t===1&&inset)return [s*(u-.046),v-.075,w+.134]
+      return [s*lerp(x,u,t),lerp(y,v,t)-inset,z+depth+inset*.6]
     }
-    const shell=[[.17,0],[.90,.12],[1,.48],[.89,.84],[.68,1],[.43,.85],[.05,.38],[0,.12]]
-    const forward=[s*.25,.82,-.60]
-    patch(m,shell.map(([u,v])=>lamp(u,v)),forward,silver,6)
-    patch(m,shell.map(([u,v])=>lamp(.5+(u-.5)*.90,.5+(v-.5)*.91,.004)),forward,'#37464c',1)
-    for(const [cu,cv,ru,rv] of [[.48,.38,.20,.135],[.55,.67,.16,.107]]){
-      const ring=(scale,h,c,mat)=>patch(m,Array.from({length:12},(_,i)=>{
-        const a=i*Math.PI/6;return lamp(cu+Math.cos(a)*ru*scale,cv+Math.sin(a)*rv*scale,h)
-      }),forward,c,mat)
-      ring(1,.007,chromeLamp,6);ring(.70,.009,'#9cb4b8',5);ring(.40,.011,'#dfece8',5)
+    const forward=[s*.31,.57,-.83]
+    for(let i=0;i+1<rows.length;i++){
+      const strip=(a,b,c,mat=0)=>patch(m,[edge(i,a),edge(i+1,a),edge(i+1,b),edge(i,b)],forward,c,mat)
+      strip(0,.043,chromeLamp,6);strip(.043,.72,'#222c35',1)
+      strip(.72,.926,'#273344',1);strip(.926,1,'#def1f8',3)
+      for(const t of [0,1])patch(m,[edge(i,t),edge(i+1,t),edge(i+1,t,.13),edge(i,t,.13)],
+        [s*(t?-.45:.53),.62,t?1:-1],paint,1)
     }
-    patch(m,[[.105,.16],[.156,.12],[.444,.47],[.782,.85],[.747,.88],[.401,.52]].map(([u,v])=>lamp(u,v,.012)),forward,'#e5f2ef',3)
-    // Slim side repeater and elongated mirror pod.
-    m.beam([s*.804,1.150,-.722],[s*.943,1.201,-.684],.026,charcoal)
-    const points=[[.919,-.779],[.963,-.808],[1.012,-.785],[1.032,-.712],[1.016,-.622],[.93,-.614]]
-    const lower=points.map(([x,z])=>[s*x,1.193,z]),upper=points.map(([x,z])=>[s*(.97+(x-.97)*.88),1.256,z+.006])
-    patch(m,upper,[0,1,0],paint,1)
-    for(let i=0;i<points.length;i++){
-      const j=(i+1)%points.length
-      patch(m,[lower[i],lower[j],upper[j],upper[i]],[s*(points[i][0]-.97),0,points[i][1]+.71],i===4?'#7b9297':paint,i===4?2:1)
+    for(const i of [0,rows.length-1])patch(m,[edge(i,0),edge(i,1),edge(i,1,.13),edge(i,0,.13)],
+      [s*(i?1:-1),.35,-.17],paint,1)
+    // Follow the two facets of each sloping reflector so no lens floats
+    // off the fender in profile or sinks into the bezel at its far edge.
+    for(const j of [1,2]){
+      const a=edge(j,.043),b=edge(j+1,.043),c=edge(j+1,.72),d=edge(j,.72)
+      const ring=(k,h,color,mat)=>patch(m,Array.from({length:12},(_,i)=>{
+        const angle=i*Math.PI/6,u=.5+.46*k*Math.cos(angle),v=.5+.47*k*Math.sin(angle)
+        const point=a.map((x,i)=>u>=v?x+(b[i]-x)*u+(c[i]-b[i])*v:x+(d[i]-x)*v+(c[i]-d[i])*u)
+        point[2]-=h
+        return point
+      }),forward,color,mat)
+      ring(1,.004,chromeLamp,6);ring(.82,.006,'#394657',5);ring(.55,.010,'#dbeaff',5)
     }
-    m.beam([s*.963,1.217,-.804],[s*1.012,1.217,-.78],.006,'#e8cc92',6)
+    buildSideMirror(m,'sportage',s,paint)
   }
   m.beam([.13,1.276,1.955],[-.337,1.266,1.967],.010,charcoal)
 }

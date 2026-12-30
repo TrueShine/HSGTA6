@@ -39,3 +39,32 @@ test('the four ice-cube fog lamps on each side face forward and the hatch garnis
   assert.equal(middleRearLight,0)
   assert.ok(midGarnish>0)
 })
+
+test('the raised projectors and glass roof fit the curved QL shell without degenerate reflector facets',()=>{
+  const m=new Mesh(),lights=[0,0],panes=[0,0]
+  buildSportage(m,'#263949')
+  for(let i=0;i<m.count*6;i+=6){
+    const [x,y,z]=m.f.subarray(i,i+3),mat=m.u[i+3]>>>24
+    assert.ok(m.u[i+3]&0xffffff)
+    if(mat===5&&z<-1.6&&y>.90){
+      assert.ok(Math.abs(x)>.54)
+      lights[Number(x>0)]++
+    }
+    if(mat===2&&y>1.57&&Math.abs(z)<.5)panes[Number(x>0)]++
+  }
+  assert.ok(lights.every(n=>n>=72)&&panes.every(n=>n>=3))
+})
+
+test('the exposed QL projector faces point along the road, not up through the bonnet',()=>{
+  const m=new Mesh();buildSportage(m)
+  const f=m.f
+  for(const s of [-1,1]){
+    let front=0,above=0
+    for(let i=0;i<m.count*6;i+=18){
+      if(m.u[i+3]>>>24!==5||f[i+2]>-1.6||f[i+1]<.90||f[i]*s<0)continue
+      const projected=j=>Math.abs((f[i+6]-f[i])*(f[i+12+j]-f[i+j])-(f[i+12]-f[i])*(f[i+6+j]-f[i+j]))/2
+      front+=projected(1);above+=projected(2)
+    }
+    assert.ok(front>.005&&front>.75*above,'front '+front+', overhead '+above)
+  }
+})

@@ -1,5 +1,6 @@
 import {buildM4Wheel} from './m4-wheel.js'
 import {buildRoadsterWheel} from './roadster-wheel.js'
+import {addRoadEnds,addRoadDoors,addGlassHardware,truckCabSide,truckFascia,truckBedSide,truckBedFrame} from './road-trim.js'
 
 // Vehicle bodies use metres. The front points toward -Z, and Y points up.
 export const carSpec = Object.freeze({
@@ -56,7 +57,7 @@ const bodySections = [
   [1,.89,.833,.894,.255]
 ];
 
-function makeBody(mesh, color, spec, type, openCabin=false) {
+function makeBody(mesh, color, spec, type, openCabin=false, detail=true) {
   const hero = type === 'sport', compact = type === 'compact', suv = type === 'suv';
   const half = spec.length / 2, halfWidth = spec.width / 2;
   const lift = hero ? 0 : suv ? .17 : compact ? .035 : .025;
@@ -79,7 +80,7 @@ function makeBody(mesh, color, spec, type, openCabin=false) {
   const stations = new Set(bodySections.map(([z]) => +(z*half).toFixed(5)));
   if(openCabin)for(const t of [-.50,.66])stations.add(half*t);
   for (const axle of axles) {
-    const divisions = hero ? 18 : 8;
+    const divisions = hero ? 18 : detail ? 8 : 6;
     for (let i = 0; i <= divisions; i++) {
       const z = axle + fenderRadius * Math.cos(i * Math.PI / divisions);
       stations.add(+z.toFixed(5));
@@ -102,7 +103,11 @@ function makeBody(mesh, color, spec, type, openCabin=false) {
   };
   const cross = (z,side) => {
     const all = surface(z,side);
-    return hero ? all : [all[0],all[2],all[3],all[4],all[6],all[8]];
+    if(hero)return all;
+    const rise=all[1][1]-all[0][1];
+    const sill=Math.max(.13,Math.min(.83,(.34-all[0][1])/rise));
+    const rocker=all[0].map((value,i)=>lerp(value,all[1][i],sill));
+    return [all[0],rocker,all[1],all[2],all[3],all[4],all[6],all[8]];
   };
   // Each strip follows the surface in plan, keeping broad bumper faces gently curved.
   function cap(z,dir,side) {
@@ -134,13 +139,13 @@ function makeBody(mesh, color, spec, type, openCabin=false) {
     for (const z of list.slice(1)) {
       const next = cross(z,side);
       const palette = hero ? [shade(color,.67),shade(color,.82),color,color,
-        color,shade(color,1.02),color,color] : [suv ? '#384148' : shade(color,.82),color,color,color,color];
+        color,shade(color,1.02),color,color] : [suv ? '#384148' : shade(color,.80),shade(color,.92),color,color,shade(color,1.009),color,color];
       for (let k = 0; k < next.length - 1; k++) {
         // The distant shell closes the entire body at belt height; leave an
         // inset passenger well between firewall and parcel shelf in the near car.
         if(openCabin && k>=5 && z>-.50*half && z<=.66*half)continue;
         panel(mesh,[last[k],next[k],next[k+1],last[k+1]],
-          [side*(k<(hero?5:3) ? 1 : .1), k<(hero?3:2) ? .05 : 1,0],palette[k],suv&&k===0?0:paint);
+          [side*(k<5 ? 1 : .1), k<(hero?3:4) ? .05 : 1,0],palette[k],suv&&k===0?0:paint);
       }
       last = next;
     }
@@ -149,7 +154,7 @@ function makeBody(mesh, color, spec, type, openCabin=false) {
 
     // A dark rolled edge, inner barrel and painted fender lip outline each wheel opening.
     for (const axle of axles) {
-      const count = hero ? 22 : 10;
+      const count = hero ? 22 : detail ? 10 : 8;
       function arch(a, radius, inset) {
         const z = axle + Math.cos(a)*radius;
         return [side*(section(z).width-inset), spec.radius+Math.sin(a)*radius,
@@ -207,7 +212,7 @@ const suvCabin = [
   [-.207,.678,1.703,.861,1.07],[.31,.679,1.727,.87,1.079],[.509,.689,1.706,.878,1.091],
   [.655,.708,1.662,.878,1.095],[.783,.767,1.423,.864,1.106],[.894,.794,1.115,.835,1.08]
 ];
-function cabin(mesh, body, mode='shell') {
+function cabin(mesh, body, mode='shell', detail=true) {
   const {hero, compact, suv, half, halfWidth, color} = body;
   const rows = hero ? sportCabin : suv ? suvCabin : compact ? compactCabin : sedanCabin;
   const topRail = hero ? .105 : .13;
@@ -290,6 +295,7 @@ function cabin(mesh, body, mode='shell') {
     }
   }
   if(mode==='glass')return;
+  if(!hero)addGlassHardware(mesh,body,roof,sideWindow,detail);
   if(hero) {
     // The polished upper window surround flares along the C pillar and sweeps under the backlight.
     const molding=[[-.47,.96,.014],[-.34,.965,.015],[-.199,.975,.017],[-.132,.973,.018],
@@ -486,8 +492,8 @@ function dl3Ends(mesh,body,face,strip,rearBand) {
   }
 }
 
-function endPanels(mesh, body) {
-  const {hero, compact, suv, half, halfWidth, section, color} = body;
+function endPanels(mesh, body, detail=true) {
+  const {hero,suv,half,section} = body;
   const rearWidth = section(half).width, frontWidth=section(-half).width;
   const face = (x,y,dir,offset=.012) => {
     const width = dir>0 ? rearWidth : frontWidth;
@@ -506,31 +512,9 @@ function endPanels(mesh, body) {
   if(hero){
     dl3Ends(mesh,body,face,strip,rearBand);
     return;
-  } else {
-    for(const s of [-1,1]){
-      const y=compact?.785:.755;
-      strip([[s*.49,y-.043,y+.029],[s*rearWidth*.82,y-.073,y+.058],[s*rearWidth*.985,y-.048,y+.057]],
-        1,brakeLight,'#da382e',.024);
-    }
-    if(suv) for(const s of [-1,1]) {
-      strip([[s*rearWidth*.81,.519,.734],[s*rearWidth*.91,.54,.777],[s*rearWidth*.965,.582,.782]],
-        1,brakeLight,'#c63c33',.028);
-      strip([[s*rearWidth*.84,.321,.345],[s*rearWidth*.941,.34,.365]],
-        1,runningLight,'#bd3831',.027);
-    }
-    rearBand([[0,.251,.33],[.47,.251,.332],[.85,.267,.342],[.96,.294,.342]],0,graphite,.022);
-    plate(mesh,face,1,.533);
   }
-  for(const s of [-1,1]) {
-    const x = frontWidth;
-    const head=[[.317,.61,.665],[.55,.608,.696],[.85,.637,.72],[.976,.657,.707]];
-    strip(head.map(([f,l,h])=>[s*x*f,l,h]),-1,0,graphite,.021);
-    const drl=[[.332,.642,.651],[.55,.66,.675],[.85,.689,.706],[.972,.688,.701]];
-    strip(drl.map(([f,l,h])=>[s*x*f,l,h]),-1,headlight,'#e6f4ff',.03);
-    strip([[0,.278,.493],[s*x*.45,.283,.484],[s*x*.65,.319,.443],[s*x*.707,.389,.429]],
-      -1,0,'#141c22',.018);
-
-  }
+  addRoadEnds(mesh,body,face,detail);
+  plate(mesh,face,1,.533);
   plate(mesh,face,-1,.545);
 }
 
@@ -540,8 +524,8 @@ function plate(mesh,face,dir,height) {
     corner(.265,height+.061),corner(-.265,height+.061)],[0,0,dir],'#22282d')
 }
 
-function sideDetails(mesh,body) {
-  const {hero,suv,half,halfWidth,surface,color} = body;
+function sideDetails(mesh,body,detail=true) {
+  const {hero,half,halfWidth,surface,color} = body;
   for(const s of [-1,1]) {
     const at=(t,y,offset=0) => {
       const shell=surface(t*half,s);
@@ -571,8 +555,11 @@ function sideDetails(mesh,body) {
         panel(mesh,[at(t,y,.020),at(t+.069,y+.003,.020),at(t+.061,y+.022,.017),
           at(t+.012,y+.021,.017)],[s,.2,0],'#9ca5ab',metal);
       }
+    }else{
+      addRoadDoors(mesh,body,s,at,detail);
+      continue;
     }
-    const z=-half*(hero?.326:.347), x=halfWidth*(hero?.899:.875), y=hero?1.003:suv?1.20:1.045;
+    const z=-half*.326, x=halfWidth*.899, y=1.003;
     mesh.box(s*x,y-.045,z+.006,.165,.035,.066,graphite);
     // Beveled mirror cap with separate reflective rear lens.
     const pts=[[.012,-.038,-.087],[.162,-.036,-.053],[.22,-.020,-.004],
@@ -714,7 +701,7 @@ export function buildWheel(mesh,detail=true,type='sport',rear=false) {
   }
 }
 
-function pickup(mesh,color) {
+function pickup(mesh,color,detail=true) {
   const spec=carSpec.truck, half=spec.length/2;
   // Cab-over light truck with an independent ribbed load bed and rectangular tailgate.
   mesh.box(0,.401,.02,1.125,.196,4.31,'#28323a');
@@ -738,8 +725,6 @@ function pickup(mesh,color) {
       panel(mesh,[pt(i,arch),pt(i+1,arch),pt(i+1,arch+.029),pt(i,arch+.029)],
         [side,0,0],'#37414a');
     }
-    mesh.box(side*.744,.477,-.674,.220,.092,.321,graphite);
-    mesh.box(side*.737,.501,-1.949,.203,.093,.397,graphite);
   }
   mesh.box(0,.721,-2.202,1.636,.417,.039,color,paint);
   mesh.box(0,.709,-.509,1.626,.479,.038,color,paint);
@@ -766,11 +751,7 @@ function pickup(mesh,color) {
     panel(mesh,windows.map(([z,y])=>pt(z,y)),[s,0,0],'#314555',glass);
     panel(mesh,[pt(-1.74,1.135),pt(-1.70,1.135),pt(-1.70,1.775),pt(-1.74,1.775)],
       [s,0,0],graphite);
-    mesh.box(s*.844,1.041,-.843,.019,.051,.145,graphite);
-    mesh.box(s*.895,1.32,-1.937,.196,.048,.043,graphite);
-    mesh.box(s*.993,1.369,-1.93,.085,.177,.127,graphite);
-    mesh.box(s*.993,1.369,-1.864,.069,.15,.009,'#89969b',glass);
-
+    truckCabSide(mesh,s,color,detail);
   }
   const end=(z,w,low,high,c,m) => panel(mesh,[[-w,low,z],[w,low,z],[w,high,z],[-w,high,z]],
     [0,0,Math.sign(z)],c,m);
@@ -784,23 +765,12 @@ function pickup(mesh,color) {
       rearGlass(-w,hi,offset)],[0,0,1],c,m);
   }
   mesh.box(0,.968,-.485,1.49,.035,.035,shade(color,.81),paint);
-  mesh.box(0,.53,-2.202,1.68,.198,.148,'#424d54');
-  mesh.box(0,.797,-2.242,.63,.134,.024,graphite);
-  for(const s of [-1,1]){
-    mesh.box(s*.587,.847,-2.231,.31,.173,.035,'#e0edf0',headlight);
-    mesh.box(s*.758,.85,-2.22,.068,.128,.03,'#e8a248',runningLight);
-  }
+  for(const s of [-1,1])truckFascia(mesh,s,detail);
   mesh.box(0,.737,.901,1.70,.143,2.913,'#565d60',metal);
   mesh.box(0,.823,.90,1.59,.035,2.78,'#535b63');
   for(let j=-5;j<=5;j++) mesh.box(j*.126,.852,.925,.031,.022,2.66,'#687174',metal);
-  for(const s of [-1,1]){
-    mesh.box(s*.817,1.005,.909,.075,.455,2.91,color,paint);
-    mesh.box(s*.817,1.251,.908,.095,.048,2.95,shade(color,1.10),metal);
-    for(let j=0;j<4;j++) mesh.box(s*.862,1.008,-.435+j*.875,.027,.424,.053,shade(color,1.12),metal);
-    mesh.box(s*.647,.60,2.306,.311,.12,.09,graphite);
-    mesh.box(s*.653,.614,2.355,.245,.076,.012,'#e44729',brakeLight);
-    mesh.box(s*.713,.61,1.78,.172,.32,.033,rubber);
-  }
+  for(const s of [-1,1])truckBedSide(mesh,s,color,detail);
+  truckBedFrame(mesh,color,detail);
   for(const z of [-.53,2.328]) {
     mesh.box(0,1.009,z,1.70,.44,.061,color,paint);
     mesh.box(0,1.246,z,1.69,.04,.071,shade(color,1.13),metal);
@@ -812,18 +782,18 @@ function pickup(mesh,color) {
 }
 
 /** Append one original vehicle body. Wheel meshes are independent so they can steer and spin. */
-export function buildCar(mesh, color='#12161d', type='sport', openCabin=false) {
+export function buildCar(mesh, color='#12161d', type='sport', openCabin=false, detail=true) {
   if(type==='truck') {
-    pickup(mesh,color);
+    pickup(mesh,color,detail);
     return;
   }
   const spec=Object.hasOwn(carSpec,type)?carSpec[type]:carSpec.sport;
   if(spec===carSpec.sport) type='sport';
   const open=openCabin&&type==='sport';
-  const body=makeBody(mesh,color,spec,type,open);
-  cabin(mesh,body,open?'open':'shell');
-  endPanels(mesh,body);
-  sideDetails(mesh,body);
+  const body=makeBody(mesh,color,spec,type,open,detail);
+  cabin(mesh,body,open?'open':'shell',detail);
+  endPanels(mesh,body,detail);
+  sideDetails(mesh,body,detail);
 }
 
 // Reuse the exact bends and door-light boundaries of the opaque production shell.

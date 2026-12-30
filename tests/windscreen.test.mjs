@@ -2,14 +2,16 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {specs} from '../public/src/actors.js'
 import {buildCockpit,cabinProfile} from '../public/src/cockpit.js'
+import {designFor} from '../public/src/cabin-design.js'
+import {buildDashboard} from '../public/src/dashboards.js'
 import {Camera} from '../public/src/driver.js'
 import {ID} from '../public/src/math.js'
 import {bindWindscreen} from '../public/src/windscreen.js'
 
-const u={uGlassShape:'shape',uGlassSeat:'basis',uGlassOriginTime:'originTime'}
+const u={uGlassEdges:'edges',uGlassShape:'shape',uGlassSeat:'basis',uGlassOriginTime:'originTime'}
 function uniforms(){
   const values={}
-  const gl={uniform4f(key,...data){values[key]=data},
+  const gl={uniform4f(key,...data){values[key]=data},uniform3f(key,...data){values[key]=data},
     uniformMatrix3fv(key,transpose,mat){assert.equal(transpose,false);values[key]=Array.from(mat)}}
   return {gl,values}
 }
@@ -33,9 +35,13 @@ test('the four corners of each glass profile meet the rendered A-pillars across 
     bindWindscreen(gl,u,ID,type,13.25)
     const [width,low,high,nose]=values.shape
     assert.equal(width,spec.width)
-    const {cabin}=buildCockpit(cabinProfile(type,spec.height),'#242832',spec,type==='dawn')
-    for(const side of [-.266,.675])for(const top of [false,true]){
-      const point=[width*side*(top?.92:1),top?high:low,top?-.40:nose]
+    const kind=cabinProfile(type,spec.height)
+    const {cabin}=type==='sport'?buildCockpit(kind,'#242832',spec):buildDashboard(kind,'#242832',spec,type==='dawn',designFor(type))
+    const [edge,span,film]=values.edges
+    assert.equal(film,type==='sport'?0:1)
+    assert.equal(edge,width*(type==='semi'?.465:.266))
+    for(const side of [-edge,span-edge])for(const top of [false,true]){
+      const point=[side*(top?.92:1),top?high:low,top?-.40:nose]
       let nearest=Infinity
       for(let i=0;i<cabin.count*6;i+=6)
         nearest=Math.min(nearest,Math.hypot(...point.map((n,k)=>n-cabin.f[i+k])))

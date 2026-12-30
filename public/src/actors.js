@@ -1,9 +1,15 @@
 import {pose,multiply,clamp,smooth} from './math.js'
 import {Mesh} from './mesh.js'
 import {buildCar,buildWheel,carSpec} from './vehicles.js'
+import {drawRoadCabin,cabinFit} from './panoramic-cabin.js'
+import {openWindows} from './fleet-glass.js'
+import {addKoreanBadges} from './korean-badges.js'
+import {addImportBadges} from './import-badges.js'
+import {wheelMarks} from './steering-art.js'
+import {buildRoadWheel,buildRoadBrake,buildArchLiners} from './roadwheel.js'
 import {buildOpenK5,drawK5Cabin} from './k5-interior.js'
 import {buildBus,buildBusWheel,busSpec} from './buses.js'
-import {buildPerson,buildStrikePose} from './people.js'
+import {buildPerson,buildStrikePose,buildSeatedDriver,outfits} from './people.js'
 import {buildX5,x5Spec} from './x5.js'
 import {buildCountryman,countrymanSpec} from './countryman.js'
 import {buildRexton,rextonSpec} from './rexton.js'
@@ -20,16 +26,24 @@ import {finishNormals} from './finish.js'
 import {buildRoadsterWing} from './roadster.js'
 import {buildPoliceCar} from './police-car.js'
 import {showCars,buildShowWheel} from './show-cars.js'
+import {buildDashboard} from './dashboards.js'
+import {driverBonnet} from './driver-bonnet.js'
+import {designFor} from './cabin-design.js'
 import {drawDigits} from './cockpit-trim.js'
 import {buildCockpit,cabinProfile} from './cockpit.js'
-import {convertibles,drawCanopy,drawConvertible,drawDriverArms} from './convertibles.js'
+import {convertibles,drawCanopy,drawConvertible} from './convertibles.js'
 import {canTune,glowColors,tuneParts} from './tuning.js'
-import {drawCustomBody,buildCustomWheel,buildCustomCaliper,buildUnderbody} from './custom-parts.js'
+import {drawCustomBody,applyCabinWrap,buildCustomWheel,buildCustomCaliper,buildUnderbody} from './custom-parts.js'
 
 export const specs={...carSpec,x5:x5Spec,countryman:countrymanSpec,rexton:rextonSpec,
   morning:morningSpec,sportage:sportageSpec,bus:busSpec,...vehicleField('spec')}
 const bodies={x5:buildX5,countryman:buildCountryman,rexton:buildRexton,morning:buildMorning,sportage:buildSportage,
   ...vehicleField('build')}
+function shell(type,m,paint,detail=true){
+  if(bodies[type])bodies[type](m,paint)
+  else buildCar(m,paint,type,false,detail)
+}
+
 export const vehicleNames={
   sport:'K5',police:'경찰차',x5:'X5',rexton:'렉스턴 스포츠',countryman:'컨트리맨 JCW',sportage:'스포티지',morning:'모닝',
   sedan:'세단',compact:'경차',suv:'SUV',truck:'1톤 트럭',bus:'화순 버스',...vehicleField('name')
@@ -86,22 +100,6 @@ export function rollWheels(vehicle,metres){
   if(spec.rearRadius)vehicle.rearWheel=((vehicle.rearWheel||0)+metres/spec.rearRadius)%(2*Math.PI)
 }
 
-// Calipers steer with the knuckle and remain still as the drilled rotor spins.
-const caliperColors={m4:'#1857aa',revuelto:'#f59214',sf90:'#f8ca1a',urus:'#ffcc17',phantom:'#34383e',mclaren:'#ff7815',
-  gt3rs:'#e8ba25',chiron:'#338ad9',nevera:'#68d4da',jesko:'#b0e732',taycan:'#ffc328'}
-function brakeHardware(m,color,short=false){
-  const segments=short?2:3
-  for(const s of [-1,1]){
-    const pt=(v,r)=>[s*.099,Math.sin(v)*r,Math.cos(v)*r]
-    for(let j=-segments;j<segments;j++){
-      const a=j*.164,b=a+.164
-      const outer=j=>(Math.abs(j)===segments?.184:.202)-(short?.006:0)
-      m.quad(pt(a,.128),pt(b,.128),pt(b,outer(j+1)),pt(a,outer(j)),color,1)
-    }
-    m.box(s*.1,0,.165,.003,.068,.008,'#f3eee4')
-  }
-}
-
 // Probes near the lip of a bridge must not tilt a vehicle towards the road below.
 function contact(w,x,z,lift,heading,center,walking=false){
   const rise=w.viaducts?.surface(x,z,lift,heading)??lift
@@ -140,6 +138,7 @@ export function vehicleFrame(w,v){
 export class Actors {
   constructor(r,world,atlas){
     this.r=r;this.w=world;this.atlas=atlas
+    this.wheelMarks=atlas?.medallions?wheelMarks(atlas):null
     this.cache=new Map();this.people=new Map();this.avatars=new Map();this.plates=new Map();this.normals=new Map();this.paintCache=new Set()
   }
   geometry(key,build,finish='') {
@@ -153,14 +152,36 @@ export class Actors {
     }
     return this.cache.get(key)
   }
-  cockpit(v,seat){
+  cockpit(v,seat,showHands=true){
     if(isSpecial(v.type))return drawSpecialCockpit(this,v,seat)
-    const key=v.type+v.color
+    const type=garageId(v)
+    const wrap=v.tune&&!v.taxi&&type!=='sport'&&canTune(type)?tuneParts(v.tune).wrap:0
+    const key=type+v.color+'-'+wrap
     if(this.interior?.key!==key){
       if(this.interior)for(const part of this.interior.parts)this.r.dispose(part)
       const spec=specs[v.type],kind=cabinProfile(v.type,spec.height)
-      const {cabin,wheel,needle,wheelPivot,needlePivot,digitPivot,digitPitch,digits}=buildCockpit(kind,v.color,spec,Object.hasOwn(convertibles,v.type))
-      this.interior={key,wheelPivot,needlePivot,digitPivot,digitPitch,parts:[cabin,wheel,needle,...digits].map(m=>this.r.upload(m))}
+      const design=designFor(type)
+      if(design){
+        const {cabin,wheel,wheelPivot,passenger}=buildDashboard(kind,v.color,spec,Object.hasOwn(convertibles,type),design)
+        const parts=[this.r.upload(cabin),this.r.upload(wheel)]
+        let bonnet
+        if(design.bonnet){
+          const source=new Mesh()
+          shell(v.type,source,v.color)
+          if(wrap)applyCabinWrap(this,source,v.type,spec,wrap,(m,paint)=>shell(v.type,m,paint))
+          addKoreanBadges(source,type,v.color)
+          addImportBadges(source,type,v.color)
+          const {deck,offset}=driverBonnet(type,spec,source)
+          const mesh=this.r.upload(deck)
+          mesh.coat=mesh.vehicle=true
+          parts.push(mesh)
+          bonnet=offset
+        }
+        this.interior={key,wheelPivot,passenger,parts,bonnet}
+      }else{
+        const {cabin,wheel,needle,wheelPivot,needlePivot,digitPivot,digitPitch,digits}=buildCockpit(kind,v.color,spec)
+        this.interior={key,wheelPivot,needlePivot,digitPivot,digitPitch,parts:[cabin,wheel,needle,...digits].map(m=>this.r.upload(m))}
+      }
     }
     if(v.canopy>0&&Object.hasOwn(convertibles,v.type)){
       const spec=specs[v.type],eye=spec.height-.285
@@ -175,11 +196,18 @@ export class Actors {
     const hub=rotate(wheelPivot,0),rake=Math.atan(.26)
     const spin=multiply(pose(0,0,0,0,-rake,turn),pose(0,0,0,0,rake))
     this.r.push(parts[1],multiply(hub,spin),false)
-    const speed=Math.min(999,Math.round(Math.abs(v.speed)*3.6))
-    this.r.push(parts[2],rotate(needlePivot,2.27-4.54*clamp(speed/260,0,1)),false)
-    drawDigits(this.r,seat,parts,3,digitPivot,digitPitch,speed)
-    if(Object.hasOwn(convertibles,v.type))drawDriverArms(this,hub,v,0,true)
-    else drawCockpitHands(this,v,hub)
+    if(this.interior.bonnet)this.r.push(parts[2],multiply(seat,this.interior.bonnet),false,0,v.damage)
+    if(needlePivot){
+      const speed=Math.min(999,Math.round(Math.abs(v.speed)*3.6))
+      this.r.push(parts[2],rotate(needlePivot,2.27-4.54*clamp(speed/260,0,1)),false)
+      drawDigits(this.r,seat,parts,3,digitPivot,digitPitch,speed)
+    }
+    if(v.passenger&&this.interior.passenger){
+      const id=Number.isInteger(v.passengerOutfit)&&outfits[v.passengerOutfit]?v.passengerOutfit:0
+      const rider=this.geometry('passenger-'+id,m=>buildSeatedDriver(m,id,true))
+      this.r.push(rider,multiply(seat,this.interior.passenger),false)
+    }
+    if(showHands)drawCockpitHands(this,v,hub)
   }
   shadow(model,w,l,spec=undefined) {
     const m=this.geometry('shade'+w+'x'+l+'@'+(spec?.axleFront||0),m=>{
@@ -211,8 +239,10 @@ export class Actors {
     if(dist<95&&!v.visualGhost)this.r.lights?.track(v,spec)
     const mods=(v.tune&511)&&!police&&!v.taxi&&canTune(type)?tuneParts(v.tune):null
     const openK5=type==='sport'&&!police&&!v.visualGhost&&dist<25
-    const finish=police?'patrol':openK5?'sport-cabin':type
-    const key=police?'patrol':isBus?'bus'+v.route+v.destination:finish+color
+    const variant=police?'police':type
+    const cab=!v.visualGhost&&dist<22&&cabinFit(variant)
+    const finish=(openK5?'sport-cabin':variant)+(cab?'-open':'')
+    const key=police?finish:isBus?finish+v.route+v.destination:finish+color
     if(!police&&!isBus){
       // Keep more painted bodies than can appear in one frame. The showroom
       // can preview hundreds of combinations without retaining each buffer.
@@ -226,9 +256,22 @@ export class Actors {
       if(police)buildPoliceCar(m,this.atlas.writer(m))
       else if(isBus)buildBus(m,v.route||'220',v.destination||'주도리',this.atlas.writer(m,true))
       else if(openK5)buildOpenK5(m,color)
-      else if(bodies[type])bodies[type](m,color)
-      else buildCar(m,color,type)
+      else shell(type,m,color,!!cab)
+      if(cab){
+        const glass=openWindows(m,variant,spec)
+        addKoreanBadges(m,variant,color)
+        const id='windows-'+variant
+        if(!this.cache.has(id)){
+          finishNormals(glass)
+          this.cache.set(id,this.r.upload(glass))
+        }
+      }
+      if(cab||Object.hasOwn(convertibles,type)){
+        buildArchLiners(m,variant,spec)
+        addImportBadges(m,variant,color)
+      }
     },finish)
+    if((cab||Object.hasOwn(convertibles,type))&&!v.visualGhost)mesh.coat=true
     const flying=!!(v.flight||v.fall)
     const model=vehicleFrame(this.w,v)
     const body=!flying&&(hero||v.impact||type==='bike'&&occupied)?multiply(model,pose(0,0,0,0,v.pitch||0,v.roll||0)):model
@@ -237,16 +280,17 @@ export class Actors {
       const chassis=this.geometry('underbody-'+type,m=>buildUnderbody(m,spec,electricCar(type)))
       this.r.push(chassis,body,false)
     }
-    if(mods)drawCustomBody(this,v,body,spec,dist,mods,(m,paint)=>{
-      if(bodies[type])bodies[type](m,paint)
-      else buildCar(m,paint,type)
-    })
+    if(mods)drawCustomBody(this,v,body,spec,dist,mods,(m,paint)=>shell(type,m,paint))
     if(type==='roadster'&&v.wing>.02){
       const wing=this.geometry('wing-'+color,m=>buildRoadsterWing(m,color),'roadster-wing')
       this.r.push(wing,multiply(body,pose(0,.83+.30*v.wing,2.05+.045*v.wing,0,-.12*v.wing)),true)
     }
     if(Object.hasOwn(convertibles,type))drawConvertible(this,body,v,dist,occupied)
     if(openK5)drawK5Cabin(this,body,v,dist,occupied)
+    if(cab){
+      drawRoadCabin(this,body,v,dist,occupied)
+      this.r.contacts.push({model:body,mesh:this.cache.get('windows-'+variant),damage:v.damage,glazing:true})
+    }
     if(type==='sport'&&v.taxi){
       const trim=this.geometry('taxi-trim',m=>buildTaxiTrim(m,this.atlas.writer(m)))
       this.r.push(trim,body,dist<80,0,v.damage)
@@ -289,10 +333,11 @@ export class Actors {
       return body
     }
     const custom=dist<50?mods?.rim:0
+    const detail=hero||dist<16
     if(!custom&&Object.hasOwn(showCars,type)){
       for(const side of [-1,1]){
-        const id=type+'-wheel-'+side
-        const wheel=this.geometry(id,m=>buildShowWheel(m,type,side),id)
+        const id=type+'-wheel-'+side+(detail?'':'-far')
+        const wheel=this.geometry(id,m=>buildShowWheel(m,type,side,detail),id)
         for(const z of [-spec.axleFront,spec.axleRear,...(spec.extraRearAxles||[])]){
           const turn=z<0?(v.steer||0)*.37:0
           this.r.push(wheel,multiply(model,pose(side*spec.track*.5,spec.radius,z,turn,-(v.wheel||0))),dist<65)
@@ -300,17 +345,17 @@ export class Actors {
       }
       return body
     }
-    const detail=hero||dist<16
-    const rim=custom?'rim-'+type+'-'+custom:isBus?'buswheel':detail?'wheel-'+type:'trafficwheel'
-    const build=(m,rear)=>custom?buildCustomWheel(m,spec,rear,custom):isBus?buildBusWheel(m):buildWheel(m,detail,type,rear)
+    const rim=custom?'rim-'+type+'-'+custom:isBus?(detail?'buswheel':'buswheel-far'):detail?'wheel-'+variant:'trafficwheel'
+    const factory=detail&&!isBus&&type!=='sport'&&!custom
+    const build=(m,rear)=>custom?buildCustomWheel(m,spec,rear,custom):isBus?buildBusWheel(m,detail):
+      factory?buildRoadWheel(m,type,spec,rear,this.wheelMarks?.get(variant)):buildWheel(m,detail,type,rear)
     const wheel=this.geometry(rim,m=>build(m,false),rim)
-    const staggered=custom?!!spec.rearRadius:detail&&(type==='m4'||type==='roadster')
+    const staggered=!!spec.rearRadius&&(factory||custom)
     const rearRim=rim+'-rear'
     const rearWheel=staggered?this.geometry(rearRim,m=>build(m,true),rearRim):wheel
-    const brakes=custom?this.geometry('brake-'+type,m=>buildCustomCaliper(m,spec,false)):
-      detail&&(type==='m4'||isExotic(type))?this.geometry('caliper-'+type,m=>brakeHardware(m,caliperColors[type]||'#d52a27')):null
-    const rearBrakes=staggered&&brakes?custom?this.geometry('brake-rear-'+type,m=>buildCustomCaliper(m,spec,true)):
-      this.geometry('caliper-m4-rear',m=>brakeHardware(m,caliperColors.m4,true)):brakes
+    const brake=rear=>custom?this.geometry((rear?'brake-rear-':'brake-')+type,m=>buildCustomCaliper(m,spec,rear)):
+      factory?this.geometry('caliper-'+type+(rear?'-rear':''),m=>buildRoadBrake(m,type,spec,rear)):null
+    const brakes=brake(false),rearBrakes=staggered?brake(true):brakes
     for(const side of [-1,1])for(const front of [true,false]){
       const steer=front?(v.steer||0)*.37:0
       const twin=!front&&flatbed(type)
@@ -326,11 +371,12 @@ export class Actors {
       this.r.push(front?wheel:rearWheel,multiply(model,transform),dist<65)
       if(brakes){
         const hub=pose(transform[12],radius,transform[14],steer,0,0,radius/.34)
+        if(flatbed(type))for(let i=0;i<3;i++)hub[i]*=twin?.715:.785
         this.r.push(front?brakes:rearBrakes,multiply(model,hub),false)
       }
       if(twin){
         transform[12]-=side*.158
-        this.r.push(wheel,multiply(model,transform),dist<65)
+        this.r.push(rearWheel,multiply(model,transform),dist<65)
       }
     }
     return body

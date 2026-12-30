@@ -69,6 +69,25 @@ export class Atlas {
       g.fillText(text,x+width*.5,y+height*.53,width-12)
     })
   }
+  // A 4:1 cell fits four enamel cap designs. A two-pixel margin protects
+  // their rims when the distant wheel samples a smaller mip level.
+  medallions(keys,draw){
+    const marks=new Map(),step=width/height
+    for(let i=0;i<keys.length;i+=step){
+      const group=keys.slice(i,i+step)
+      const index=this.cell('caps:'+group.join(','),(g,x,y)=>{
+        g.fillStyle='#1d2326';g.fillRect(x,y,width,height)
+        group.forEach((key,j)=>draw(g,key,x+height*(j+.5),y+height*.5,height*.45))
+      })
+      if(index<0)continue
+      const scale=height*.45
+      group.forEach((key,j)=>marks.set(key,{
+        u:(index%cols+(j+.5)/step)*16/cols,v:(Math.floor(index/cols)+.5)*16/rows,
+        du:scale*16/(cols*width),dv:scale*16/(rows*height)
+      }))
+    }
+    return marks
+  }
   setupPlates() {
     if(this.plateAssets)return this.plateAssets
     const assets={count:0,backs:new Map(),glyphs:new Map()}

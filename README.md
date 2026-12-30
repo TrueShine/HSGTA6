@@ -14,6 +14,25 @@
 
 **[청룡열차 바로 타기](https://hsgta6.j1n.uk/?place=fair&ride=dragon)** · **[온라인 랜덤 차량 레이스](https://hsgta6.j1n.uk/?play=shuffle)** · **[하얀이집 치킨 배달](https://hsgta6.j1n.uk/?play=chicken)**
 
+## 차종별 외관과 운전석
+
+**G** 또는 휴대폰의 **일시정지 → 차고**에서 미리보기 오른쪽 아래의 **자세히 보기**를 누르세요. K5와 나머지 도로 차량 52종을 앞모습, 옆모습, 뒷모습, 휠, 운전석, 실내에서 비교할 수 있습니다. 아래 사진을 누르면 해당 장면이 게임에서 열립니다.
+
+| 컨트리맨 JCW와 스포티지 | 광덕로에서 M4 운전하기 · 팬텀 실내 |
+| --- | --- |
+| [![컨트리맨 JCW의 붉은 루프와 둥근 주간주행등](docs/images/garage-countryman.jpg)](https://hsgta6.j1n.uk/?car=countryman&inspect=front&weather=day) | [![광덕로의 저녁노을과 M4 운전석](docs/images/drive-m4-cockpit.jpg)](https://hsgta6.j1n.uk/?place=gwang&car=m4&view=driver&weather=sunset) |
+| [![4세대 스포티지의 펜더 위 전조등과 4구 안개등](docs/images/garage-sportage.jpg)](https://hsgta6.j1n.uk/?car=sportage&inspect=front&weather=day) | [![화순 산 능선을 새긴 팬텀 조수석 패널](docs/images/garage-phantom.jpg)](https://hsgta6.j1n.uk/?car=phantom&inspect=cabin&weather=day) |
+
+| 모델 3의 중앙 화면과 충전 패드 | 레부엘토의 세로 화면과 스타트 버튼 덮개 |
+| --- | --- |
+| [![모델 3 실내](docs/images/garage-model3.jpg)](https://hsgta6.j1n.uk/?car=model3&inspect=cabin&weather=day) | [![레부엘토 실내](docs/images/garage-revuelto.jpg)](https://hsgta6.j1n.uk/?car=revuelto&inspect=cabin&weather=sunset) |
+
+- **화면을 드래그**하거나 방향키로 시선을 옮기세요. 오른쪽 위 화살표 또는 **Page Up · Page Down**으로 같은 시점에서 다음 차를 살펴볼 수 있습니다. 차고의 제조사와 차종 필터도 유지됩니다.
+- **운전석**을 고르고 **×** 또는 **Esc**로 차고에 돌아와 **이 차량으로 출발**을 누르면 운전석에서 출발합니다. 미리보기만 열어서는 타던 차가 바뀌지 않습니다. 수집 전인 희귀 차량도 둘러볼 수 있습니다.
+- 주행할 때는 조향에 맞춰 손과 핸들이 움직입니다. 모델별 계기판에 속도와 기어가 표시되고, 고개를 돌리면 사이드미러와 조수석을 볼 수 있습니다. 도색, 데칼과 충돌 자국은 운전석에서 보이는 보닛에도 반영됩니다.
+
+게임용 차체와 실내는 직접 만든 3D 모델입니다. 배치와 비율은 [BMW X5](https://www.press.bmwgroup.com/usa/article/detail/T0408460EN_US/the-2024-bmw-x5-and-x6?language=en_US), [MINI 컨트리맨](https://www.press.bmwgroup.com/united-kingdom/article/detail/T0265274EN_GB/the-new-mini-countryman?language=en_GB), [테슬라 모델 3](https://www.tesla.com/ownersmanual/model3/en_us/GUID-80B80D48-E3A9-4857-864B-F4CC9B56FD7E.html), [롤스로이스 팬텀](https://www.press.rolls-roycemotorcars.com/rolls-royce-motor-cars-pressclub/article/detail/T0273212EN/the-rolls-royce-phantom-gallery-a-completely-unique-space-to-exhibit-art-within-your-motor-car?language=en) 등의 자료를 참고하고 주행 시야에 맞춰 조정했습니다. 팬텀 패널의 능선은 화순을 떠올리며 만든 게임 전용 장식입니다.
+
 ## 광덕로 야간 드라이브
 
 | 비 오는 밤의 광덕로 | K5 운전석 |

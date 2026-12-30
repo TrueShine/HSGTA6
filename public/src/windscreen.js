@@ -1,6 +1,6 @@
 // The cockpit and camera use the same driver-eye frame, including body roll and pitch.
 import {specs} from './actors.js'
-import {cabinProfile} from './cockpit-trim.js'
+import {cabinProfile,cabinSides} from './cockpit-trim.js'
 import {isSpecial} from './fleet.js'
 
 const seatAxes=new Float32Array(9)
@@ -12,6 +12,8 @@ export function bindWindscreen(gl,u,seat,type,time){
   const spec=specs[type],kind=cabinProfile(type,spec.height)
   const low=kind==='track'||kind==='m4'||kind==='roadster',bus=kind==='bus'
   // The feet and heads of the two A-pillars in cockpit-trim.tub.
+  const [left,right]=cabinSides(type,spec.width)
+  gl.uniform3f(u.uGlassEdges,-left,right-left,type==='sport'?0:1)
   gl.uniform4f(u.uGlassShape,spec.width,low?-.410:-.425,bus?.67:low?.34:.47,
     (bus?-1.12:low?-1.27:-1.16)+.04)
   for(let i=0;i<3;i++)for(let j=0;j<3;j++)seatAxes[3*i+j]=seat[4*i+j]
@@ -22,6 +24,7 @@ export function bindWindscreen(gl,u,seat,type,time){
 export const windscreenGLSL=`
 uniform vec4 uGlassShape,uGlassOriginTime;
 uniform mat3 uGlassSeat;
+uniform vec3 uGlassEdges;
 vec3 glassHash(vec2 tile){
   vec3 h=fract(vec3(tile.xyx)*vec3(.1031,.1030,.0973));
   h+=dot(h,h.yxz+33.33);
@@ -61,11 +64,38 @@ vec3 glassBeads(vec2 p,vec2 density,float time,float wet,float pixel){
              smoothstep(.018,.052,radius)*smoothstep(.02,.50,wet);
   return vec3(d/max(radius,.022)*mask,mask);
 }
+// Project a faint reflection of the real dashboard back onto the glass.
+// The plane and eye both rotate with the car. No screen-fixed decal, no
+// extra world draw, and offscreen samples simply fall back to clear glass.
+vec3 windscreenFilm(vec3 c,vec3 hit,vec3 ray,vec3 eye,float rake,float v,float edge,vec2 p,float pixel){
+  float visor=smoothstep(.635,.965,v);
+  float border=1.-smoothstep(.022,.05,edge);
+  float dots=1.-smoothstep(.008,.021,abs(edge-.052));
+  vec2 lattice=fract(p*162.)-.5;
+  float frit=dots*(1.-smoothstep(.13,.32,length(lattice)))*(1.-smoothstep(.0015,.0046,pixel));
+  c*=mix(vec3(.978,.997,.998),vec3(.66,.79,.82),visor*(1.-uNight*.54));
+  c=mix(c,vec3(.062,.075,.083),clamp(frit*.79+border*.93,0.,1.));
+  if(v<.53&&v>.036){
+    vec3 bounce=reflect(ray,normalize(vec3(0.,-rake,1.)));
+    vec3 source=hit+max(0.,hit.y+.344)/max(.01,-bounce.y)*bounce;
+    vec3 frame=(uGlassSeat*(source-eye))*uWorld;
+    if(frame.z>.18&&source.z<-.52&&source.z>-1.22){
+      vec2 at=.5+.5*frame.xy/(frame.z*uSlope);
+      float inset=min(min(at.x,1.-at.x),min(at.y,1.-at.y));
+      if(inset>0.&&linearZ(at)<1.75){
+        vec3 detail=textureLod(uImage,at,0.).rgb;
+        float veil=smoothstep(.0,.074,inset)*(1.-smoothstep(.32,.53,v));
+        c+=detail*(.065+.018*uNight)*veil*(1.-c);
+      }
+    }
+  }
+  return c;
+}
 vec3 windshield(vec3 color,float z){
-  if(uGlassShape.x<=0.||uRain<.015)return color;
+  if(uGlassShape.x<=0.||(uRain<.015&&uGlassEdges.z<.5))return color;
   vec3 ray=(uWorld*vec3((uv*2.-1.)*uSlope,1.))*uGlassSeat;
   vec3 origin=(uEye-uGlassOriginTime.xyz)*uGlassSeat;
-  float width=uGlassShape.x,bottom=uGlassShape.y,roof=uGlassShape.z,nose=uGlassShape.w;
+  float bottom=uGlassShape.y,roof=uGlassShape.z,nose=uGlassShape.w;
   float rake=(-.40-nose)/(roof-bottom);
   float denominator=ray.z-rake*ray.y;
   if(ray.z>=-.015||denominator>=-.025)return color;
@@ -73,12 +103,17 @@ vec3 windshield(vec3 color,float z){
   if(depth<=.02||z<=depth+.008)return color;
   vec3 hit=origin+depth*ray;
   float v=(hit.y-bottom)/(roof-bottom),taper=1.-.08*v;
-  float x=hit.x/taper+width*.266,span=width*.941;
+  float x=hit.x/taper+uGlassEdges.x,span=uGlassEdges.y;
   if(v<=0.||v>=1.||x<=.028||x>=span-.028)return color;
   float height=length(vec2(roof-bottom,-.40-nose));
   // Use coordinates on the sloping glass itself, measured from its lower left.
-  vec2 p=vec2(hit.x+width*.266,v*height);
+  vec2 p=vec2(hit.x+uGlassEdges.x,v*height);
   float pixel=max(.00045,max(fwidth(p.x),fwidth(p.y))*.59);
+  if(uGlassEdges.z>.5){
+    float edge=min(min(x,span-x),min(v,1.-v)*height);
+    color=windscreenFilm(color,hit,ray,origin,rake,v,edge,p,pixel);
+  }
+  if(uRain<.015)return color;
   float time=uGlassOriginTime.w,phase=fract(time/2.35);
   vec3 driver=glassWiper(p-vec2(span*.113,-.013),min(span*.50,height*.95),1.78,phase,pixel);
   vec3 passenger=glassWiper(p-vec2(span*.544,-.010),min(span*.435,height*.87),1.52,phase,pixel);

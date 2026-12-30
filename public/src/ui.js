@@ -1,4 +1,5 @@
 import {Maps} from './map.js'
+import {bindInspection} from './vehicle-inspection.js'
 import {eventCards,eventHelp,finishPanel} from './event-panels.js'
 import {onFair,fairPlace} from './fair.js'
 import {mountTypes} from './mounts.js'
@@ -60,6 +61,7 @@ const svg={
   sound:'M2 9v6h4l5 4V5L6 9H2Zm13-1a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
   camera:'M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   expand:'M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5',
+  previous:'M15 5l-7 7 7 7',next:'M9 5l7 7-7 7',
   close:'M5 5l14 14M5 19 19 5',bolt:'M14 2 4 14h7l-1 8 10-12h-7Z',
   locate:'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 1v5m0 12v5M1 12h5m12 0h5M12 11v2',
   left:'M15 5 8 12l7 7',right:'M9 5l7 7-7 7',up:'M5 15l7-7 7 7'
@@ -152,6 +154,7 @@ export class UI {
     if(this.p.fair&&tab!=='pause')return
     if(this.p.riding&&['missions','garage'].includes(tab))return
     if(tab==='garage'&&this.g.games?.mode)tab='missions'
+    this.dismissInspection()
     this.g.input?.clear()
     this.tab=tab;this.g.paused=true
     el('overlay').hidden=false
@@ -186,7 +189,15 @@ export class UI {
     if(tab==='result')this.result()
     if(tab==='eventResult')el('pane').innerHTML=finishPanel(this.g.games.events.result,btn,escapeText)
   }
+  dismissInspection(){
+    this.inspect=null
+    if(!this.inspection)return
+    this.inspection=''
+    const dialog=/** @type {HTMLDialogElement} */(el('carInspection'))
+    if(dialog?.open)dialog.close()
+  }
   close(){
+    this.dismissInspection()
     if(this.tab==='start'){
       document.body.prepend(this.g.canvas)
       el('mapPane').classList.remove('wide')
@@ -284,7 +295,8 @@ export class UI {
   }
   garage(){
     // Keep the carousel and scroll positions alive when the paint or car changes.
-    this.garageAngle=0
+    this.inspection='';this.garageLift=0
+    this.garageAngle=0;this.garageInside=false;this.garageLook=0;this.garagePitch=.16
     this.customizing=false;this.beforeTune=null
     this.garageTunes=new Map([[this.vehicle,canTune(this.vehicle)?this.p.tune||0:0]])
     this.garagePaints=new Map([[this.vehicle,this.color]])
@@ -307,13 +319,20 @@ export class UI {
       '<div class="makes" role="group" aria-label="차량 분류">'+makes+'</div>'+
       '<div class="choices" id="vehicleList" role="group" aria-label="탈것 선택">'+animals+carButtons+'</div></section>'+
       workshopView+'<section class="vehiclePreview"><div class="turntable"><canvas id="garageScene" tabindex="0" aria-label="차량 미리보기. 좌우로 밀거나 방향키로 회전"></canvas>'+workshopButton+
+      '<div id="garageView" role="group" aria-label="미리보기 시점"><button id="garageOuter" aria-pressed="true">외관</button><button id="garageInner" aria-pressed="false">'+icon('wheel')+'운전석</button></div>'+
+      '<button id="inspectCar" title="자세히 보기" aria-label="차량 자세히 보기">'+icon('expand')+'</button>'+
       '<button data-rotate="-1" aria-label="왼쪽으로 회전">‹</button><button data-rotate="1" aria-label="오른쪽으로 회전">›</button></div>'+
       '<div class="modelName" aria-live="polite"><div><small id="modelYear"></small><h3 id="modelTitle"></h3></div><details class="plateEditor"><summary aria-label="번호판 편집"><b id="modelPlate"></b> ✎</summary><div class="plateFields"><label for="plateText">차량번호</label><input id="plateText" autocomplete="off" maxlength="20" aria-describedby="plateHint"><small id="plateHint" role="status"></small><div><button type="button" id="randomPlate">무작위</button><button type="button" id="resetPlate">자동 복원</button><button type="button" id="plateDone">완료</button></div></div></details></div>'+
       '<div class="swatches" id="vehiclePaint" role="group" aria-label="차체 색상"></div>'+
       '<p class="garageNote" id="garageNote"></p>'+
       '<div class="buttons"><button class="btn primary" data-action="saddle" hidden></button>'+btn('이 차량으로 출발','choose',true)+btn('현재 차량 수리','repair')+btn('시연장으로','show')+btn('360° 루프','loop')+
       '<button class="btn" data-action="park" title="저장하고 스턴트 파크로 이동" hidden>스턴트 파크</button><button class="btn" id="cancelTuning" hidden>취소</button></div></section></div>'
-    el('openTuning').onclick=()=>this.workshop(true)
+    el('garageOuter').onclick=()=>this.garageView(false)
+    el('garageInner').onclick=()=>this.garageView(true)
+    el('openTuning').onclick=()=>{
+      if(this.garageInside)this.garageView(false)
+      this.workshop(true)
+    }
     el('cancelTuning').onclick=()=>this.workshop(false)
     const input=/** @type {HTMLInputElement} */(el('plateText'))
     const applyNumber=value=>{
@@ -356,20 +375,27 @@ export class UI {
       this.selectCar(this.vehicle,this.color)
     }
     const scene=el('garageScene')
-    let pointer,last
+    this.inspect=bindInspection(this,scene,icon)
+    let pointer,last,lastY
     scene.onpointerdown=e=>{
       if(!e.isPrimary)return
-      pointer=e.pointerId;last=e.clientX;scene.setPointerCapture(pointer)
+      pointer=e.pointerId;last=e.clientX;lastY=e.clientY;scene.setPointerCapture(pointer)
     }
     scene.onpointermove=e=>{
       if(pointer!==e.pointerId)return
-      this.rotateCar((e.clientX-last)*Math.PI*2/scene.clientWidth)
-      last=e.clientX
+      const dx=(e.clientX-last)/scene.clientWidth,dy=(e.clientY-lastY)/scene.clientHeight
+      this.rotateCar(this.garageInside?-dx*2.6:dx*Math.PI*2,-dy*1.1)
+      last=e.clientX;lastY=e.clientY
     }
     scene.onlostpointercapture=()=>{pointer=undefined}
     scene.onkeydown=e=>{
-      if(e.code!=='ArrowLeft'&&e.code!=='ArrowRight')return
-      this.rotateCar(e.code==='ArrowRight'?Math.PI/8:-Math.PI/8)
+      if(e.code==='ArrowLeft'||e.code==='ArrowRight')this.rotateCar(e.code==='ArrowRight'?Math.PI/8:-Math.PI/8)
+      else if((this.inspection||this.garageInside)&&(e.code==='ArrowUp'||e.code==='ArrowDown')){
+        const up=this.garageInside?-.10:.10
+        this.rotateCar(0,e.code==='ArrowUp'?up:-up)
+      }
+      else return
+      e.preventDefault()
     }
     this.selectCar(this.vehicle)
     if(this.p.mount)this.filterMake('동물')
@@ -389,14 +415,31 @@ export class UI {
     el('vehicleList').scrollTop=0
     el('vehicleList').querySelector('.active')?.scrollIntoView({block:'nearest'})
   }
-  rotateCar(turn){
-    this.garageAngle+=turn
+  garageView(inside){
+    const scene=el('garageScene'),available=!this.animal&&!isSpecial(this.vehicle)
+    this.garageInside=available&&inside
+    this.garageLook=0;this.garagePitch=.16
+    el('garageView').hidden=!available
+    el('inspectCar').hidden=!available
+    el('garageInner').setAttribute('aria-pressed',String(this.garageInside))
+    el('garageOuter').setAttribute('aria-pressed',String(!this.garageInside))
+    scene.setAttribute('aria-label',this.garageInside?'운전석 미리보기. 화면을 밀거나 방향키로 둘러보기':'외관 미리보기. 좌우로 밀거나 방향키로 회전')
+    this.g.preview=true
+  }
+  rotateCar(turn,pitch=0){
+    if(this.garageInside){
+      this.garageLook=this.inspection?this.garageLook+turn:clamp(this.garageLook+turn,-1.63,1.63)
+      this.garagePitch=clamp(this.garagePitch+pitch,-.29,.81)
+    }else{
+      this.garageAngle+=turn
+      if(this.inspection)this.garageLift=clamp(this.garageLift+pitch,-.58,1.18)
+    }
     this.g.preview=true
   }
   selectAnimal(kind){
     if(!Object.hasOwn(mountTypes,kind)||this.customizing)return
     const info=mountTypes[kind],pane=el('pane')
-    this.animal=kind;this.g.preview=true
+    this.animal=kind;this.garageView(false)
     for(const b of pane.querySelectorAll('[data-vehicle],[data-mount]')){
       const active=b.getAttribute('data-mount')===kind
       b.classList.toggle('active',active);b.setAttribute('aria-pressed',String(active))
@@ -414,7 +457,9 @@ export class UI {
     el('pane').querySelector('[data-action="choose"]').removeAttribute('hidden')
     const info=garageModels[id]
     const rare=isExotic(id),locked=!this.g.finds.available(id)
+    const resetView=this.vehicle!==id||el('garageView').hidden||isSpecial(id)
     this.vehicle=id
+    if(resetView)this.garageView(this.garageInside)
     const rocket=id==='roadster'
     const saved=garagePreferences.get(id)
     this.tune=this.garageTunes.get(id)??saved?.tune??0
@@ -652,6 +697,11 @@ export class UI {
   }
   update(matrix,time){
     const p=this.p,j=this.j,g=this.g
+    const instruments=!!g.cam?.seat&&!p.walking&&p.type!=='sport'&&!isSpecial(p.type)
+    if(this.instruments!==instruments){
+      this.instruments=instruments
+      el('hud').classList.toggle('instruments',instruments)
+    }
     if(g.cannon)this.cannonHUD(matrix)
     const siren=el('siren')
     siren.hidden=!p.patrol||p.walking||!!(p.fall||p.wreck)
@@ -710,10 +760,11 @@ export class UI {
       write('driftMetres',Math.floor(p.driftDistance)+' m')
     }
     const electric=electricCar(p.type)||p.type==='bus'
-    const m4=(p.type==='m4'||p.type==='m4c')&&g.sound.vehicle===p.type
-    const gear=m4?g.sound.gear+1:Math.min(6,Math.floor(speed/33)+1)
+    const m4=p.type==='m4'||p.type==='m4c'
+    const liveRev=(m4||!!g.cam?.seat)&&!electric&&g.sound.vehicle===p.type
+    const gear=liveRev?g.sound.gear+1:Math.min(6,Math.floor(speed/33)+1)
     write('digits',String(speed));write('gear',isAircraft(p.type)?(p.flight?'AIR':'GND'):p.speed<-.05?'R':electric||speed<2?'D':String(gear))
-    const rpm=m4?g.sound.rpm/8000*100:electric?clamp(speed*.43+p.throttle*15,0,98):speed===0?11:19+((speed%33)/33)*68
+    const rpm=liveRev?g.sound.rpm/(m4?8000:g.sound.redline||7000)*100:electric?clamp(speed*.43+p.throttle*15,0,98):speed===0?11:19+((speed%33)/33)*68
     el('rpm').setAttribute('stroke-dasharray',rpm+' 100')
     el('power').style.width=(p.boost*100)+'%'
     el('charge').style.visibility=p.type==='bus'?'hidden':'visible'

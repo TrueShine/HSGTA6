@@ -170,6 +170,12 @@ function chassis(cache,type,spec,buildShell){
   return fit
 }
 
+// Interior and exterior paint use the same set of clipped body panels.
+// Add the foil before taking the small windscreen slice, never to the dash.
+export function applyCabinWrap(actors,m,type,spec,style,buildShell){
+  paintPanels(m,chassis(cacheFor(actors),type,spec,buildShell),spec,style)
+}
+
 // Appearance is stored on the actual actor; a parked vehicle, its owner, a
 // passenger and a network peer can all submit the same set of parts.
 export function drawCustomBody(actors,v,body,spec,dist,mods,buildShell){

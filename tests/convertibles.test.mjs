@@ -78,18 +78,22 @@ for(const [type,car] of Object.entries(convertibles)){
       actors.cockpit(v,ID)
       assert.ok(!draws.has(driver),'the head stays outside the cockpit camera')
       const wheel=draws.get(actors.interior.parts[1])
-      const arms=actors.cache.get('driver-arms-'+steer*9+'-0'),hub=draws.get(arms)
-      assert.ok(wheel.every(Number.isFinite)&&hub.every(Number.isFinite))
-      assert.deepEqual(wheel.slice(12,15),hub.slice(12,15))
+      assert.ok(wheel.every(Number.isFinite))
+      assert.deepEqual(Array.from(wheel.slice(12,15)),actors.interior.wheelPivot.map(Math.fround))
       // The wheel's normal vector is invariant under steering.
       for(const i of [0,1,2])assert.ok(Math.abs(wheel[4+i]*.26+wheel[8+i]-[0,.26,1][i])<1e-5)
-      const hands=[0,0]
-      for(let i=0;i<arms.count;i++){
-        const j=i*6,x=arms.f[j],y=arms.f[j+1],z=arms.f[j+2]
-        if(arms.u[j+4]===0xc89375&&Math.abs(Math.hypot(x,y)-.132)<.019&&Math.abs(z+.26*y)<.02)
-          hands[Number(x>0)]++
+      // Test the actual hand frames against the tilted, rotated rim. The
+      // high-detail view uses a separate moving palm for each wrist.
+      for(const side of [-1,1]){
+        const hand=actors.cache.get('cockpit-grip-'+side),palm=draws.get(hand)
+        assert.ok(palm.every(Number.isFinite)&&hand.count>1000)
+        let touches=0
+        for(let i=0;i<hand.count*6;i+=6){
+          const [x,y,z]=[0,1,2].map(k=>palm[12+k]-wheel[12+k]+hand.f[i]*palm[k]+hand.f[i+1]*palm[k+4]+hand.f[i+2]*palm[k+8])
+          if(Math.abs(Math.hypot(x,y)-.132)<.021&&Math.abs(z+.26*y)<.02)touches++
+        }
+        assert.ok(touches>40,'fingers close around tilted rim')
       }
-      assert.ok(hands.every(n=>n>40),'both hands grip the rim')
     }
   })
   test(type+' keeps transparent rear glass hinged to the fabric without obscuring the driver',()=>{

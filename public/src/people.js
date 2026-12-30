@@ -690,6 +690,9 @@ export function buildSeatedDriver(mesh,outfit=0,passenger=false) {
     }
   }
   jacket(mesh,seated,12,p,0);
+  // In a reclined seat the jaw is forward of the upright collar. Carry
+  // the nape into the base of the skull, including on passenger profiles.
+  rings(mesh,seated,[[.545,.059,.052],[.604,.050,.054,-.014],[.658,.046,.044,-.048]],12,p[6],.90);
   const chin=seated([0,.590,-.067]);
   head(mesh,v=>add(chin,v),p,0,true);
   const belt=(x,y)=>{

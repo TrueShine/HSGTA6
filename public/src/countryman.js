@@ -1,3 +1,4 @@
+import {enamelBadge,hoodFold} from './crossover-trim.js'
 // 2022 Countryman JCW ALL4, F60 LCI. Metres, front at -Z. See docs/countryman.md.
 import {tint} from './mesh.js'
 
@@ -85,15 +86,20 @@ function body(m,color){
   const sections=[...stations].sort((a,b)=>a-b)
   for(const s of sides){
     const side=[s,0,0]
-    let prev=shell(sections[0],s)
-    for(const z of sections.slice(1)){
-      const next=shell(z,s)
-      for(let j=0;j<prev.length-1;j++){
-        const fill=j===0?cladding:j===1?tint(color,.89):color
-        face(m,[prev[j],next[j],next[j+1],prev[j+1]],j<5?side:up,fill,j?paint:0)
+    const upper=sections.filter(z=>Math.abs(z)>1.765||hull.some(row=>row[0]===z))
+    for(const {steps,start,end} of [{steps:sections,start:0,end:4},{steps:upper,start:4,end:9}]){
+      let prev=shell(steps[0],s)
+      for(const z of steps.slice(1)){
+        const next=shell(z,s)
+        for(let j=start;j<end;j++){
+          const fill=j===0?cladding:j===1?tint(color,.89):color
+          face(m,[prev[j],next[j],next[j+1],prev[j+1]],j<5?side:up,fill,j?paint:0)
+        }
+        prev=next
       }
-      prev=next
     }
+    const hood=[-2.10,-1.988,-1.828,-1.59,-1.30,-1.11].map(z=>shell(z,s)[6])
+    hoodFold(m,hood,.009,tint(color,.70),tint(color,1.12))
     for(const end of sides){
       const z=end<0?sections[0]:sections.at(-1)
       const rim=shell(z,s)
@@ -237,7 +243,7 @@ function flanks(m,color,s){
   line([[.188,.985],[.192,.861],[.188,.556],[.178,.325]],seam,.005)
   // Scalloped sill, two flush pulls and a slim red-trimmed front fender vent.
   line([[-.786,.485],[-.68,.441],[-.545,.406],[.565,.407],[.74,.459],[.81,.531]],tint(color,.72),.012)
-  for(const [y,width] of [[.445,.057],[.522,.015]]){
+  for(const [y,width] of [[.445,.025],[.505,.008]]){
     line([[-.764,y+.009],[-.61,y],[.18,y+.001],[.67,y+.012],[.754,y+.018]],red,width)
   }
   for(const z of [.046,.906]){
@@ -273,8 +279,10 @@ function nose(m){
       const x=k*.064+row%2*.032
       if(Math.abs(x)>.294+row*.022)continue
       for(let j=0;j<6;j++){
-        const a=hex[j],b=hex[(j+1)%6],pt=(p,f)=>[x+p[0]*f,y+p[1]*f]
-        band([pt(a,1),pt(b,1),pt(b,.88),pt(a,.88)],.018,'#343b40')
+        const a=hex[j],b=hex[(j+1)%6]
+        const map=(v,f,d)=>point(x+v[0]*f,y+v[1]*f,d)
+        face(m,[map(a,1,.018),map(b,1,.018),map(b,.86,.022),map(a,.86,.022)],front,j<3?'#4a565b':'#293239')
+        if(j<3)face(m,[map(a,.86,.022),map(b,.86,.022),map(b,.81,.015),map(a,.81,.015)],front,'#1e282d')
       }
     }
   }
@@ -282,6 +290,14 @@ function nose(m){
     const a=j*.112,b=a+.112
     band([[a,.622],[b,.622],[b,.638],[a,.638]],.026,red,paint)
   }
+  // The enamel grille tab sits on two separate raised satin bars.
+  band([[-.305,.692],[-.157,.692],[-.149,.716],[-.298,.716]],.024,'#9ea9a9',chrome)
+  band([[-.302,.696],[-.175,.696],[-.165,.712],[-.296,.712]],.026,'#a51527',paint)
+  for(let k=0;k<3;k++){
+    const x=-.267+k*.025
+    band([[x,.7],[x+.009,.7],[x+.016,.709],[x+.006,.709]],.027,'#f0e8d6')
+  }
+  enamelBadge(m,(u,v,d)=>[u,.855-v*.439+d,-2.086-v],.109,.028,true)
   const base=[[-.389,.087],[.389,.087],[.349,-.053],[.307,-.082],[-.307,-.082],[-.349,-.053]]
   inset(m,base,front,(x,y,d)=>point(x,.34+y,d),[[1,.012,black,0],[.91,.019,'#393b39',0],[.865,.016,black,0]])
   for(let j=0;j<3;j++)m.box(0,.296+.043*j,-2.127,.665,.008,.008,'#454b50')
@@ -303,6 +319,10 @@ function nose(m){
     inset(m,oval(.056,.05,16,.65),front,bulb,
       [[1,.017,black,0],[.869,.023,'#647786',chrome],[.681,.024,'#a5c1d0',lamp],[.50,.029,'#e1edf6',lamp]])
     face(m,[[.038,-.017],[.096,-.017],[.091,.002],[.041,.006]].map(([x,y])=>eye(x,y,.024)),front,'#d2e4ee',drl)
+    for(let i=0;i<5;i++){
+      const x=.042+i*.010
+      face(m,[[x,-.038],[x+.004,-.036],[x+.004,-.024],[x,-.026]].map(([u,v])=>eye(u,v,.025)),front,'#a4aeb0',chrome)
+    }
     for(let j=0;j<5;j++){
       const a=s*j*.154,b=a+s*.154
       band([[a,.202],[b,.202],[b,.237],[a,.237]],.017,cladding)
@@ -323,6 +343,10 @@ function tail(m,color){
       const x=(a[1]-b[1])*w/(n*2),y=(b[0]-a[0])*w/(n*2)
       face(m,[light(a[0]-x,a[1]-y,d),light(b[0]-x,b[1]-y,d),
         light(b[0]+x,b[1]+y,d),light(a[0]+x,a[1]+y,d)],back,col,mat)
+    }
+    for(let j=0;j<7;j++){
+      const y=-.097+j*.032
+      stroke([-.040,y],[.068,y+.010],.005,.020,'#873642',paint)
     }
     for(const k of sides)stroke([-.052,k*.019],[.081,k*.118],.017,.022,'#fc3327',brake)
     stroke([-.072,-.121],[-.072,.121],.017,.024,'#fc382a',brake)
@@ -348,6 +372,7 @@ function tail(m,color){
       patch([edge(a,.486),edge(b,.486),edge(b,.494),edge(a,.494)],.01,tint(color,1.4),paint)
     }
   }
+  enamelBadge(m,(u,v,d)=>point(u,.939+v,.013+d),.108,.026,true)
   // Rounded tailgate pull and a narrow daylight strip above the recessed plate.
   inset(m,oval(.35,.119,20,.51),back,(x,y,d)=>point(x,.737+y,d),
     [[1,.004,color,paint],[.94,.013,tint(color,.64),paint],[.896,.011,tint(color,.38),paint]])

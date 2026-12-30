@@ -12,6 +12,7 @@ import {RoomChat} from './chat.js'
 import {attractions,FairVisit} from './fair-visit.js'
 import {courtLampHeads,drawBumpers} from './bumper-art.js'
 import {previewAttraction,orbitView} from './showcase.js'
+import {inspectionCamera,inspectionLink,previewHeight} from './vehicle-inspection.js'
 import {Playback} from './playback.js'
 import {PhotoStudio} from './photo-studio.js'
 import {replayAvailable} from './replay.js'
@@ -121,9 +122,12 @@ class Game {
     })
     const show=params.get('show')
     const mount=params.get('mount')
-    const car=params.get('car')||(show==='loop'?'roadster':null)
+    // A gallery link selects a preview only. Even an owned car still
+    // requires the normal garage confirmation to replace the live vehicle.
+    const inspect=inspectionLink(params)
+    const car=inspect?null:params.get('car')||(show==='loop'?'roadster':null)
     const lap=params.get('play')==='lap'
-    const point=lap?'practice':show==='loop'?'loop':params.get('place')||(isAircraft(car)?'practice':Object.hasOwn(mountTypes,mount)?'fair':null)
+    const point=inspect?'gwang':lap?'practice':show==='loop'?'loop':params.get('place')||(isAircraft(car)?'practice':Object.hasOwn(mountTypes,mount)?'fair':null)
     const entry=this.journey.places.find(p=>p.id===point)
     if(entry&&car==='police'){
       Object.assign(this.player,garageCar(car,null),{tune:0,registration:platePreferences.get(car)??registrationFor(car)})
@@ -152,6 +156,9 @@ class Game {
     else if(entry?.id==='loop'&&canLoop(this.player.type))this.startLoop(params.get('reverse')==='1')
     else if(entry&&entry.id!=='gwang')this.journey.travel(entry)
     if(entry&&!this.player.fair&&Object.hasOwn(mountTypes,mount))this.saddle(mount,entry.id==='fair')
+    if(!inspect&&entry&&params.get('view')==='driver'&&!this.player.walking&&!this.player.fair&&!isSpecial(this.player.type)){
+      this.cam.mode=3;this.cam.snap(this.player)
+    }
     this.last=performance.now();this.frame=this.frame.bind(this)
     if(entry||this.player.demo)this.draw(1/60)
     else {this.ui.open('start');this.previewScene();this.lobby.check()}
@@ -159,7 +166,12 @@ class Game {
     const play=params.get('play')
     if(['tag','taxi','solo','race','shuffle','chicken'].includes(play))this.games.choose(play)
     else if(params.get('online')==='1')this.lobby.open()
-    else if(params.get('menu')==='wardrobe')this.ui.open('wardrobe')
+    else if(inspect){
+      this.ui.open('garage')
+      const id=inspect.vehicle
+      this.ui.selectCar(id,garagePreferences.get(id)?.color??this.finds.found.get(id)??randomPaint(id,0))
+      this.ui.inspect(inspect.angle)
+    }else if(params.get('menu')==='wardrobe')this.ui.open('wardrobe')
     else if(params.get('menu')==='tuning'){this.ui.open('garage');this.ui.workshop(true)}
     requestAnimationFrame(this.frame)
   }
@@ -453,6 +465,7 @@ class Game {
         u.toast(vehicleNames[u.vehicle]+(persisted?' · 튜닝 장착 완료':' · 이 탭에서만 튜닝이 유지됩니다'))
         return
       }
+      if(u.garageInside)this.cam.mode=3
       if(!p.walking&&p.patrol&&u.vehicle==='police'){
         p.registration=u.number;u.close();return
       }
@@ -560,10 +573,13 @@ class Game {
     p.y=this.world.height(p.x,p.z)+(p.lift||0)
     const aspect=canvas.clientWidth/canvas.clientHeight
     const animal=!start&&u.animal
+    const inside=!start&&u.garageInside&&!animal&&!isSpecial(p.type)
     if(animal)Object.assign(p,{walking:true,mount:animal,speed:0,phase:0,steer:0})
     if(start)this.ren.resize()
     else{
-      canvas.width=clamp(Math.round(canvas.clientWidth*2),560,1152)
+      canvas.width=u.inspection?
+        Math.min(2560,Math.round(Math.min(canvas.clientWidth*1.5,Math.sqrt(2450000*aspect)))):
+        clamp(Math.round(canvas.clientWidth*2),560,1152)
       canvas.height=Math.round(canvas.width/aspect)
     }
     const special=start?u.pick.id:''
@@ -573,7 +589,7 @@ class Game {
     const road=baseView||['flyover','underpass','ramp','exit','seoyang','gyori','practice','loop','stunt'].includes(special)
     let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+(convertible?-.92:.75)
     const length=animal?animal==='pig'?2.04:3.21:specialFleet[p.type]?.span??(p.type==='tank'?9.8:specs[p.type].length)
-    const height=animal?mountTypes[animal].saddle+.93:specs[p.type].height||({bus:3.23,truck:2.06,suv:1.74}[p.type]||1.50)
+    const height=animal?mountTypes[animal].saddle+.93:previewHeight(p.type,specs[p.type])
     const distanceToCar=baseView?1.42*length:target?8.4:road?8.7:Math.max(5.4,1.47*length)
     if(baseView)yaw+=p.type==='helicopter'?.47:.18
     if(start)yaw+=this.previewAngle+Math.sin(t*.197)*(road||target?.062:.37)
@@ -585,7 +601,8 @@ class Game {
     // through the camera. p is a copy. The driver's pose is untouched.
     if(!start){
       // Face the driver's door towards the viewer, retaining any manual rotation.
-      p.heading=yaw-Math.PI-(animal?1.19:convertible?-.98:.82)-u.garageAngle
+      if(inside)Object.assign(p,{walking:false,mount:'',speed:0,throttle:0,braking:false,boosting:false,flight:null})
+      else p.heading=yaw-Math.PI-(animal?1.19:convertible?-.98:.82)-u.garageAngle
       p.steer=p.roll=p.pitch=0
     }
     const d=distanceToCar
@@ -596,7 +613,14 @@ class Game {
     const hero=start&&!road&&!target
     const fov=!start?garageFov:target?1.06:road?.89:2*Math.atan(Math.max(height*.98,length*.698/aspect)/d)
     const framing=hero?height*.55-clamp((315-canvas.clientHeight)/240,0,.31):aim
-    const c=feature?.view||orbitView(p,yaw,d,hero?1.38+.28*Math.sin(t*.247):high,framing,fov)
+    // Keep the inspection pose separate from the live camera and driver.
+    let c
+    if(inside){
+      c=new Camera(this.world,p)
+      c.mode=3;c.headTurn=u.garageLook;c.up=u.garagePitch
+      c.firstPerson(p,0,aspect)
+    }else if(!start&&u.inspection)c=inspectionCamera(p,specs[p.type],height,yaw,aspect,u)
+    else c=feature?.view||orbitView(p,yaw,d,hero?1.38+.28*Math.sin(t*.247):high,framing,fov)
     this.ground.update(p,force)
     this.ground.draw(c)
     this.scenery.update(c,p,force)
@@ -613,11 +637,14 @@ class Game {
     drawChicken(this.actors,this.world,p,t)
     if(baseView&&p.type==='tank')this.cannon.range.draw(this.actors,p)
     if(animal)drawMount(this.actors,this.world,p)
-    else if(feature?.ghost){
+    else if(inside){
+      this.ren.dashboard={end:this.ren.objects.length,canvas:u.maps.small,stamp:u.maps.lastMini,sound:null}
+      this.actors.cockpit(p,c.seat,u.inspection!=='cabin')
+    }else if(feature?.ghost){
       this.actors.vehicle(p,true)
       this.actors.ghost(feature.ghost,p,c)
     }
-    else if(!feature)this.actors.vehicle(p,true,0,convertible||p.type==='sport')
+    else if(!feature)this.actors.vehicle(p,true,0,!isSpecial(p.type))
     this.ren.render(c,p,t,this.weather,dt,canvas)
     if(!start)canvas.getContext('2d').drawImage(this.canvas,0,0)
   }
@@ -669,7 +696,7 @@ class Game {
       if(p.mount)drawMount(this.actors,this.world,p,c.mode===3)
       else if(!p.fair&&(c.mode!==3||p.strike))this.actors.person(p,0,0,c.mode===3)
     }else if(c.seat){
-      if(!isSpecial(p.type))r.dashboard={end:r.objects.length,canvas:this.ui.maps.small,stamp:this.ui.maps.lastMini}
+      if(!isSpecial(p.type))r.dashboard={end:r.objects.length,canvas:this.ui.maps.small,stamp:this.ui.maps.lastMini,sound:clip?null:this.sound}
       this.actors.cockpit(p,c.seat)
     }else if(c.mode!==2||p.fall||p.wreck)model=this.actors.vehicle(p,true)
     r.still=this.photo||this.reduced.matches

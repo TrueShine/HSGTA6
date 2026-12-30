@@ -1,18 +1,19 @@
 import {look,projection,multiply} from './math.js'
+import {InstrumentPanel} from './instruments.js'
 import {inView} from './view-bounds.js'
 
 // The mirror is fixed to the windscreen, independently of the driver's head.
 // The horizontal flip keeps the car on the driver's left on the mirror's left.
-export function mirrorView(seat){
+export function mirrorView(seat,wide=false){
   const eye=[0,1,2].map(i=>seat[12+i]+seat[i]*.295+seat[4+i]*.215-seat[8+i]*.69)
   const up=[seat[4],seat[5],seat[6]]
   const target=eye.map((v,i)=>v+seat[8+i]-.058*up[i])
-  const lens=projection(.375,3.58,1,156)
+  const lens=projection(.375,wide?6.28:3.58,1,156)
   lens[0]*=-1
   return {eye,matrix:multiply(lens,look(eye,target,up))}
 }
 
-export function inMirror(obj,seat,quality){
+export function inMirror(obj,seat,quality,wide=false){
   const {model,mesh}=obj,tile=mesh.district||mesh.tile&&mesh
   // Only near terrain and locally positioned models. A panorama of the
   // entire county costs more than the few background pixels it covers.
@@ -20,7 +21,7 @@ export function inMirror(obj,seat,quality){
   const radius=tile?tile.radius||96:9
   const depth=x*seat[8]+z*seat[10]
   return depth>-radius&&depth<(quality?120:70)+radius&&
-    Math.abs(x*seat[0]+z*seat[2])<depth*.72+radius*1.4
+    Math.abs(x*seat[0]+z*seat[2])<depth*(wide?1.24:.72)+radius*1.4
 }
 function surface(gl){
   const texture=gl.createTexture()
@@ -35,9 +36,10 @@ function surface(gl){
 export class CabinDisplays{
   constructor(gl){
     this.gl=gl
-    this.width=288;this.height=80
+    this.width=508;this.height=80
     this.last=-Infinity;this.lastMap=-Infinity
     this.map=surface(gl)
+    this.gauges=surface(gl);this.panel=null
     this.mirror=surface(gl)
     gl.texStorage2D(gl.TEXTURE_2D,1,gl.RGBA8,this.width,this.height)
     this.frame=gl.createFramebuffer()
@@ -51,8 +53,20 @@ export class CabinDisplays{
     this.ready=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE
     gl.bindFramebuffer(gl.FRAMEBUFFER,null)
   }
+  instruments(player,sound,minutes,time,quality){
+    if(player.type==='sport')return
+    const panel=this.panel??=new InstrumentPanel()
+    const canvas=panel.update(player,sound,minutes,time,quality)
+    if(!canvas)return
+    const gl=this.gl
+    gl.bindTexture(gl.TEXTURE_2D,this.gauges)
+    if(!this.allocated){
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,canvas)
+      this.allocated=true
+    }else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,canvas)
+  }
   mapFrame(canvas,stamp){
-    if(!canvas?.width||!canvas.height||this.lastMap===stamp)return
+    if(!canvas?.width||!canvas.height||this.lastMap===stamp&&canvas.width===this.mapWidth&&canvas.height===this.mapHeight)return
     this.lastMap=stamp
     const gl=this.gl
     gl.bindTexture(gl.TEXTURE_2D,this.map)
@@ -63,10 +77,10 @@ export class CabinDisplays{
   }
   due(seat,time,quality){
     return this.ready&&(!this.prev||Math.hypot(this.prev[12]-seat[12],this.prev[14]-seat[14])>4||
-      time<this.last||time-this.last>=1/(quality?24:10)||Math.abs(seat[10]-this.prev[10])+Math.abs(seat[8]-this.prev[8])>.081)
+      Math.abs(seat[13]-this.prev[13])>.102||time<this.last||time-this.last>=1/(quality?24:10)||Math.abs(seat[10]-this.prev[10])+Math.abs(seat[8]-this.prev[8])>.081)
   }
-  capture(seat,time,quality,light,u,objects,count,draw){
-    const gl=this.gl,{matrix,eye}=mirrorView(seat)
+  capture(seat,time,quality,light,u,objects,count,draw,windows=[]){
+    const gl=this.gl,{matrix,eye}=mirrorView(seat,true)
     this.prev=seat;this.last=time
     gl.bindFramebuffer(gl.FRAMEBUFFER,this.frame)
     gl.viewport(0,0,this.width,this.height)
@@ -77,7 +91,13 @@ export class CabinDisplays{
     gl.uniform1f(u.uShadows,0)
     for(let i=0;i<count;i++){
       const obj=objects[i]
-      if(inMirror(obj,seat,quality)&&inView(obj,matrix))draw(obj)
+      if(inMirror(obj,seat,quality,true)&&inView(obj,matrix))draw(obj)
+    }
+    if(windows.length){
+      gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
+      gl.depthMask(false)
+      for(const obj of windows)if(!obj.inside&&inMirror(obj,seat,quality,true)&&inView(obj,matrix))draw(obj)
+      gl.depthMask(true);gl.disable(gl.BLEND)
     }
   }
 }

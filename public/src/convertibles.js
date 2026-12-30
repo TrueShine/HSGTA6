@@ -5,19 +5,22 @@ import {m4} from './m4.js'
 import {trackSpecials} from './track-specials.js'
 import {clamp,mix,multiply,pose,smooth} from './math.js'
 import {Mesh,tint} from './mesh.js'
+import {designFor} from './cabin-design.js'
+import {convertibleMirror,convertibleHeader,convertibleInstruments,convertibleDoorTrim,convertibleConsole,convertibleSeatBack,seatRest} from './convertible-details.js'
 import {buildSeatedDriver,buildDrivingArms,steeringHub} from './people.js'
 
 const up=[0,1,0],metal='#a9b7bb',dark='#151b20',black='#24292e'
 const bodies={dawn:britishGrand.phantom,m4c:m4,cabrio:trackSpecials.gt3rs}
 const definitions={
   dawn:{name:'던',make:'롤스로이스',year:'2018 · Dawn',length:5.285,width:1.947,height:1.502,base:3.112,front:1.63,track:1.622,radius:.365,mass:2560,
-    tuning:[69.4,6.4,.95],hood:1.44,belt:.96,cowl:-.87,back:1.37,headerTop:-.02,rearTop:.88,leather:'#b99772',cloth:'#44484c'},
+    tuning:[69.4,6.4,.95],hood:1.44,belt:.96,cowl:-.87,back:1.37,headerTop:-.02,rearTop:.88,cloth:'#44484c'},
   m4c:{name:'M4 컨버터블',make:'BMW',year:'2024 · G83',length:4.794,width:1.887,height:1.394,base:2.857,front:1.53,track:1.613,radius:.338,mass:2050,
-    tuning:[69.4,9.0,1.08],hood:1.32,belt:.884,cowl:-1.02,back:1.26,headerTop:-.22,rearTop:.79,leather:'#98654e',cloth:'#303740'},
+    tuning:[69.4,9.0,1.08],hood:1.32,belt:.884,cowl:-1.02,back:1.26,headerTop:-.22,rearTop:.79,cloth:'#303740'},
   cabrio:{name:'911 카브리올레',make:'포르쉐',year:'2024 · 992',length:4.519,width:1.852,height:1.297,base:2.45,front:1.24,track:1.58,radius:.34,mass:1680,
-    tuning:[81,9.7,1.13],hood:1.24,belt:.825,cowl:-.96,back:1.13,headerTop:-.26,rearTop:.73,leather:'#8e533f',cloth:'#302d2c'}
+    tuning:[81,9.7,1.13],hood:1.24,belt:.825,cowl:-.96,back:1.13,headerTop:-.26,rearTop:.73,cloth:'#302d2c'}
 }
-function carModel(type,d){
+function carModel(type,definition){
+  const d={...definition,leather:designFor(type).seat}
   const spec={length:d.length,width:d.width,height:d.height,axleFront:d.front,axleRear:d.base-d.front,track:d.track,
     rearTrack:d.track+(type==='cabrio'?.028:-.008),radius:d.radius,rearRadius:d.radius+(type==='cabrio'?.022:0)}
   const base=bodies[type],plates=base.plates.map((n,i)=>i%2?mapLength(n,base.spec,spec):n*d.height/base.spec.height)
@@ -45,7 +48,7 @@ export function drawConvertible(actors,body,v,dist,occupied){
       face(m,[pt(a,0),pt(b,0),pt(b,1),pt(a,1)],[0,1,-1],'#94b4bd',44)
     }
   })
-  actors.r.contacts.push({model:body,mesh:glass,damage:v.damage})
+  actors.r.contacts.push({model:body,mesh:glass,damage:v.damage,glazing:true})
   if(!occupied||dist>=100)return
   const [x,y,z]=seat(d)
   const hips=multiply(body,pose(x,y,z))
@@ -100,6 +103,7 @@ function buildOpen(m,type,d,s,paint){
     const x=sign*rim,y=d.belt+.018
     face(m,[[x,y,d.cowl],[x,y,d.back],[x,floor,d.back],[x,floor,d.cowl]],[-sign,0,0],d.leather)
     outline(m,[[x,y,d.cowl],[x,y,d.back]],.013,type==='dawn'?metal:black,type==='dawn'?6:0)
+    convertibleDoorTrim(m,type,d,rim,sign)
     const side=sign*w*.938
     face(m,[[x,y,d.cowl],[side,y-.009,d.cowl],[side,y-.009,d.back],[x,y,d.back]],up,paint,1)
   }
@@ -113,26 +117,32 @@ function buildOpen(m,type,d,s,paint){
     outline(m,[deck(a,0),deck(b,0)],.011,black)
   }
   buildSeats(m,type,d,w)
-  glassFrame(m,d,paint)
+  for(const side of [-1,1])convertibleMirror(m,type,d,side,paint)
+  glassFrame(m,type,d,paint)
 }
 
 function screenPoints(d){
   return (u,t)=>[u*d.width*.5*mix(.894,.751,t),mix(d.belt+.031,d.height-.035,t)+.013*(1-u*u),mix(d.cowl,d.headerTop,t)-.053*(1-u*u)]
 }
-function glassFrame(m,d,paint){
-  const pt=screenPoints(d),head=d.headerTop,high=d.height-.035
-  for(let i=0;i<8;i++){
-    const a=i*.25-1,b=a+.25
-    outline(m,[pt(a,1),pt(b,1)],.016,paint,1)
-    outline(m,[pt(a,0),pt(b,0)],.010,black)
-  }
-  for(const k of [-1,1])outline(m,[pt(k,0),pt(k,1)],.026,paint,1)
-  m.beam([0,high-.015,head+.013],[0,high-.12,head+.07],.008,dark)
-  m.box(0,high-.116,head+.076,.186,.055,.030,'#424a4c')
+function glassFrame(m,type,d,paint){
+  const pt=screenPoints(d)
+  convertibleHeader(m,type,pt,paint)
+  const sill=Array.from({length:9},(_,i)=>pt(i*.25-1,0))
+  outline(m,sill,.010,black)
 }
-function buildSeats(m,type,d,w){
+// Reuse the actual two compact rear seats instead of the donor coupe's
+// back wall or bench when the driver looks over their shoulder.
+export function convertibleRearSeats(m,type){
+  const d={...definitions[type],leather:designFor(type).seat}
+  const start=m.count*6
+  buildSeats(m,type,d,d.width*.5,true)
+  for(let i=start;i<m.count*6;i+=6){
+    m.f[i]+=d.width*.21;m.f[i+1]-=d.height-.285;m.f[i+2]+=d.length*.043
+  }
+}
+function buildSeats(m,type,d,w,rearOnly=false){
   const [x,hip,front]=seat(d),rear=d.back-.31,seats=type==='cabrio'?.375:.425
-  for(const z of [front,rear])for(const sign of [-1,1]){
+  for(const z of rearOnly?[rear]:[front,rear])for(const sign of [-1,1]){
     const x=sign*w*.47,small=z===rear,factor=small?.85:1,base=small?d.belt-.337:hip-.11
     const sx=seats*factor,sz=(small?.38:.49)
     m.box(x,base,z,sx,.115,sz,d.leather)
@@ -148,11 +158,13 @@ function buildSeats(m,type,d,w){
       m.beam([px,high-.24,back+.095],[px-side*.026,high,back+.103],.010,tint(d.leather,1.24))
     }
     for(let j=0;j<4;j++)m.beam([x-sx*.30,base+.079+j*.035,back-.069+j*.012],[x+sx*.30,base+.079+j*.035,back-.069+j*.012],.0028,tint(d.leather,.67))
+    if(!small)convertibleSeatBack(m,type,x,sx,back,base,high,d.leather)
     const rest=high+(small?.074:.092)
     m.beam([x-.052,high,back+.082],[x-.052,rest,back+.10],.007,metal,6)
     m.beam([x+.052,high,back+.082],[x+.052,rest,back+.10],.007,metal,6)
-    m.box(x,rest,back+.105,sx*(small?.56:.49),small?.104:.118,.098,d.leather)
+    seatRest(m,type,x,rest,back+.105,sx*(small?.56:.49),small?.104:.118,.098,d.leather)
   }
+  if(rearOnly)return
   const dashY=d.belt-.062
   m.box(0,dashY,d.cowl+.08,w*1.72,.165,.205,'#30383b')
   const y=hip+steeringHub[1],z=front+steeringHub[2],r=.132
@@ -163,8 +175,8 @@ function buildSeats(m,type,d,w){
   m.box(x,y,z,.093,.06,.035,black)
   m.box(0,d.belt-.31,(d.cowl+d.back)*.43,.186,.16,.75,d.leather)
   m.box(0,d.belt-.20,d.cowl+.46,.065,.095,.074,black)
-  const windscreen=d.headerTop+.01
-  m.box(0,d.height-.05,windscreen,.012,.042,.08,black)
+  convertibleInstruments(m,type,d,w)
+  convertibleConsole(m,type,d)
 }
 // Each bow rotates about the preceding bow, from the deck hinge to the
 // windscreen header. When opened the three lengths nest underneath the cover.
@@ -210,7 +222,7 @@ export function drawCanopy(actors,v,body,dist=0,inside=false){
     if(i===0){
       // Draw the rear window after the driver writes depth, just like the windscreen.
       const glass=actors.geometry('rear-glass-'+v.type,m=>buildBow(m,d,i,a,b,length,true))
-      actors.r.contacts.push({model,mesh:glass})
+      actors.r.contacts.push({model,mesh:glass,glazing:true,inside})
     }
     y+=length*Math.sin(pitch);z-=length*Math.cos(pitch)
   }

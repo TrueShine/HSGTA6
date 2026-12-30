@@ -1,4 +1,7 @@
+import {projector,enamelBadge,hoodFold} from './crossover-trim.js'
+import {tint} from './mesh.js'
 // Korean regular-bed double cab, in metres. The front of the truck is -Z.
+import {buildSideMirror} from './suv-mirror.js'
 export const rextonSpec=Object.freeze({
   length:5.095,width:1.950,height:1.870,axleFront:1.6575,axleRear:1.4425,track:1.640,radius:.3755
 })
@@ -55,6 +58,7 @@ export function buildRexton(m,color='#545b63') {
     for(const sign of [-1,1])shellStations.add(axle+sign*(archR+.013))
   }
   const stations=[...shellStations].sort((a,b)=>a-b)
+  const upper=stations.filter(z=>Math.abs(z)>2||body.some(row=>row[0]===z))
   const sideWindow=(z,f,s,off=0)=>{
     const [w,h,ww,hh]=profile(cabin,z)
     return [s*(mix(w,ww,f)+off),mix(h,hh,f),z]
@@ -64,13 +68,16 @@ export function buildRexton(m,color='#545b63') {
     return [w*f,h+.030*(1-f*f)+off,z]
   }
   for(const s of [-1,1]) {
-    for(let i=1;i<stations.length;i++) {
-      const z=stations[i-1],zz=stations[i],a=ring(z,s),b=ring(zz,s)
-      // Across the load bed, retain only the bedside and its narrow top cap.
-      const bands=z>=1.032?5:8
-      for(let j=0;j<bands;j++)panel(m,[a[j],b[j],b[j+1],a[j+1]],
-        [s*(j<5?1:.15),j<3?.08:1,0],j===0?black:color,j===0?0:1)
+    for(const {steps,start,end} of [{steps:stations,start:0,end:2},{steps:upper,start:2,end:8}]) {
+      for(let i=1;i<steps.length;i++) {
+        const z=steps[i-1],zz=steps[i],a=ring(z,s),b=ring(zz,s)
+        // The load bed is open. Only the lower bands contour around the wheel wells.
+        const bands=z>=1.032?Math.min(end,5):end
+        for(let j=start;j<bands;j++)panel(m,[a[j],b[j],b[j+1],a[j+1]],
+          [s*(j<5?1:.15),j<3?.08:1,0],j===0?black:color,j===0?0:1)
+      }
     }
+    hoodFold(m,[-2.53,-2.435,-2.16,-1.67,-1.29].map(z=>ring(z,s)[6]),.020,tint(color,.74),tint(color,1.09))
     for(const axle of axles)for(let i=0;i<22;i++) {
       const arc=(n,r,inset)=>{
         const a=n*Math.PI/22,z=axle+Math.cos(a)*r
@@ -119,16 +126,23 @@ export function buildRexton(m,color='#545b63') {
         panel(m,[side(z,y),side(zz,yy),side(zz+d,yy+h),side(z+d,y+h)],[s,0,0],'#303539')
       }
     }
+    if(s<0){
+      const lip=[[1.805,.997],[1.805,1.096],[1.829,1.116],[2.012,1.119],[2.032,1.102],[2.034,.991],[2.013,.973],[1.833,.973]]
+      for(let i=0;i<lip.length;i++){
+        const [z,y]=lip[i],[zz,yy]=lip[(i+1)%lip.length]
+        const inset=(v,h)=>side(1.92+(v-1.92)*.94,1.045+(h-1.045)*.92,.004)
+        panel(m,[side(z,y,.004),side(zz,yy,.004),inset(zz,yy),inset(z,y)],[s,0,0],tint(color,.44))
+      }
+    }
+    // A metallic grip sits above a body-colour handle pocket on each door.
     for(const [z,y] of [[-.328,1.067],[.560,1.099]]) {
+      panel(m,[side(z-.012,y-.014,.005),side(z+.177,y-.008,.005),side(z+.158,y+.043,.005),side(z+.008,y+.047,.005)],[s,0,0],tint(color,.61),1)
       panel(m,[side(z,y,.014),side(z+.172,y+.003,.014),side(z+.150,y+.032,.014),
         side(z+.014,y+.035,.014)],[s,0,0],chrome,6)
     }
     m.box(s*.922,.337,-.129,.122,.058,1.914,black)
     m.box(s*.975,.353,-.129,.023,.023,1.880,'#737b7e',6)
-    m.box(s*.855,1.308,-.980,.191,.048,.092,black)
-    m.box(s*.997,1.363,-.986,.172,.134,.233,color,1)
-    m.box(s*.997,1.368,-.868,.141,.099,.006,'#71848d',2)
-    m.box(s*1.082,1.347,-.988,.008,.018,.144,'#dce5e4',5)
+    buildSideMirror(m,'rexton',s,color)
     // Raised roof rails, integrated feet and rear mudflaps.
     for(const z of [-.482,.511])m.box(s*.679,1.800,z,.052,.049,.119,black)
     m.box(s*.679,1.823,.020,.045,.034,1.133,'#676d70',6)
@@ -141,8 +155,8 @@ export function buildRexton(m,color='#545b63') {
   for(let i=-11;i<=11;i++)m.box(i*.071,.734,1.761,.023,.018,1.335,'#4a5050')
   m.box(0,.974,deckStart,1.692,.484,.077,floor)
   for(const s of [-1,1]) {
-    for(let i=1;i<stations.length;i++) {
-      const z=stations[i-1],zz=stations[i]
+    for(let i=1;i<upper.length;i++) {
+      const z=upper[i-1],zz=upper[i]
       if(z<1.032)continue
       const a=ring(z,s)[5],b=ring(zz,s)[5]
       const inA=[a[0]-s*.040,a[1]+.016,a[2]],inB=[b[0]-s*.040,b[1]+.016,b[2]]
@@ -186,6 +200,11 @@ export function buildRexton(m,color='#545b63') {
       if(dir<0) {
         strip([[0,.433,1.055],[.29,.433,1.058],[.484,.459,1.063],[.586,.485,.961],[.578,.494,.539]],
           '#151d22',0,.014)
+        // Dark vertical radiator vanes stay behind the bright transverse bars.
+        for(let i=0;i<7;i++){
+          const x=.036+i*.070
+          strip([[x,.489,1.032],[x+.009,.489,1.032]],'#384249',0,.017)
+        }
         for(const [y,l] of [[.553,.570],[.677,.565],[.797,.550],[.911,.505],[1.025,.474]]) {
           strip([[0,y,y+.034],[l*.62,y+.003,y+.036],[l,y+.014,y+.047]],chrome,6,.021)
           strip([[0,y-.009,y],[l*.62,y-.005,y+.002],[l,y+.005,y+.013]],'#54616a',6,.022)
@@ -194,13 +213,14 @@ export function buildRexton(m,color='#545b63') {
           '#26343d',2,.024)
         for(const x of [.527,.626,.726]) {
           const y=.980+(x-.527)*.14
-          strip([[x,y,y+.036],[x+.042,y+.005,y+.051],[x+.054,y+.017,y+.041]],'#e2ebed',5,.032)
+          projector(m,(u,v,d)=>face(s*(x+.023)+u,y+.026+v,d),.040,.025,.032)
         }
         strip([[.498,.945,.957],[.630,.955,.967],[.802,.981,.994]],'#e1edf0',5,.033)
         strip([[.631,.510,.777],[.696,.512,.824],[.773,.545,.842],[.798,.582,.827]],black,0,.022)
         for(let i=0;i<4;i++) {
           const y=.570+i*.056
-          strip([[.694,y,y+.033],[.734,y+.005,y+.038]],'#d9e8ed',5,.032)
+          strip([[.681,y-.009,y+.037],[.750,y-.004,y+.042]],'#47545c',6,.026)
+          strip([[.694,y,y+.024],[.736,y+.004,y+.029]],'#d9e8ed',5,.032)
         }
         strip([[0,.389,.448],[.36,.389,.449],[.61,.415,.473],[.78,.460,.498]],'#60696c',6,.020)
       } else {
@@ -211,17 +231,27 @@ export function buildRexton(m,color='#545b63') {
         strip([[.697,.727,1.115],[.75,.701,1.138],[.828,.706,1.147],[.89,.753,1.140]],'#60242b',1,.021)
         for(const [y,h] of [[.738,.819],[.855,.949],[1.020,1.118]]) {
           strip([[.733,y+.013,h-.007],[.764,y,h],[.836,y+.001,h+.005],[.877,y+.021,h+.008]],
-            '#ec463c',4,.030)
+            '#8b2936',1,.027)
+          strip([[.737,y+.016,y+.036],[.765,y+.007,y+.025],[.834,y+.008,y+.026],[.875,y+.025,y+.044]],'#e43d40',4,.030)
+          strip([[.746,h-.019,h-.005],[.773,h-.013,h],[.842,h-.010,h+.003]],'#b7353e',4,.030)
         }
         strip([[.739,.953,.981],[.764,.947,.986],[.839,.948,.993],[.872,.957,.994]],'#d7d5c6',6,.031)
         const sideLens=[[w+.004,2.454],[.958,2.367],[.972,2.252]]
         for(let i=1;i<sideLens.length;i++) {
           const [x,z]=sideLens[i-1],[xx,zz]=sideLens[i]
-          panel(m,[[s*x,.747,z],[s*xx,.805,zz],[s*xx,1.14,zz],[s*x,1.146,z]],[s,0,.4],'#aa3333',4)
+          panel(m,[[s*x,.747,z],[s*xx,.805,zz],[s*xx,1.14,zz],[s*x,1.146,z]],[s,0,.4],'#682936',1)
+          for(const y of [.823,.933,1.057]){
+            panel(m,[[s*(x+.002),y,z],[s*(xx+.002),y+.014,zz],[s*(xx+.002),y+.027,zz],[s*(x+.002),y+.017,z]],[s,0,.4],'#db4246',4)
+          }
+        }
+        for(let i=0;i<9;i++){
+          const x=.379+i*.038,y=.556+(x-.379)*.094
+          strip([[x,y,y+.011],[x+.023,y+.001,y+.012]],'#586066',0,.023)
         }
         strip([[.655,.529,.552],[.792,.541,.575],[.843,.557,.580]],'#ac3531',0,.030)
       }
     }
+    if(dir<0)enamelBadge(m,(u,v,d)=>face(u,.862+v,.023+d),.132,.040,true)
     const h=dir>0?.535:.587
     m.box(0,h,dir*(H+.026),.534,.124,.007,black)
     m.box(0,h,dir*(H+.029),.520,.110,.002,'#eff0e8')

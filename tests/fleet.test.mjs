@@ -54,9 +54,13 @@ test('front and rear plate faces match, and both axles meet the same plane',()=>
     rollWheels(v,.78)
     actors.vehicle(v,true,0,false)
     const dual=flatbed(type),display=['cybercab','cybertruck','semi'].includes(type)
-    assert.equal(draws.length,dual||type==='semi'?8:isExotic(type)||type==='m4'?10:6)
+    // Empty fixed roofs still contain seat and column meshes. The display
+    // trucks use hub covers, all other stock vehicles have separate calipers.
+    const interior=Object.hasOwn(convertibles,type)?0:2
+    const tyres=dual||type==='semi'?6:4
+    assert.equal(draws.length,2+interior+tyres+(display?0:4),type)
     assert.equal(plates.length,2)
-    assert.equal(gpu.contacts.length,Object.hasOwn(convertibles,type)?2:1) // shadow and optional windscreen
+    assert.equal(gpu.contacts.length,2) // shadow and glazed shell
     for(const [k,plate] of plates.entries()){
       assert.equal(plate.number,v.registration)
       assert.equal(plate.ev,electricCar(type))

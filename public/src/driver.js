@@ -5,6 +5,8 @@ import {restoreBody,strikeVehicle,strikeWall,strikePedestrian,tickImpacts,explod
 import {stoneStart,touchesStone} from './hanyang-path.js'
 import {onField,fieldPlaces,targetPad} from './airfield.js'
 import {specs,paints,vehicleNames,garageCar,garageId,rollWheels,vehicleFrame} from './actors.js'
+import {driverEye} from './seat-fit.js'
+import {designFor} from './cabin-design.js'
 import {vehicleField,flatbed,isSpecial,isConvertible,isAircraft,canLoop,specialFleet} from './fleet.js'
 import {clamp,damp,distance,lerpAngle,len,mix,smooth,wrap,pose,multiply} from './math.js'
 import {fly,flyingCamera,toggleFlight,airStart} from './flight.js'
@@ -617,14 +619,14 @@ export class Camera {
         this.up=damp(this.up,0,5.4,dt)
       }
       this.yaw=p.heading+this.headTurn
-      const spec=specs[p.type],bus=p.type==='bus',truck=p.type==='truck'||flatbed(p.type)
-      const eye=p.type==='semi'?2.49:bus?2.13:truck?1.75:(spec.height||1.5)-.285
-      const front=p.type==='semi'?2.18:bus?spec.length*.5-1.17:truck?spec.axleFront:spec.length*.043
-      const [sx,sy,sz]=specialFleet[p.type]?.eye||[-spec.width*.21,eye,-front]
+      const [sx,sy,sz]=specialFleet[p.type]?.eye||driverEye(p.patrol?'police':p.type,specs[p.type])
       let base=vehicleFrame(this.w,p)
       if(p.type==='bike'&&!p.flight)base=multiply(base,pose(0,0,0,0,p.pitch,p.roll))
       const seat=this.seat=multiply(base,pose(sx,sy,sz))
-      frame=multiply(seat,pose(0,0,0,this.headTurn+rear,-this.up-(bike&&!rear?.266:.122)))
+      // Keep the centre-mounted speed display inside a narrow phone frame.
+      const tablet=designFor(p.type)?.gauges==='tesla'
+      const bias=tablet&&!rear?.156*clamp((.70-aspect)/.26,0,1)*(1-clamp(Math.abs(this.headTurn),0,1)):0
+      frame=multiply(seat,pose(0,0,0,this.headTurn+rear+bias,-this.up-(bike&&!rear?.266:.122)))
     }
     this.eye=[frame[12],frame[13],frame[14]]
     this.target=this.eye.map((x,i)=>x-frame[8+i]*14)

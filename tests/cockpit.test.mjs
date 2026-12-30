@@ -65,5 +65,5 @@ test('the selected vehicle supplies its cabin, steering wheel and live instrumen
   assert.equal(uploads,initialUploads);assert.deepEqual(pushes.slice(3,-6).map(v=>v[0]),[4,5,6])
   assert.notDeepEqual(grips[2][1],pushes.at(-4)[1])
   assert.notDeepEqual(pushes[1][1],straight);assert.notDeepEqual(pushes[2][1],stopped)
-  car.type='roadster';actors.cockpit(car,ID);assert.equal(disposed,13);assert.equal(uploads,initialUploads+13)
+  car.type='roadster';actors.cockpit(car,ID);assert.equal(disposed,13);assert.equal(uploads,initialUploads+3) // dash, steering mesh and independently deformable bonnet
 })

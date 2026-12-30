@@ -38,11 +38,23 @@ test('cabin displays limit mirror redraws and upload navigation only on a change
   assert.equal(screens.due(prev,4.11,0),true)
   assert.equal(screens.due(pose(0,1,0,.2),4.01,0),true)
   assert.equal(screens.due(pose(5,1,0),4,0),true)
+  assert.equal(screens.due(pose(0,2,0),4,0),true,'taller seat while garage time is frozen')
   assert.equal(screens.due(prev,2,0),true)
   screens.ready=false
   assert.equal(screens.due(prev,8,1),false)
   const canvas={width:180,height:180}
   screens.mapFrame(canvas,1);screens.mapFrame(canvas,1);screens.mapFrame(canvas,2)
-  screens.mapFrame({...canvas,width:220},3)
+  screens.mapFrame({...canvas,width:220},2)
   assert.deepEqual(uploads,['full','update','full'])
+})
+
+test('approaching traffic retains tinted glass in the mirror after its solid shell, without reflecting the driver’s own roof',()=>{
+  const events=[],gl={BLEND:'blend',bindFramebuffer(){},viewport(){},clearBufferfv(){},clear(){},
+    uniform3fv(){},uniformMatrix4fv(){},uniform1f(){},blendFunc(){},
+    depthMask(enabled){events.push('depth '+enabled)},enable(mode){events.push('enable '+mode)},disable(mode){events.push('disable '+mode)}}
+  const screens=Object.assign(Object.create(CabinDisplays.prototype),{gl,ready:true,width:508,height:80})
+  const part=(id,z,inside=false)=>({id,model:pose(0,0,z),mesh:{},inside})
+  const windows=[part('forward',-42),part('rear pane',13),part('near pane',7),part('canopy',1,true)]
+  screens.capture(pose(0,1,0),12,1,{horizon:[.2,.3,.4]}, {},[part('car',13),part('dashboard',0)],1,o=>events.push(o.id),windows)
+  assert.deepEqual(events,['car','enable blend','depth false','rear pane','near pane','depth true','disable blend'])
 })

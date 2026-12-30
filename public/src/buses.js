@@ -1,3 +1,4 @@
+import {buildTransitWheel} from './roadwheel.js'
 // Original single-deck Korean city bus. Front is -Z, passenger doors open toward +X.
 export const busSpec = Object.freeze({
   length: 10.72, width: 2.44, track: 2.13, radius: .472, axleFront: 2.80, axleRear: 2.73
@@ -295,7 +296,8 @@ export function buildBus(mesh,route='220',destination='화순읍',sign) {
 }
 
 /** Steel transit wheel, centred on the X axle. Scale by busSpec.radius / 0.34. */
-export function buildBusWheel(mesh) {
+export function buildBusWheel(mesh,detail=true) {
+  if(detail)return buildTransitWheel(mesh);
   const count=16;
   const pt=(i,r,x)=>[x,-r*Math.cos(2*Math.PI*i/count),-r*Math.sin(2*Math.PI*i/count)];
   const sections=[[-.104,.210],[-.114,.266],[-.082,.333],[-.067,.340],

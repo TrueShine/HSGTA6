@@ -63,7 +63,9 @@ test('staggered M4 wheels rotate independently around four fixed blue calipers',
   const initial=draws.splice(0)
   rollWheels(v,.6)
   actors.vehicle(v,true)
-  assert.equal(draws.length,10)
+  // The near shell also renders the cabin, steering column, driver and arms.
+  assert.equal(draws.length,14)
+  for(const id of ['road-cabin-m4','seated-driver-0'])assert.ok(draws.some(d=>d.mesh===actors.cache.get(id)))
   assert.ok(v.rearWheel<v.wheel)
   const rims=[actors.cache.get('wheel-m4'),actors.cache.get('wheel-m4-rear')]
   const brakes=[actors.cache.get('caliper-m4'),actors.cache.get('caliper-m4-rear')]

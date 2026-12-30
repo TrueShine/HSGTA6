@@ -10,13 +10,19 @@ const profiles={
   track:['track','sport','#edab62','#8b9498',2.70],truck:['four','work','#e1b784','#89918a',1.72],
   bus:['four','work','#91d6a7','#8e9993',0],car:['three','classic','#aacfd8','#a4aba6',2.52]
 }
-const variants={dawn:'executive',m4c:'m4',cabrio:'track',sport:'k5',roadster:'roadster',m4:'m4',bus:'bus',semi:'bus',countryman:'mini',morning:'city',casper:'city',compact:'city',
+const variants={x5:'suv',sportage:'suv',suv:'suv',dawn:'executive',m4c:'m4',cabrio:'track',sport:'k5',roadster:'roadster',m4:'m4',bus:'bus',semi:'bus',countryman:'mini',morning:'city',casper:'city',compact:'city',
   porter:'truck',bongo:'truck',truck:'truck',rexton:'truck',phantom:'executive',continental:'executive',dbs:'executive',
   model3:'electric',modely:'electric',cybertruck:'electric',cybercab:'electric',ioniq5:'electric',ioniq6:'electric',ev6:'electric',ioniq9:'electric',ev9:'electric'}
 export function cabinProfile(type,height=1.5){
   return variants[type]||(height<1.4?'track':height>1.61?'suv':'car')
 }
 export const trimFor=kind=>profiles[kind]||profiles.car
+
+// Measured from the driver's eye rather than the centre of the chassis.
+// The Semi is the only road cab with the driver between the door frames.
+export function cabinSides(type,width){
+  return type==='semi'?[-width*.465,width*.465]:[-width*.266,width*.675]
+}
 
 export function plate(m,x,y,z,w,h,depth,r,color,face=color,mat=0){
   r=Math.min(r,w/3,h/3)
@@ -99,17 +105,23 @@ export function drawDigits(render,seat,parts,start,pivot,pitch,speed){
   }
 }
 
-export function tub(m,{left,right,floor,sill,roof,rear,nose,top,trim,upholstery,bus,convertible}){
+export function tub(m,{left,right,floor,sill,roof,rear,nose,top,trim,upholstery,bus,convertible,cowl=top,manual=false}){
   // Cover the whole footprint, including below and behind the driver's eye.
   m.quad([left,floor,rear],[right,floor,rear],[right,floor,nose],[left,floor,nose],'#323637')
-  m.quad([left,floor,nose],[right,floor,nose],[right,top,nose],[left,top,nose],'#313637')
+  m.quad([left,floor,nose],[right,floor,nose],[right,cowl,nose],[left,cowl,nose],'#313637')
   for(const side of [left,right]){
     const inward=side===left?1:-1,x=side+.014*inward
-    m.quad([side,floor,nose],[side,floor,rear],[side,sill,rear],[side,sill,nose],upholstery)
-    m.box(x,sill+.003,(nose+rear)*.5,.042,.025,rear-nose,'#333a3c')
-    m.box(x+inward*.012,sill-.065,-.06,.026,.027,.92,trim)
-    m.box(x+inward*.042,sill-.19,.02,.088,.066,.66,upholstery)
-    m.beam([x+inward*.040,sill-.13,-.27],[x+inward*.055,sill-.125,-.16],.007,'#adbbbe',6)
+    const standard=cowl===top
+    const front=standard?nose:-.82
+    m.quad([side,floor,nose],[side,floor,rear],[side,sill,rear],[side,sill,front],upholstery)
+    if(!standard){
+      m.tri([side,floor,nose],[side,sill,front],[side,cowl,nose],upholstery)
+    }else{
+      m.box(x,sill+.003,(nose+rear)*.5,.042,.025,rear-nose,'#333a3c')
+      m.box(x+inward*.012,sill-.065,-.06,.026,.027,.92,trim)
+      m.box(x+inward*.042,sill-.19,.02,.088,.066,.66,upholstery)
+      m.beam([x+inward*.040,sill-.13,-.27],[x+inward*.055,sill-.125,-.16],.007,'#adbbbe',6)
+    }
     const foot=[side,top-.155,nose+.04],head=[side*.92,roof,-.40]
     m.beam(foot,head,bus?.028:.030,'#667074')
     m.beam([foot[0],foot[1],foot[2]-.025],[head[0],head[1],head[2]-.025],.037,'#313638')
@@ -120,20 +132,22 @@ export function tub(m,{left,right,floor,sill,roof,rear,nose,top,trim,upholstery,
   if(!convertible)m.quad([left*.92,roof,-.40],[right*.92,roof,-.40],[right*.92,roof,rear-.23],[left*.92,roof,rear-.23],'#777c7b')
   m.quad([left,sill,rear],[right,sill,rear],[right,floor,rear],[left,floor,rear],'#353b3d')
   m.box((left+right)/2,sill-.03,rear-.18,right-left,.07,.37,'#393e3f')
-  // Separate backrests and stitching break up the rear bench from the parcel shelf.
-  const bays=bus?2:3,back=rear-.31
-  for(let i=0;i<bays;i++){
-    const w=(right-left)/bays,x=left+w*(i+.5)
-    m.box(x,sill-.19,back,w-.014,.34,.112,upholstery)
-    for(const side of [-1,1])m.beam([x+side*w*.39,sill-.34,back-.071],[x+side*w*.35,sill-.062,back-.058],.010,'#525a5c')
-    for(let j=0;j<5;j++)m.box(x,sill-.11-j*.046,back-.059,w*.62,.003,.003,'#505859')
-    m.box(x,floor+.22,rear-.49,w-.012,.10,.41,upholstery)
-  }
-  for(const x of [left*.39,right*.71])plate(m,x,sill+.03,rear-.32,.20,.13,.05,.035,'#33383b',upholstery)
-  if(!bus){
-    m.box(right*.61,-.63,.24,.49,.13,.54,upholstery)
-    m.box(right*.61,-.43,.45,.47,.45,.095,upholstery)
-    plate(m,right*.61,-.13,.46,.20,.13,.05,.035,'#363a3a',upholstery)
+  if(cowl===top){
+    // Separate backrests and stitching break up the rear bench from the parcel shelf.
+    const bays=bus?2:3,back=rear-.31
+    for(let i=0;i<bays;i++){
+      const w=(right-left)/bays,x=left+w*(i+.5)
+      m.box(x,sill-.19,back,w-.014,.34,.112,upholstery)
+      for(const side of [-1,1])m.beam([x+side*w*.39,sill-.34,back-.071],[x+side*w*.35,sill-.062,back-.058],.010,'#525a5c')
+      for(let j=0;j<5;j++)m.box(x,sill-.11-j*.046,back-.059,w*.62,.003,.003,'#505859')
+      m.box(x,floor+.22,rear-.49,w-.012,.10,.41,upholstery)
+    }
+    for(const x of [left*.39,right*.71])plate(m,x,sill+.03,rear-.32,.20,.13,.05,.035,'#33383b',upholstery)
+    if(!bus){
+      m.box(right*.61,-.63,.24,.49,.13,.54,upholstery)
+      m.box(right*.61,-.43,.45,.47,.45,.095,upholstery)
+      plate(m,right*.61,-.13,.46,.20,.13,.05,.035,'#363a3a',upholstery)
+    }
   }
   m.box(0,floor+.012,-.27,.43,.018,.64,'#282c2c')
   for(let i=0;i<9;i++)m.box(-.17+i*.039,floor+.023,-.31,.008,.006,.43,'#444a49')
@@ -143,11 +157,22 @@ export function tub(m,{left,right,floor,sill,roof,rear,nose,top,trim,upholstery,
     m.beam([a[0],floor+.024,a[1]],[b[0],floor+.024,b[1]],.003,'#58605e')
   }
   for(let j=0;j<12;j++)m.box(0,floor+.027,-.46+j*.032,.36,.002,.003,'#444a48')
-  for(const [x,w,h] of [[-.09,.081,.051],[.065,.041,.108]]){
+  const pedals=manual?[[-.153,.051,.064],[-.056,.056,.064],[.057,.047,.116]]:[[-.09,.081,.051],[.065,.041,.108]]
+  for(const [x,w,h] of pedals){
     const y=floor+.15,z=-.50
     m.beam([x,floor+.29,-.64],[x,y-.008,z-.012],.009,'#475052')
     const point=(u,v,lift=0)=>[x+u,y+v+lift*.5,z-v*.62+lift]
     m.quad(point(-w/2,-h/2),point(w/2,-h/2),point(w/2,h/2),point(-w/2,h/2),'#7c8483',6)
+    if(manual){
+      for(let j=0;j<4;j++)for(const s of [-1,1]){
+        const u=s*w*.217,v=h*(j/4-.375)
+        for(let i=0;i<6;i++){
+          const p=k=>point(u+.004*Math.cos(k*Math.PI/3),v+.004*Math.sin(k*Math.PI/3),.001)
+          m.tri(point(u,v,.001),p(i),p(i+1),'#22272b')
+        }
+      }
+      continue
+    }
     for(let i=0;i<4;i++){
       const v=h*(i/4-.39)
       m.quad(point(-w*.42,v,.002),point(w*.42,v,.002),point(w*.42,v+.006,.002),point(-w*.42,v+.006,.002),'#353e40')

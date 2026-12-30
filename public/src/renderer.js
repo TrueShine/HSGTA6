@@ -8,6 +8,7 @@ import {Thrusters} from './thrusters.js'
 import {Rainfall} from './rainfall.js'
 import {StreetLights} from './streetlights.js'
 import {Optics} from './optics.js'
+import {reversing} from './gauge-state.js'
 import {CabinDisplays} from './rear-view.js'
 import {FrameBudget} from './frame-budget.js'
 import {meshBox,inView} from './view-bounds.js'
@@ -103,7 +104,7 @@ export class Renderer {
     this.grain=grainTexture(gl)
     this.atlasTexture=gl.createTexture()
     this.inkTile=new Float32Array(4);this.roadTexture=undefined
-    this.objects=[];this.contacts=[];this.ghosts=[]
+    this.objects=[];this.contacts=[];this.ghosts=[];this.windows=[]
     this.ghostAlpha=0;this.still=false
     this.displays=null;this.dashboard=null
     this.trails=this.makeTrails();this.filmTrails=null
@@ -256,7 +257,11 @@ export class Renderer {
     this.syncAtlas()
     const cockpit=this.dashboard&&camera.seat
     const screens=cockpit?(this.displays??=new CabinDisplays(gl)):null
-    if(screens)screens.mapFrame(this.dashboard.canvas,this.dashboard.stamp)
+    const minutes=targetLight.minutes+Math.floor(time/12)%30
+    if(screens){
+      screens.mapFrame(this.dashboard.canvas,this.dashboard.stamp)
+      screens.instruments(player,this.dashboard.sound,minutes,time,this.quality)
+    }
     gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.disable(gl.BLEND)
     gl.disable(gl.CULL_FACE)
     this.reflections.update(gl,this.objects,this.atlasTexture,x,y,z,this.quality,light)
@@ -307,7 +312,7 @@ export class Renderer {
     gl.uniform2f(u.uDir,Math.sin(player.heading),-Math.cos(player.heading))
     gl.uniform1f(u.uLights,player.walking?0:1)
     const size=specs[player.type]
-    gl.uniform4f(u.uCarShape,size.length*.5,size.width*.35,player.braking?1:0,player.speed<-.1?1:0)
+    gl.uniform4f(u.uCarShape,size.length*.5,size.width*.35,player.braking?1:0,reversing(player)?1:0)
     gl.uniform1f(u.uRain,light.rain)
     gl.uniform1f(u.uShadows,shadows?1:0)
     const bind=(n,name,t)=>{
@@ -321,15 +326,20 @@ export class Renderer {
     gl.uniform4fv(u.uInkTile,this.inkTile)
     bind(6,'uMirror',this.grain)
     bind(7,'uDashboard',screens?.mapWidth?screens.map:this.grain)
-    gl.uniform2f(u.uScreens,screens?.ready?1:0,screens?.mapWidth?1:0)
+    bind(8,'uInstruments',screens?.allocated?screens.gauges:this.grain)
+    gl.uniform3f(u.uScreens,screens?.ready?1:0,screens?.mapWidth?1:0,minutes)
     bind(3,'uGround',this.grain)
-    let previous,vehicle,district
+    let previous,vehicle,district,coat
     const draw=obj=>{
       const {mesh,model}=obj
       this.world.damage(obj.damage)
       if(vehicle!==!!mesh.vehicle){
         vehicle=!!mesh.vehicle
         gl.uniform1i(u.uVehicle,vehicle?1:0)
+      }
+      if(coat!==!!mesh.coat){
+        coat=!!mesh.coat
+        gl.uniform1i(u.uCoat,coat?1:0)
       }
       if(district!==!!mesh.district){
         district=!!mesh.district
@@ -346,9 +356,16 @@ export class Renderer {
       gl.drawArrays(gl.TRIANGLES,0,mesh.count)
       this.draws++;this.triangles+=mesh.count/3
     }
+    // Glass goes behind nearby glass but in front of the road shadows.
+    // Reuse the sorted list for the small rear camera as well.
+    for(const obj of this.contacts)if(obj.glazing)this.windows.push(obj)
+    if(this.windows.length>1){
+      const depth=({model:m})=>(m[12]-eye[0])**2+(m[14]-eye[2])**2
+      this.windows.sort((a,b)=>depth(b)-depth(a))
+    }
     if(screens?.ready){
       if(screens.due(camera.seat,time,this.quality)){
-        screens.capture(camera.seat,time,this.quality,light,u,this.objects,this.dashboard.end,draw)
+        screens.capture(camera.seat,time,this.quality,light,u,this.objects,this.dashboard.end,draw,this.windows)
         gl.bindFramebuffer(gl.FRAMEBUFFER,film?this.optics.render.frame:null)
         gl.viewport(0,0,this.canvas.width,this.canvas.height)
         gl.uniform3fv(u.uEye,eye)
@@ -358,10 +375,32 @@ export class Renderer {
       bind(6,'uMirror',screens.mirror)
       gl.activeTexture(gl.TEXTURE3)
     }
+    // The window view and all mirrors render in outdoor light. Only the
+    // eye-relative cockpit parts after dashboard.end are under the roof.
+    const cabinStart=cockpit&&player.type!=='sport'?this.dashboard.end:-1
     this.dashboard=null
-    for(const obj of this.objects)if(inView(obj,matrix))draw(obj)
+    // Ground decals float a few cm above the road to clear painted lines.
+    // Blend them after the scenery, before tyres, or the lifted plane cuts
+    // a straight stripe through the sidewalls in close wheel views.
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
+    let groundPending=this.contacts.length>this.windows.length
+    for(let i=0;i<=this.objects.length;i++){
+      const obj=this.objects[i]
+      if(groundPending&&(!obj||i===cabinStart||obj.mesh.vehicle)){
+        gl.depthMask(false);gl.enable(gl.BLEND)
+        if(film)gl.colorMask(true,true,true,false)
+        for(const contact of this.contacts)if(!contact.glazing)draw(contact)
+        if(film)gl.colorMask(true,true,true,true)
+        gl.depthMask(true);gl.disable(gl.BLEND)
+        groundPending=false
+      }
+      if(!obj)break
+      if(i===cabinStart)gl.uniform1i(u.uCabin,1)
+      if(inView(obj,matrix))draw(obj)
+    }
+    if(cabinStart>=0)gl.uniform1i(u.uCabin,0)
     if(film)gl.colorMask(true,true,true,false)
-    gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA)
+    gl.enable(gl.BLEND)
     if(this.ghosts.length){
       // Resolve only the nearest shell so every wheel, panel and piece of
       // glass doesn't accumulate another layer of cyan over the road.
@@ -374,7 +413,7 @@ export class Renderer {
       this.ghosts.length=0
     }
     gl.depthMask(false)
-    for(const obj of this.contacts)draw(obj)
+    for(const obj of this.windows)if(inView(obj,matrix))draw(obj)
     const markTriangles=preview?0:fx.skidmarks.draw(matrix,time)
     if(markTriangles){this.draws++;this.triangles+=markTriangles}
     const smokeTriangles=preview?0:fx.skidmarks.drawSmoke(matrix,view,time,light.night)
@@ -392,7 +431,7 @@ export class Renderer {
       this.optics.finish(view,b,a,eye,sun,light,this.grain,camera,player,time,motion)
       this.draws+=4;this.triangles+=4
     }
-    this.objects.length=this.contacts.length=0
+    this.objects.length=this.contacts.length=this.windows.length=0
     return matrix
   }
 }

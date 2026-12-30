@@ -243,7 +243,9 @@ export class Sound {
         timeConstant(this.master.gain,paused?0:.64,now,paused?.021:.055);
       }
     }
-    if (paused || (!audible && !hasM4Engine(state.type) && !hasM4Engine(this.vehicle))) return;
+    // The cockpit tachometer follows the same shifts even with audio muted.
+    const instruments=state.cockpit&&!state.walking&&!state.bumper&&!electricCar(state.type)&&state.type!=='bus';
+    if (paused || (!audible && !instruments && !hasM4Engine(state.type) && !hasM4Engine(this.vehicle))) return;
     this.accumulated+=limit(finite(dt,1/60),0,.15);
     // AudioParams interpolate between updates regardless of the rendering frame rate.
     if (this.accumulated<1/32) return;
@@ -274,6 +276,7 @@ export class Sound {
       if(audible)this.updateAircraft(type,state.flight,throttle,speed,now,elapsed);
     }else if (combustion) {
       const engine=engines[voice];
+      this.redline=engine.limit;
       const m4=hasM4Engine(type), gears=m4?m4Ratios:ratios;
       const radius=fleet[type]?.spec.radius||specialFleet[type]?.spec.radius||wheelRadii[type]||.34;
       const wheelRpm=speed*60/(2*Math.PI*radius);

@@ -24,3 +24,25 @@ test('TA five-door mesh has its own dimensions, tall rear lenses and separate fr
   assert.ok(custom.u.includes(0x38a4bb))
   assert.equal(custom.count,m.count)
 })
+
+test('TA optical chambers, corner indicators and red light guides remain separate from the body paint',()=>{
+  const mesh=new Mesh()
+  buildMorning(mesh,'#92a8bc')
+  const colors=new Map()
+  for(let i=0;i<mesh.count;i++){
+    const k=i*6,colour=mesh.u[k+4],material=mesh.u[k+3]>>>24
+    if(!colors.has(colour))colors.set(colour,[])
+    colors.get(colour).push({x:mesh.f[k],y:mesh.f[k+1],z:mesh.f[k+2],material,nz:mesh.u[k+3]<<8>>24})
+  }
+  for(const sign of [-1,1]){
+    const lens=colors.get(0xbcdaeb).filter(v=>v.x*sign>0)
+    assert.ok(lens.length>=15&&lens.every(v=>v.z< -1.72&&v.nz<0&&v.material===5))
+    const turn=colors.get(0xc88c43).filter(v=>v.x*sign>0)
+    assert.ok(Math.max(...turn.map(v=>v.z))-Math.min(...turn.map(v=>v.z))>.10)
+    for(const [col,mat] of [[0x622530,1],[0xdc4949,4],[0xc75155,4]]){
+      const rear=colors.get(col).filter(v=>v.x*sign>.5)
+      assert.ok(rear.length>0&&rear.every(v=>v.material===mat&&v.z>1.48))
+    }
+  }
+  assert.ok(mesh.count/3<3200)
+})

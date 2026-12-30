@@ -48,6 +48,24 @@ canvas{display:block;touch-action:none;outline:none}
 #charge div{height:6px;background:#fff3;flex:1;transform:skew(-20deg);mask-image:repeating-linear-gradient(to right,black 0 8%,transparent 8% 10%)}
 #charge i{height:100%;width:100%;background:var(--lime);display:block}
 #charge svg{width:16px;height:16px;fill:currentColor}
+/* In first person the physical cluster already shows the full rev range.
+   Keep a small independent readout visible while looking out of either window. */
+.instruments #speed{aspect-ratio:2.28;width:clamp(118px,10.6vw,166px);border:1px solid #cdeaff32;background:linear-gradient(115deg,#08111be3,#15222cd4);border-radius:14px}
+.instruments #dial{display:none}
+.instruments #reading{top:0;left:5%;width:90%;height:74%;flex-direction:row;justify-content:center;gap:5cqw}
+.instruments #digits{font-size:25cqw;letter-spacing:-.6cqw;margin:0;font-variant-numeric:tabular-nums}
+.instruments .unit{flex-direction:column;align-items:center;font-size:7.1cqw;margin:0;gap:1cqw}
+.instruments #gear{font-size:9cqw;padding:1cqw 3cqw;line-height:.96;min-width:16cqw}
+.instruments #charge{width:80%;left:10%;bottom:7%;gap:4cqw}
+.instruments #charge div{height:3.2cqw}
+.instruments #charge svg{height:9cqw;width:9cqw}
+.instruments #driftReadout{left:auto;right:0;transform:translateY(calc(-100% - 6px)) skew(-7deg)}
+@media(max-width:860px),(max-height:530px){
+  .instruments #speed{width:clamp(94px,26vw,110px);border-radius:11px}
+}
+@media(min-width:960px) and (min-height:620px){
+  .instruments #radar{width:clamp(166px,13.5vw,220px);border-radius:16px}
+}
 .shortcuts{left:50%;bottom:calc(var(--pad) + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:17px;padding:11px 17px;border-radius:14px;white-space:nowrap;transition:opacity .3s;font-size:13px;color:#eef2f7}
 .shortcuts>span,.shortcuts button{display:flex;align-items:center;gap:7px}
 .shortcuts label{cursor:inherit}
@@ -518,6 +536,21 @@ canvas{display:block;touch-action:none;outline:none}
 .turntable button{position:absolute;width:36px;height:44px;top:calc(50% - 22px);font:400 27px/1 Arial;background:#07121c91;color:white;border-radius:10px;display:grid;place-items:center}
 .turntable [data-rotate="-1"]{left:6px}
 .turntable [data-rotate="1"]{right:6px}
+#garageScene{touch-action:none}
+#garageView{position:absolute;top:10px;right:10px;display:flex;padding:3px;gap:2px;border-radius:24px;background:#0b151fe6;border:1px solid #cbe2fc3d;box-shadow:0 2px 6px #05101e33}
+#garageView button{display:flex;position:static;align-items:center;justify-content:center;gap:5px;width:auto;height:28px;padding:0 12px;border-radius:20px;font:800 13px/1 Pretendard,sans-serif;color:#e9f0f4;background:none}
+#garageView button[aria-pressed="true"]{color:#152024;background:var(--lime)}
+#garageView button[aria-pressed="false"]:hover{background:#ffffff21}
+#garageView svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:770px),(max-height:590px){
+  #garageView{top:6px;right:7px;padding:2px}
+  #garageView button{height:25px;padding-inline:9px;font-size:12px;gap:3px}
+  #garageView svg{width:14px;height:14px}
+}
+@media(max-height:465px){
+  #garageView{top:3px;right:4px}
+  #garageView button{height:21px;padding-inline:8px;font-size:11px}
+}
 .garage .modelName{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .modelName small{display:block;font-size:13px;color:#a4b4c0;margin-bottom:4px}
 .garage .modelName b{font-size:14px;white-space:nowrap;background:#edefe8;border-radius:4px;color:#15212b;padding:4px 7px;font-weight:850}
@@ -1332,3 +1365,40 @@ body:has(#hud.riding) #menu nav :is([data-tab="garage"],[data-tab="missions"]){d
 #lapSplit.behind{color:#ffae86}
 @media(min-width:1081px) and (max-width:1199px){#startModes button{font-size:12px}}
 @media(max-height:550px),(max-width:800px){#lapSplit{font-size:11px;padding:5px 8px}}
+
+/* The garage reuses its live turntable for a full-screen inspection. */
+.turntable #inspectCar{top:auto;right:10px;bottom:10px;width:33px;height:33px;border:1px solid #d5e2ee47;border-radius:50%;background:#0c151dd4}
+#inspectCar svg,#carInspection svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;width:17px;height:17px}
+.turntable #inspectCar:hover,#carInspection .leaveInspection:hover{background:var(--lime);color:#162126}
+#carInspection{position:fixed;inset:0;margin:0;padding:0;border:0;width:100vw;height:100dvh;max-width:none;max-height:none;overflow:hidden;background:#141c23;color:white}
+#carInspection::backdrop{background:#141c23}
+#carInspection #garageScene{position:absolute;inset:0;display:block;width:100%;height:100%;cursor:grab;outline:0}
+#carInspection #garageScene:active{cursor:grabbing}
+#carInspection .inspectionHeading{position:absolute;top:0;left:0;right:0;padding:calc(24px + env(safe-area-inset-top)) calc(32px + env(safe-area-inset-left)) 54px;pointer-events:none;background:linear-gradient(#071019ba,transparent);text-shadow:0 2px 12px #0815208f}
+#carInspection .inspectionHeading small{display:block;color:var(--lime);font-size:13px;font-weight:800;letter-spacing:.04em;margin-bottom:5px}
+#carInspection .inspectionHeading strong{display:block;font-size:clamp(22px,2.35vw,38px);font-weight:900;letter-spacing:-.04em}
+#carInspection .inspectionActions{display:flex;align-items:center;gap:14px;position:absolute;top:calc(20px + env(safe-area-inset-top));right:calc(24px + env(safe-area-inset-right))}
+#carInspection .inspectionCars,#carInspection .leaveInspection{display:flex;align-items:center;background:#0d1821dd;border:1px solid #ffffff45;border-radius:32px}
+#carInspection .inspectionActions button{display:grid;place-items:center;color:white;width:44px;height:44px;border-radius:50%}
+#carInspection .inspectionCars button:hover{background:#ffffff24}
+#carInspection .inspectionCars svg{width:15px;height:15px}
+#carInspection .inspectionCars span{min-width:52px;text-align:center;font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+#carInspection .inspectionHeading :is(small,strong){max-width:calc(100% - 216px);line-height:1.13;word-break:keep-all;overflow-wrap:anywhere}
+#carInspection .inspectionViews{display:flex;position:absolute;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom));max-width:96vw;padding:5px;gap:2px;background:#0b151fef;border:1px solid #dbe5fa35;border-radius:32px;box-shadow:0 6px 24px #06111952}
+#carInspection .inspectionViews button{color:#ecf2f9;white-space:nowrap;font-size:15px;font-weight:750;height:42px;padding:0 clamp(10px,1.6vw,24px);border-radius:24px}
+#carInspection .inspectionViews button,#garageView button{transition:transform .15s}
+#carInspection .inspectionViews button:hover{background:#ffffff1f}
+#carInspection .inspectionViews button[aria-pressed=true]{background:var(--lime);color:#111d23}
+@media(max-width:640px),(max-height:500px){
+  .turntable #inspectCar{right:6px;bottom:6px;width:26px;height:26px}
+  #inspectCar svg{width:14px;height:14px}
+  #carInspection .inspectionHeading{padding:calc(14px + env(safe-area-inset-top)) calc(17px + env(safe-area-inset-left)) 28px}
+  #carInspection .inspectionHeading small{font-size:11px;margin-bottom:2px}
+  #carInspection .inspectionActions{right:calc(14px + env(safe-area-inset-right));top:calc(13px + env(safe-area-inset-top));gap:7px}
+  #carInspection .inspectionCars span{font-size:12px;min-width:42px}
+  #carInspection .inspectionActions button{width:36px;height:36px}
+  #carInspection .inspectionHeading :is(small,strong){max-width:calc(100% - 166px)}
+  #carInspection .inspectionHeading strong{font-size:clamp(16px,5vw,22px)}
+  #carInspection .inspectionViews{bottom:calc(12px + env(safe-area-inset-bottom));padding:3px;gap:0}
+  #carInspection .inspectionViews button{font-size:clamp(12px,3.5vw,14px);height:39px;min-width:38px;padding:0 clamp(6px,2.05vw,13px)}
+}
