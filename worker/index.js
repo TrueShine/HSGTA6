@@ -25,6 +25,9 @@ function send(socket,encoded){
   try{socket.send(encoded)}catch{try{socket.close(1011,'Disconnected')}catch{}}
 }
 const presence=m=>({op:'join',id:m.id,name:m.name,state:m.state})
+// The western loop is over 400 m from the ticket gate. Keep the running
+// train visible to the queue without expanding normal driving interest.
+const atFair=s=>s.fair||s.x>=935&&s.x<=1146&&s.z>=1360&&s.z<=1485
 
 // The attachments retain occupants and rate limits across hibernation. The
 // alarm stores the next expiry time. Player records live with their sockets.
@@ -95,7 +98,7 @@ export class DriveRoom {
       if(m.state)for(const o of this.members.values()){
         if(o===m||!o.state)continue
         const dx=o.state.x-m.state.x,dz=o.state.z-m.state.z
-        if(dx*dx+dz*dz<=range*range)nearby.push(o)
+        if(dx*dx+dz*dz<=range*range||o.state.fair===4&&atFair(m.state)||m.state.fair===4&&atFair(o.state))nearby.push(o)
       }
       const ids=nearby.map(o=>o.id)
       const newcomers=nearby.filter(o=>!m.links.includes(o.id)),gone=m.links.filter(id=>!ids.includes(id))
@@ -160,7 +163,7 @@ export class DriveRoom {
     m.moved=time;m.state=next
     if(!prev||prev.life!==next.life)m.grace=now+300
     this.games.drive(m,prev,next,now)
-    this.refreshVisibility(now,!prev)
+    this.refreshVisibility(now,!prev||prev.fair!==next.fair)
     if(!prev)this.dotTime=0
     const motion=movement(prev,next,dt)
     let recent=this.segments.get(m)

@@ -85,7 +85,7 @@ function furniture(m,w,sign){
   }
 }
 function bunting(m,w){
-  const points=[[1096,1452],[1084,1453],[1073,1455],[1061,1456]]
+  const points=[[1096,1452],[1081,1451],[1069,1451],[1057,1452]]
   const top=points.map(([x,z])=>{
     const y=w.height(x,z)
     m.beam([x,y,z],[x,y+4.85,z],.061,c.teal,6)

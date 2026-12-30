@@ -59,11 +59,14 @@
     <button data-action="ride-wheel"><kbd>1</kbd>대관람차</button>
     <button data-action="ride-carousel"><kbd>2</kbd>회전목마</button>
     <button data-action="ride-ship"><kbd>3</kbd>바이킹</button>
-    <button data-action="ride-dragon"><kbd>4</kbd>청룡열차</button>
+    <button data-action="ride-dragon" aria-keyshortcuts="4" title="69° 낙하, 360° 루프와 하트라인 롤"><kbd>4</kbd>청룡열차</button>
+    <button data-action="ride-drop" aria-keyshortcuts="5" title="70m와 45m에서 두 번 낙하"><kbd>5</kbd>번개 드롭</button>
+    <button data-action="ride-hurricane" aria-keyshortcuts="6" title="36초 동안 공중에서 여섯 번 뒤집히는 좌석"><kbd>6</kbd>허리케인</button>
+    <button data-action="ride-slingshot" aria-keyshortcuts="7" title="약 47m까지 솟구치는 6인승 캡슐"><kbd>7</kbd>로켓 슬링샷</button>
     <button data-action="fairCar" id="fairCar" hidden>내 차로</button>
   </section>
   <section id="fairRide" hidden>
-    <div><strong id="fairName"></strong><span id="fairLeft"></span><i><i id="fairTime"></i></i></div>
+    <div><strong id="fairName"></strong><span id="fairLeft"></span><span id="fairPhase" hidden></span><i><i id="fairTime"></i></i></div>
     <button data-action="camera"><kbd>C</kbd><span id="fairView">1인칭</span></button>
     <button data-action="leaveFair"><kbd>F</kbd>내리기</button>
   </section>

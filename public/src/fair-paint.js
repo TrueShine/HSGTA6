@@ -1,9 +1,11 @@
 // Terrain tiles carry the paving down the survey grade and into Gwangdeok-ro.
 import {fair,fairRides,fairRoads} from './fair.js'
-import {dragonLength,dragonRide,nearDragon,trackAt} from './dragon.js'
+import {dragonLength,dragonRide,dragonZones,nearDragon,trackAt} from './dragon.js'
+import {thrillRides} from './thrill.js'
 import {TAU} from './math.js'
 const lawn='#81985d',stone='#c6b7a1',border='#9c9580',cream='#e3d6ba',terracotta='#b9856f'
-const bounds={left:fair.x-fair.halfWidth-.5,right:1146,top:fair.z-fair.halfDepth-.5,bottom:fair.z+fair.halfDepth+.5}
+const bounds={left:fair.x-fair.halfWidth-.5,right:1146,top:1360,bottom:fair.z+fair.halfDepth+.5}
+const marks=[...fairRides,...thrillRides]
 const visible=(x,z,r)=>x+r>=bounds.left&&x-r<=bounds.right&&z+r>=bounds.top&&z-r<=bounds.bottom
 function line(g,points,width,color){
   g.beginPath();for(let i=0;i<points.length;i++)g[i?'lineTo':'moveTo'](...points[i])
@@ -19,8 +21,9 @@ function oval(g,x,z,rx,rz,color){
   }
   g.closePath();g.fillStyle=color;g.fill()
 }
-function roundGarden(g,offset,color){
-  const x=fair.x-60+offset,z=fair.z-40+offset,w=120-2*offset,d=80-2*offset,r=6
+function roundGarden(g,offset,color,north=false){
+  const x=(north?998:fair.x-60)+offset,z=(north?1361:fair.z-40)+offset
+  const w=(north?56:120)-2*offset,d=(north?49:80)-2*offset,r=6
   g.beginPath();g.moveTo(x+r,z);g.lineTo(x+w-r,z);g.quadraticCurveTo(x+w,z,x+w,z+r)
   g.lineTo(x+w,z+d-r);g.quadraticCurveTo(x+w,z+d,x+w-r,z+d);g.lineTo(x+r,z+d)
   g.quadraticCurveTo(x,z+d,x,z+d-r);g.lineTo(x,z+r);g.quadraticCurveTo(x,z,x+r,z)
@@ -28,7 +31,9 @@ function roundGarden(g,offset,color){
 }
 const paths=[[[988,1444],[1046,1444],[1075,1444],[1106,1444]],
   [[1029,1432],[1039,1444],[1030,1463]],[[1048,1444],[1069,1435]],[[1049,1444],[1061,1460],[1064,1474]],
-  [[1092,1444],[1092,1457],[1083,1468],[1065,1474]]]
+  [[1092,1444],[1092,1457],[1083,1468],[1065,1474]],
+  [[1041,1444],[1041,1425]],[[1041,1429],[1030,1429],[1030,1413],[1026,1392],[1026,1384]],
+  [[1074,1444],[1074,1462]],[[1010,1380],[1026,1380],[1042,1380]]]
 function access(g,map=false){
   const parts=fairRoads[0].points,end=parts[0],edge=[end[0]-6.7,end[1]+.4]
   // End at the edge stripe, preserving the existing lane markings.
@@ -48,27 +53,39 @@ function medallion(g,map){
   }
 }
 function garden(g,map){
-  roundGarden(g,0,map?'#788777':border);roundGarden(g,.53,map?'#486b5a':lawn)
+  for(const north of [false,true])roundGarden(g,0,map?'#788777':border,north)
+  for(const north of [false,true])roundGarden(g,.53,map?'#486b5a':lawn,north)
   g.lineCap='round';g.lineJoin='round'
-  const width=[8,4.8,5.2,4.8,4]
-  paths.forEach((p,i)=>{line(g,p,width[i]+.60,map?'#849084':border);line(g,p,width[i],map?'#8c9688':stone)})
+  const width=[8,4.8,5.2,4.8,4,5,4.5,5.5,6]
+  paths.forEach((p,i)=>line(g,p,width[i]+.60,map?'#849084':border))
+  paths.forEach((p,i)=>line(g,p,width[i],map?'#8c9688':stone))
   circle(g,1050,1444,8.2,map?'#87968b':stone)
   oval(g,1019,1429,11,20,map?'#4c827d':terracotta)
   oval(g,1019,1429,10.5,19.5,map?'#5a7d75':'#c9b49b')
   circle(g,1030,1463,10.3,map?'#b58e76':terracotta);circle(g,1030,1463,9.77,map?'#9c8577':stone)
   oval(g,1069,1427,16,8.2,map?'#ab9a72':terracotta);oval(g,1069,1427,15.43,7.66,map?'#8f9075':stone)
+  for(const [x,z,rx,rz] of [[1041,1419,8.4,8.4],[1073,1462,11,8.1],[1026,1380,10.7,10.7]]){
+    oval(g,x,z,rx,rz,map?'#91c6b5':'#578984')
+    oval(g,x,z,rx-.72,rz-.72,map?'#558477':'#c4b6a3')
+    oval(g,x,z,rx-1.4,rz-1.4,map?'#507773':'#a99586')
+  }
   medallion(g,map);access(g,map)
 }
 const rails=Array.from({length:251},(_,i)=>{
   const {x,z}=trackAt(i*dragonLength/250)
   return [x,z]
 })
+const inversions=dragonZones.map(({from,to})=>Array.from({length:65},(_,i)=>{
+  const {x,z}=trackAt(from+(to-from)*i/64)
+  return [x,z]
+}))
 function coaster(g,x,z,r,map){
   if(!nearDragon(x,z,r))return
   g.save()
   g.lineCap='round';g.lineJoin='round'
   line(g,rails,map?6.3:4.3,map?'#233e41':'#918a61')
   line(g,rails,map?3.2:2.7,map?'#74c6b3':'#9b916d')
+  if(map)for(const section of inversions)line(g,section,3.4,'#ffbf67')
   const walk=[[990,1444],[980,1444],[971,1452],[943,1452]]
   line(g,walk,8.6,map?'#839b8b':border)
   line(g,walk,7.9,map?'#64917d':stone)
@@ -96,7 +113,7 @@ export function paintFair(g,x,z,r,detail){
     for(let i=989;i<1105;i+=2.3)if(Math.abs(i-1050)>7){
       line(g,[[i,1440.22],[i,1447.78]],.035,'#a99f8d')
     }
-    for(const ride of fairRides){
+    for(const ride of marks){
       const b=ride.board
       circle(g,b.x,b.z,.96,ride.color);circle(g,b.x,b.z,.72,'#394f56')
       line(g,[[b.x-.25,b.z+.06],[b.x+.20,b.z+.06],[b.x+.01,b.z-.22]],.10,cream)
@@ -109,6 +126,6 @@ export function paintFairMap(g,x,z,size,scale){
   coaster(g,x+size/2,z+size/2,size/2,true)
   if(!visible(x+size/2,z+size/2,size/2))return
   g.save();garden(g,true)
-  if(scale>.14)for(const r of fairRides)circle(g,r.board.x,r.board.z,1.48,r.color)
+  if(scale>.14)for(const r of marks)circle(g,r.board.x,r.board.z,1.48,r.color)
   g.restore()
 }

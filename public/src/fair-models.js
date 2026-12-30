@@ -6,6 +6,18 @@ import {wheelRig,carouselRig,shipRig} from './fair.js'
 export const colors={deep:'#192e4c',ink:'#223f54',teal:'#327e83',mint:'#89d6c5',red:'#d66453',
   rose:'#f2a28a',cream:'#f9ebc9',gold:'#e7aa54',light:'#ffe7a2',wood:'#ad6850',steel:'#798f98'}
 const c=colors
+// A front grab handle provides a fixed visual reference at the lower edge
+// of the rider's view when the ground is completely out of sight.
+export function harnessGrips(m,accent){
+  for(const side of [-1,1]){
+    const at=(y,z)=>[side*.201,y,z]
+    m.beam(at(.32,-.21),at(.34,-.476),.018,c.steel,6)
+    m.beam(at(.34,-.476),at(.495,-.496),.024,c.ink)
+    m.beam(at(.495,-.496),at(.525,-.437),.018,accent)
+    m.beam(at(.525,-.437),at(.47,-.176),.018,c.steel,6)
+    m.beam(at(.457,-.491),at(.482,-.494),.026,accent)
+  }
+}
 const arc=(i,n,r,h)=>[Math.sin(i*TAU/n)*r,h,Math.cos(i*TAU/n)*r]
 export function drum(m,x,y,z,r0,r1,h,colors,mat=0,n=32){
   const at=(i,r,dy)=>{const p=arc(i,n,r,dy);return [x+p[0],y+p[1],z+p[2]]}

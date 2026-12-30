@@ -47,6 +47,17 @@ test('bounded dense fanout and distant minimap dots',()=>{
   assert.ok(recipients.length>0&&recipients.length<=visibleLimit)
   assert.equal(ss.at(-1).messages.some(m=>m.op==='state'),false)
 })
+test('coaster departures still reach the fair gate when the train is on the far side of the loop',()=>{
+  const {room,add}=setup(),train=add(),gate=add(),town=add()
+  const visit=(s,x,z,state={})=>room.webSocketMessage(s,JSON.stringify({op:'state',state:{x,y:67,z,heading:0,...state}}))
+  visit(gate,1117,1444);visit(town,1640,1230)
+  const fairStart=Date.now()-33500
+  visit(train,702,1341,{walking:true,fair:4,fairSlot:3,fairStart})
+  assert.ok(gate.messages.some(m=>m.op==='join'&&m.state.fairStart===fairStart))
+  assert.ok(!town.messages.some(m=>m.op==='join'||m.op==='state'))
+  visit(train,702,1341,{walking:true})
+  assert.ok(gate.messages.some(m=>m.op==='leave'&&m.id===train.data.id))
+})
 test('burst and malformed messages close without broadcasting arbitrary contents',()=>{
   const {room,add}=setup(),s=add(),b=add()
   for(let i=0;i<80&&!s.closed;i++)room.webSocketMessage(s,packet(1))

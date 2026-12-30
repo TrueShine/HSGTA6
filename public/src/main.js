@@ -13,6 +13,7 @@ import {attractions,FairVisit} from './fair-visit.js'
 import {fairPlace} from './fair.js'
 import {drawFair} from './fair-art.js'
 import {drawDragon} from './dragon-art.js'
+import {drawThrills} from './thrill.js'
 import {drawChicken} from './chicken-art.js'
 import {Patrol} from './patrol.js'
 import {Traffic} from './traffic.js'
@@ -111,7 +112,7 @@ class Game {
     if(entry?.id==='fair'){
       this.visit(entry)
       const ride=attractions.find(r=>r.id===params.get('ride'))
-      if(ride)this.fair.board(ride)
+      if(ride)this.fair.board(ride,params.get('online')==='1'?null:params.get('section'))
     }else if(entry?.id==='stunt')this.startPark(stuntLanes.find(l=>l.key===params.get('lane')))
     else if(entry&&'vehicle' in entry){
       const base=entry.id==='airfield'&&car==='helicopter'?fieldPlaces.find(p=>p.vehicle===car):entry
@@ -511,6 +512,7 @@ class Game {
     drawField(this.actors,p)
     drawStuntPark(this.actors,p,this.time)
     drawFair(this.actors,this.world,p,this.fair.time)
+    drawThrills(this.actors,this.world,p,this.fair.time)
     drawDragon(this.actors,this.world,p,this.fair.time,null,[],c)
     drawChicken(this.actors,this.world,p,this.time)
     if(baseView&&p.type==='tank')this.cannon.range.draw(this.actors,p)
@@ -532,6 +534,7 @@ class Game {
     drawField(this.actors,p)
     drawStuntPark(this.actors,p,this.time)
     drawFair(this.actors,this.world,p,this.fair.time,this.fair.active,this.fair.guests)
+    drawThrills(this.actors,this.world,p,this.fair.time,this.fair.active,this.fair.guests)
     drawDragon(this.actors,this.world,p,this.fair.time,this.fair.active,this.fair.guests,c)
     this.school.draw(this.actors)
     this.traffic.draw(this.actors,c,p)
@@ -570,7 +573,7 @@ class Game {
   frame(now){
     const dt=clamp((now-this.last)*.001,.001,.09)
     this.last=now
-    this.fair.update((Date.now()+(this.online.clockOffset||0))/1000)
+    this.fair.update(Date.now()/1000)
     this.games.tick(now)
     const p=this.player,input=this.games.held?{forward:0,turn:0,footBrake:true}:this.input.read()
     if(!this.paused&&!this.photo){
@@ -593,7 +596,7 @@ class Game {
     this.rides.follow()
     const vehicle=this.rides.host||p
     this.sound.update({speed:vehicle.speed,throttle:vehicle.throttle||0,skid:vehicle.skid||0,walking:vehicle.walking,rain:this.weather===3?1:0,
-      type:vehicle.type,train:this.fair.train,flight:['loop','park'].includes(vehicle.flight?.mode)?null:vehicle.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
+      type:vehicle.type,train:this.fair.train,thrill:this.fair.thrill,flight:['loop','park'].includes(vehicle.flight?.mode)?null:vehicle.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
       siren:p.siren?1:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),this.online.siren||0)},dt)
     if(!this.paused)this.draw(dt)
     else if(this.preview)this.previewScene()

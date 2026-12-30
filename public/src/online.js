@@ -5,6 +5,7 @@ import {applyBump,occupiedContact,holdContact} from './impact.js'
 import {chatText} from './chat.js'
 import {drawDeliveryBox} from './chicken-art.js'
 import {normalizeTune} from './tuning.js'
+import {attractions} from './fair-visit.js'
 
 export const onlineNames=[...'뽕찌르고팡화순쥐티에']
 export function onlineNickname(raw){
@@ -41,9 +42,10 @@ function state(v,local=false){
     s.rooftop=v.rooftop===true
   }
   if(v.delivery&&s.type==='rexton'&&!s.walking)s.delivery=true
-  if(s.walking&&Number.isInteger(v.fair)&&v.fair>=1&&v.fair<=4&&Number.isInteger(v.fairSlot)&&v.fairSlot>=0&&v.fairSlot<32){
+  const ride=s.walking&&Number.isInteger(v.fair)&&attractions[v.fair-1]
+  if(ride&&Number.isInteger(v.fairSlot)&&v.fairSlot>=0&&v.fairSlot<ride.slots){
     s.fair=v.fair;s.fairSlot=v.fairSlot
-    if(v.fair===4&&Number.isSafeInteger(v.fairStart)&&v.fairStart>0)s.fairStart=v.fairStart
+    if('seat' in ride&&Number.isSafeInteger(v.fairStart)&&v.fairStart>0)s.fairStart=v.fairStart
   }
   s.taxi=car.taxi===true
   s.canopy=quant(clamp(car.canopy||0,0,1),100)

@@ -14,6 +14,7 @@ import {fieldStructures,onField} from './airfield.js'
 import {onPark} from './stunt-park.js'
 import {onFair,fairSolids,fairGateRoad} from './fair.js'
 import {dragonStructure} from './dragon-structure.js'
+import {thrillRides} from './thrill.js'
 import {chickenCartSolid} from './chicken.js'
 import {parkArtSolids} from './stunt-props.js'
 import {ssangchungProfile} from './ssangchung.js'
@@ -230,6 +231,7 @@ export class World {
     }
     this.practiceWalls=practiceWalls(this)
     for(const object of [...fieldStructures,...parkArtSolids,...fairSolids,...dragonStructure(this).solids,chickenCartSolid])solid(object.ring,object.height)
+    for(const ride of thrillRides)for(const object of ride.solids)solid(object.ring,object.height)
     for(const wall of this.practiceWalls)solid(wall.ring,.85)
     for(const [x,z,w,d,h] of [...forecourtSolids,...westEntrySolids,trailFence,...practicePillars,...padSolids,[-52.35,764.2,1.51,2.13,5.55],[-34.15,764.2,1.51,2.13,5.55],
       [-36.15,764.2,.95,1.94,5.55],[-51.92,766.92,4.32,3.43,3.08],[-45.76,764.31,.71,3.72,1.32]]){

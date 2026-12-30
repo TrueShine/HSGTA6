@@ -74,3 +74,20 @@ test('coaster wheels follow rail joints and the lift gives way to wind without s
   run('sport',{walking:true},4)
   assert.equal(s.road.gain.value+s.wind.gain.value,0)
 })
+
+test('ride latches and passes play once per event while wind follows the changing seat speed',()=>{
+  const {s,run}=engine(),hits=[]
+  s.burst=kind=>hits.push(kind)
+  const move=(cue,speed)=>run('sport',{walking:true,thrill:{cue,speed}},6)
+  move('release',0);move('release',1)
+  assert.deepEqual(hits,['bandpass','lowpass'])
+  const top=s.wind.gain.value
+  move('',27)
+  assert.ok(s.wind.gain.value>top+.25)
+  assert.equal(s.motor.gain.value+s.road.gain.value,0)
+  move('brake',22);move('',6);move('release',1);move('sweep',24)
+  move('launch',18);move('rebound',14)
+  assert.deepEqual(hits.slice(2),['highpass','bandpass','lowpass','bandpass','bandpass','lowpass','bandpass','lowpass'])
+  run('sport',{walking:true},4)
+  assert.equal(s.wind.gain.value,0)
+})

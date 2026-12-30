@@ -4,6 +4,7 @@ import {world} from './fixture.mjs'
 import {Mesh} from '../public/src/mesh.js'
 import {inRing,pose} from '../public/src/math.js'
 import {drawFair} from '../public/src/fair-art.js'
+import {thrillRides} from '../public/src/thrill.js'
 import {wheelFrame} from '../public/src/fair-models.js'
 import {paintFair,paintFairMap} from '../public/src/fair-paint.js'
 import {fair,fairRoads,fairRides,fairSolids,fairPlace,fairGateRoad,onFair,wheelRig,
@@ -41,6 +42,26 @@ test('the fair occupies reachable dry land west of Gwangdeok-ro, clear of mapped
     const [a,b,c,d]=boxOf(s)
     assert.ok(a< b&&c<d&&s.height>0&&inRing(s.ring,(a+b)*.5,(c+d)*.5))
     assert.ok(a>=fair.x-60&&b<=fair.x+60&&c>=fair.z-40&&d<=fair.z+40)
+  }
+})
+test('the three thrill rides share dry, walkable paths from the promenade and have solid foundations',()=>{
+  for(let x=998;x<=1054;x+=3)for(let z=1361;z<=1405;z+=3){
+    assert.ok(onFair(x,z)&&world.inside(x,z)&&!world.wet(x,z))
+    assert.equal(world.nearest(x,z,5),null)
+  }
+  for(const ride of thrillRides){
+    const {x,z}=ride.board
+    assert.ok(onFair(x,z)&&world.isPracticePavement(x,z))
+    assert.equal(world.blocked(x,z,.6),'')
+    for(const solid of ride.solids){
+      const [x0,x1,z0,z1]=boxOf(solid)
+      assert.ok(world.blocked((x0+x1)/2,(z0+z1)/2,.2))
+    }
+  }
+  const walks=[[[1041,1444],[1041,1428.5],[1030,1429],[1030,1413],[1026,1392]],[[1074,1444],[1074,1453.5]]]
+  for(const walk of walks)for(let i=1;i<walk.length;i++){
+    const [x,z]=walk[i-1],[endX,endZ]=walk[i]
+    for(let j=0;j<60;j++)assert.equal(world.blocked(x+(endX-x)*j/60,z+(endZ-z)*j/60,.48),'')
   }
 })
 test('all 44 individual seats are distinct, cycle smoothly on the shared clock, and return to their exact pose',()=>{
@@ -135,7 +156,7 @@ test('terrain and map share the entrance and boarding marks and skip tiles outsi
     log.length=0;paint()
     assert.ok(log[0][0]==='save'&&log.at(-1)[0]==='restore')
     assert.ok(log.some(a=>a[0]==='moveTo'&&a[1]===988&&a[2]===1444))
-    for(const r of fairRides)assert.ok(log.some(a=>a[0]==='arc'&&a[1]===r.board.x&&a[2]===r.board.z))
+    for(const r of [...fairRides,...thrillRides])assert.ok(log.some(a=>a[0]==='arc'&&a[1]===r.board.x&&a[2]===r.board.z))
   }
   paintFair(null,0,0,10,true);paintFairMap(null,0,0,64,.5);paintFairMap(null,fair.x,fair.z,128,.01)
 })

@@ -234,8 +234,8 @@ export class Sound {
     const airborne=aircraft?Boolean(state.flight):flight&&flight.mode!=='ramp';
     const electric=!walking&&(ev||bus),combustion=!walking&&!electric;
     const voice=engineVoices[type]||(Object.hasOwn(engines,type)?type:'sport');
-    const train=state.train;
-    const moving=train?level(train.speed/31):walking?0:limit(speed/33,0,1.30);
+    const train=state.train,thrill=state.thrill;
+    const moving=train?level(train.speed/31):thrill?level(thrill.speed/27):walking?0:limit(speed/33,0,1.30);
     const slide=walking||airborne?0:level(state.skid)*Math.min(1,speed/4.2);
     if (type!==this.vehicle) {
       this.vehicle=type; this.gear=0; this.shift=0;
@@ -302,6 +302,19 @@ export class Sound {
       }
       this.lastJoint=joint;
     }else this.lastJoint=null;
+    // Short mechanical transients are driven by the ride's motion, so an
+    // extended free fall or a slower display cannot retrigger the catch.
+    const cue=thrill?.cue;
+    if(cue && cue!==this.lastRideCue){
+      if(cue==='release'||cue==='launch'){
+        this.burst('bandpass',now,.08,.23,2700,490,1.18);
+        this.burst('lowpass',now+.047,.19,.29,660,105,.78);
+        if(cue==='launch')this.burst('bandpass',now+.08,.62,.25,440,1940,.54);
+      }else if(cue==='brake')this.burst('highpass',now,.67,.105,1350,3800,.67);
+      else if(cue==='sweep')this.burst('bandpass',now,.36,.26,840,148,.71);
+      else if(cue==='rebound')this.burst('lowpass',now,.23,.15,360,103,.64);
+    }
+    this.lastRideCue=cue;
     if(flight)this.updateThrusters(flight,now);
     else this.fadeThrusters(now);
     const rotation=Math.min(ev?96:32,speed);
@@ -320,10 +333,10 @@ export class Sound {
     const nearby=(bus&&!walking?0:level(state.nearBus))*(walking?1:.48);
     timeConstant(this.nearby.source.frequency,166+nearby*81+3.2*Math.sin(this.phase*.9),now,.24);
     timeConstant(this.nearby.gain,.026*nearby*nearby,now,.19);
-    timeConstant(this.road.gain,airborne?0:moving**.70*(train?.16:.075+.034*wet),now,airborne ? .04 : .16);
+    timeConstant(this.road.gain,airborne||thrill?0:moving**.70*(train?.16:.075+.034*wet),now,airborne ? .04 : .16);
     timeConstant(this.road.filter.frequency,train?140+310*moving:270+730*moving+180*wet,now,.16);
-    timeConstant(this.wind.gain,(train?.23:.12)*moving*moving,now,.18);
-    timeConstant(this.wind.filter.frequency,370+620*moving,now,.17);
+    timeConstant(this.wind.gain,(thrill?.31:train?.23:.12)*moving*moving,now,thrill?.09:.18);
+    timeConstant(this.wind.filter.frequency,370+(thrill?1050:620)*moving,now,.17);
     timeConstant(this.rain.gain,wet*(walking?.14:.080),now,.29);
     timeConstant(this.rain.filter.frequency,walking?1410:890,now,.19);
     timeConstant(this.skid.gain,.147*slide,now,.036);

@@ -3,6 +3,7 @@ import {chatText} from './chat-text.js'
 import {bodies} from './bodies.js'
 export const LIMIT=10,visibleLimit=LIMIT-1,range=320,idleMs=120000
 const modes=new Set(['cruise','landing','stunt','ramp','loop','park','fall','sink'])
+const fairSeats=[0,24,10,10,12,12,12,6]
 const bounds={x:[-16000,16000],y:[-1500,4000],z:[-16000,16000],lift:[-500,2000],speed:[-300,300],lateral:[-100,100],lean:[-1.6,1.6],stride:[0,3],strike:[-1,1],jump:[0,30],steer:[-1,1],wing:[0,1],canopy:[0,1],explosion:[0,1]}
 const revision=n=>Number.isInteger(n)&&n>=0&&n<=65535
 export const names=['뽕','찌','르','고','팡','화','순','쥐','티','에']
@@ -103,17 +104,14 @@ export function readMessage(data){
   }
   if(v.type!==undefined&&(typeof v.type!=='string'||!Object.hasOwn(bodies,v.type)))return null
   state.type=v.type||'sport'
-  if(v.fair!==undefined){
-    if(!v.walking||!Number.isInteger(v.fair)||v.fair<1||v.fair>4)return null
-    state.fair=v.fair;state.solid=false
-  }
-  if(v.fairSlot!==undefined){
-    if(!state.fair||!Number.isInteger(v.fairSlot)||v.fairSlot<0||v.fairSlot>=[0,24,10,10,12][state.fair])return null
-    state.fairSlot=v.fairSlot
-  }
-  if(v.fairStart!==undefined){
-    if(state.fair!==4||!Number.isSafeInteger(v.fairStart)||v.fairStart<=0)return null
-    state.fairStart=v.fairStart
+  if(v.fair!==undefined||v.fairSlot!==undefined||v.fairStart!==undefined){
+    if(!v.walking||!Number.isInteger(v.fair)||!fairSeats[v.fair])return null
+    if(!Number.isInteger(v.fairSlot)||v.fairSlot<0||v.fairSlot>=fairSeats[v.fair])return null
+    state.fair=v.fair;state.fairSlot=v.fairSlot;state.solid=false
+    if(v.fair>=4){
+      if(!Number.isSafeInteger(v.fairStart)||v.fairStart<=0)return null
+      state.fairStart=v.fairStart
+    }else if(v.fairStart!==undefined)return null
   }
   if(v.delivery!==undefined){
     if(typeof v.delivery!=='boolean'||v.delivery&&state.type!=='rexton')return null

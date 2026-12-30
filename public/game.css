@@ -1004,18 +1004,28 @@ body:has(#hud.riding) #menu nav :is([data-tab="garage"],[data-tab="missions"]){d
 #room .matchButtons button{padding:8px 5px;font-size:13px;word-break:keep-all;min-height:46px}
 #room #playShuffle{background:#76eee4;color:#122730}
 #fairTickets,#fairRide{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:5px;border-radius:18px;padding:6px;background:#0c1725ed;border:1px solid #ffffff32;box-shadow:0 5px 25px #07142533;white-space:nowrap;max-width:96vw}
-#fairTickets{top:calc(var(--pad) + env(safe-area-inset-top))}
+#fairTickets{top:calc(var(--pad) + env(safe-area-inset-top));width:max-content}
 #fairRide{bottom:calc(var(--pad) + env(safe-area-inset-bottom))}
 #fairTickets button,#fairRide button{display:flex;gap:6px;align-items:center;justify-content:center;font-size:14px;border-radius:12px;padding:12px 10px;min-height:44px;background:#ffffff12}
 #fairTickets [data-action=ride-dragon],#fairRide [data-action=leaveFair]{background:#8de9da;color:#102330}
+#fairTickets :is([data-action=ride-drop],[data-action=ride-hurricane],[data-action=ride-slingshot]){background:#24404c;color:#aaf4e7}
+#fairTickets #fairCar{color:#ffda92}
+#fairTickets button:hover,#fairRide button:hover{background:#baf4dc;color:#122730}
 #fairRide [data-action=leaveFair] kbd,#fairTickets [data-action=ride-dragon] kbd{color:inherit;background:#eafff34f;border-color:#16303b52}
-#fairRide>div{padding:0 12px;min-width:170px;display:grid;grid-template-columns:1fr auto;gap:6px 14px;font-size:15px}
+#fairRide>div{padding:0 12px;min-width:230px;display:grid;grid-template-columns:1fr auto;gap:5px 14px;font-size:15px}
 #fairRide i{grid-column:1/-1}
+#fairPhase{grid-column:1/-1;color:#ffd28a;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
 #fairLeft{color:#a6f6da;font-variant-numeric:tabular-nums}
 #hud.fairRider :is(.touch,#speed,#radar,#missions,.shortcuts,#flag,#boarding,#roofToggle,#rareCar,#rarePin,#training,#driftReadout,#siren){display:none!important}
 #hud:has(#fairTickets:not([hidden])) #flag{display:none}
-@media(max-width:1120px){
+@media(max-width:1470px){
+  #fairTickets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+  #fairTickets:has(#fairCar[hidden]) [data-action=ride-slingshot]{grid-column:span 2}
+  #hud:has(#fairTickets:not([hidden])) #toast{top:calc(var(--pad) + 119px + env(safe-area-inset-top))}
+}
+@media(max-width:1160px){
   #fairTickets{top:calc(132px + env(safe-area-inset-top))}
+  #hud:has(#fairTickets:not([hidden])) :is(#toast,#chatRecent){top:calc(243px + env(safe-area-inset-top))}
 }
 @media(max-width:830px){
   .eventShelf{grid-template-columns:1fr 1fr}
@@ -1033,17 +1043,28 @@ body:has(#hud.riding) #menu nav :is([data-tab="garage"],[data-tab="missions"]){d
   .eventSummary .eventArt{position:static;width:115px;display:block;margin-bottom:12px}
   #fairTickets,#fairRide{gap:3px;padding:4px;border-radius:13px}
   #fairTickets button,#fairRide button{font-size:12px;min-height:39px;padding:8px}
-  #fairRide>div{font-size:13px;padding:0 6px;min-width:125px}
-  #hud:has(#fairTickets:not([hidden])) #toast{top:calc(170px + env(safe-area-inset-top))}
+  #fairTickets{width:min(96vw,390px)}
+  #fairRide>div{font-size:13px;padding:0 6px;min-width:163px;gap:4px 7px}
+  #fairPhase{font-size:12px}
+  #hud:has(#fairTickets:not([hidden])) #toast{top:calc(212px + env(safe-area-inset-top))}
   #hud.competing #nav{top:calc(142px + env(safe-area-inset-top))}
   #hud.competing #toast{top:calc(198px + env(safe-area-inset-top))}
 }
-@media(max-width:385px){#fairTickets button{padding:6px;font-size:11px}}
+@media(max-width:385px){
+  #fairTickets button,#fairRide button{padding:6px;font-size:11px}
+  #fairRide>div{font-size:12px;min-width:150px}
+}
+@media(max-height:764px) and (max-width:510px) and (orientation:portrait){
+  #hud:has(#fairTickets:not([hidden])) :is(#radar,#speed){top:calc(max(218px,28dvh + 22px) + env(safe-area-inset-top))}
+  #hud:has(#fairTickets:not([hidden])) #toast{top:auto}
+}
 @media(max-height:510px) and (orientation:landscape){
-  #fairTickets{top:calc(59px + env(safe-area-inset-top))}
+  #fairTickets{top:calc(59px + env(safe-area-inset-top));display:flex;width:max-content}
   #fairTickets kbd{display:none}
   #fairTickets button{font-size:12px;padding:7px;min-height:33px}
   #fairRide{bottom:calc(18px + env(safe-area-inset-bottom))}
+  #hud:has(#fairTickets:not([hidden])) :is(#missions,#comms){top:calc(109px + env(safe-area-inset-top))}
+  #hud:has(#fairTickets:not([hidden])) #toast{top:calc(114px + env(safe-area-inset-top))}
   #hud.competing #nav{top:calc(59px + env(safe-area-inset-top))}
   #hud.competing #toast{top:calc(112px + env(safe-area-inset-top))}
 }
@@ -1089,7 +1110,7 @@ body:has(#hud.riding) #menu nav :is([data-tab="garage"],[data-tab="missions"]){d
   #comms #chatButton{padding:0;width:34px;justify-content:center}
   #chatRecent{top:calc(105px + env(safe-area-inset-top));max-width:45vw}
   #hud.competing #chatRecent{top:calc(205px + env(safe-area-inset-top))}
-  #hud:has(#fairTickets:not([hidden])) #chatRecent{top:calc(172px + env(safe-area-inset-top))}
+  #hud:has(#fairTickets:not([hidden])) #chatRecent{top:calc(214px + env(safe-area-inset-top))}
   #nameTags em{font-size:13px}
 }
 @media(max-width:450px),(max-height:520px){

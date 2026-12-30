@@ -4,6 +4,7 @@ import {tint} from './mesh.js'
 import {carSpacing,dragonDistance,dragonLength,dragonRide,localPoint,trackAt,trackFrame} from './dragon.js'
 import {dragonStructure} from './dragon-structure.js'
 import {drawDragonCar} from './dragon-train.js'
+import {rideStart} from './thrill.js'
 
 const dark='#714733',oak='#a7744b',honey='#c48d56',timber='#956240',beam='#835139'
 const pewter='#647578',steel='#a8bebe',gold='#e8b867',lamp='#fff3b3',jade='#17827d',teal='#145357'
@@ -12,7 +13,7 @@ const up=(p,h)=>[p[0],p[1]+h,p[2]]
 const along=({base,top},t)=>base.map((v,i)=>mix(v,top[i],t))
 
 function trestle(m,a,b,detail){
-  if(a.station)return
+  if(a.station||a.special)return
   const [l,r]=a.posts
   const h=l.top[1]-l.base[1],steps=Math.max(1,Math.round(h/(detail?4.4:8.8)))
   for(const {base,top} of a.posts){
@@ -26,7 +27,7 @@ function trestle(m,a,b,detail){
     m.beam(p,q,.095,timber)
     m.beam(i%2?p:q,along(i%2?r:l,t),.094,honey)
     if(detail&&steps>1)m.beam(i%2?q:p,along(i%2?l:r,t),.077,beam)
-    if(b.station)continue
+    if(b.station||b.special)continue
     for(let j=0;j<2;j++){
       const p=a.posts[j],q=b.posts[j]
       if(i>0)m.beam(along(p,k),along(q,k),.094,oak)
@@ -35,8 +36,25 @@ function trestle(m,a,b,detail){
   }
 }
 
+function steelFrame(m,{posts,joint,fork,arch},detail){
+  m.beam(joint,fork,.36,jade,6)
+  if(arch)m.beam(posts[0].top,posts[1].top,.43,teal)
+  for(const post of posts){
+    const {base,top}=post
+    m.box(base[0],base[1]+.44,base[2],1.18,1.08,1.18,'#998e7f')
+    m.beam(base,top,.32,teal)
+    if(arch)m.beam(along(post,.8),fork,.21,jade)
+    if(detail){
+      m.beam(along(post,.06),along(post,.165),.35,jade)
+      m.beam(along(post,.165),along(post,.185),.36,gold,6)
+      m.beam(along(post,.93),top,.37,jade)
+    }
+  }
+  if(detail&&!arch)m.beam(along(posts[0],.38),along(posts[1],.38),.16,jade)
+}
 function rails(m,a,b,detail){
-  const parts=detail?4:1
+  const steelTrack=a.special||b.special
+  const parts=steelTrack?(detail?5:2):(detail?4:1)
   const start=a.s,len=(b.s||dragonLength)-start
   const lift=start>11&&start<146
   let f=a.frame
@@ -44,10 +62,15 @@ function rails(m,a,b,detail){
     const g=i===parts-1?b.frame:trackFrame(start+len*(i+1)/parts)
     const span=(x,y,r,color,mat=0)=>m.beam(localPoint(f,x,y,0),localPoint(g,x,y,0),r,color,mat)
     for(const side of sides){
-      span(side*.78,-.349,.18,oak)
+      span(side*.78,-.349,.18,steelTrack?jade:oak)
       if(detail)span(side*.78,-.079,.086,steel,6)
+      if(steelTrack)span(side*1.38,-.51,.068,side>0?'#6cffe5':'#ffca5c',5)
     }
-    m.beam(localPoint(f,-1.49,-.535,0),localPoint(f,1.49,-.535,0),detail?.118:.19,i%2?timber:honey)
+    if(steelTrack){
+      span(0,-.99,.265,teal)
+      if(detail)for(const s of sides)m.beam(localPoint(f,s*1.12,-.51,0),localPoint(f,0,-.98,0),.075,jade)
+    }
+    m.beam(localPoint(f,-1.49,-.535,0),localPoint(f,1.49,-.535,0),detail?.118:.19,steelTrack?gold:i%2?timber:honey)
     if(lift){
       span(0,-.19,.121,pewter,6)
       if(detail){
@@ -65,7 +88,7 @@ function rails(m,a,b,detail){
     }
     f=g
   }
-  if(detail)for(const side of sides){
+  if(detail&&!steelTrack)for(const side of sides){
     m.beam(localPoint(a.frame,side*1.25,-.65,0),localPoint(b.frame,side*1.25,-.65,0),.097,beam)
     m.box(...localPoint(a.frame,side*1.51,-.514,0),.145,.177,.175,side<0?lamp:'#96edcd',5)
   }
@@ -82,8 +105,9 @@ function fir(m,{x,y,z,h,color},detail){
     for(let i=0;i<n;i++)m.tri(edge(i+1),edge(i),top,tint(c,.96+k*.08+(i%3)*.035),15)
   }
 }
-function trackSection(m,{row,trees},detail){
+function trackSection(m,{row,trees,supports},detail){
   for(const tree of trees)fir(m,tree,detail)
+  for(const support of supports)steelFrame(m,support,detail)
   for(let i=0;i<row.length-1;i++){
     const a=row[i],b=row[i+1]
     rails(m,a,b,detail);trestle(m,a,b,detail)
@@ -192,8 +216,7 @@ export function drawDragon(actors,w,player,time=0,active=null,guests=[],camera=n
   const local=active?.id==='dragon'?active:null
   const riders=guests.filter(p=>p.id==='dragon')
   if(local)riders.push(local)
-  let start=time
-  for(const rider of riders)if(rider.start>time-dragonRide.duration)start=Math.min(start,rider.start)
+  const start=rideStart(dragonRide,time,active,guests)
   const d=dragonDistance(time-start)
   if(distance(player,trackAt(d))>208)return
   // Fill a few back seats, keeping both front seats available for friends.

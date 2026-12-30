@@ -57,18 +57,27 @@
 
 광덕로 서쪽에 만든 게임 속 놀이공원입니다. 출발 지도나 **J → 화순 별빛랜드 → 놀이공원 가기**로 이동하세요. 주차장에서 정차한 뒤 버튼이나 숫자 키로 기구를 고릅니다. [친구와 공원에서 만나기](https://hsgta6.j1n.uk/?place=fair&online=1)로 접속하면 함께 탈 수 있습니다.
 
-| 키 | 바로 타기 | 한 번 타는 시간 |
-| --- | --- | --- |
-| 1 | [별빛 대관람차](https://hsgta6.j1n.uk/?place=fair&ride=wheel) | 48초 |
-| 2 | [달빛 회전목마](https://hsgta6.j1n.uk/?place=fair&ride=carousel) | 24초 |
-| 3 | [초승달 바이킹](https://hsgta6.j1n.uk/?place=fair&ride=ship) | 30초 |
-| 4 | [청룡열차](https://hsgta6.j1n.uk/?place=fair&ride=dragon) | 약 87초 |
+| 키 | 바로 타기 | 시간 | 하이라이트 |
+| --- | --- | --- | --- |
+| 1 | [별빛 대관람차](https://hsgta6.j1n.uk/?place=fair&ride=wheel) | 48초 | 두 명씩 나란히 앉아 보는 화순 야경 |
+| 2 | [달빛 회전목마](https://hsgta6.j1n.uk/?place=fair&ride=carousel) | 24초 | 서로 다른 높이로 오르내리는 목마 10마리 |
+| 3 | [초승달 바이킹](https://hsgta6.j1n.uk/?place=fair&ride=ship) | 30초 | 양 끝에서 마주 보는 그네 |
+| 4 | [청룡열차](https://hsgta6.j1n.uk/?place=fair&ride=dragon) | 약 83초 | 69° 급강하, 수직 루프, 하트라인 롤 |
+| 5 | [번개 드롭](https://hsgta6.j1n.uk/?place=fair&ride=drop) | 약 45초 | 70m에서 자유낙하 후 45m에서 다시 낙하 |
+| 6 | [허리케인](https://hsgta6.j1n.uk/?place=fair&ride=hurricane) | 36초 | 서로 반대로 도는 두 팔과 6번 뒤집히는 좌석 |
+| 7 | [로켓 슬링샷](https://hsgta6.j1n.uk/?place=fair&ride=slingshot) | 24초 | 두 타워 사이에서 약 47m까지 발사 후 네 번의 반동 |
 
-청룡열차는 6량 12인승 목조 롤러코스터입니다. 승강장에서 약 58m를 올라간 뒤 최대 69도로 떨어집니다. 약 1.25km를 달리며 최고 속도는 시속 112km입니다. **C**로 1인칭과 외부 시점을 바꾸고 화면을 끌어 주변을 둘러보세요. **F**로 중간에 내릴 수도 있습니다. 하차 후 **내 차로**를 누르면 주차한 차로 돌아갑니다.
+청룡열차는 6량 12인승으로, 약 58m 높이에서 내려와 최고 시속 117km로 1.35km를 달립니다. 혼자 탈 때는 [360° 수직 루프 직전](https://hsgta6.j1n.uk/?place=fair&ride=dragon&section=loop)이나 [하트라인 롤 직전](https://hsgta6.j1n.uk/?place=fair&ride=dragon&section=roll)부터 시작할 수 있습니다.
 
-| 별빛랜드 입구 | 첫 낙하 구간 | 친구와 주고받는 말풍선 |
+**C** 또는 시점 버튼으로 1인칭과 바깥 시점을 전환하고 화면을 끌어 주변을 둘러보세요. **F** 또는 **내리기**로 중간에 내려도 됩니다. **내 차로**를 누르면 주차한 차로 돌아갑니다. 온라인에서 4~7번 기구에 친구가 먼저 탔다면 같은 회차의 빈 좌석에 합류합니다. 로켓 슬링샷은 여섯 명까지 함께 탑니다.
+
+| 별빛랜드 입구 | 첫 낙하 구간 | 하트라인 롤 | 친구와 주고받는 말풍선 |
+| --- | --- | --- | --- |
+| [![광덕로 쪽 주차장과 대관람차](docs/images/starlight-fair.jpg)](https://hsgta6.j1n.uk/?place=fair) | [![앞좌석에서 내려다본 목조 트랙](docs/images/blue-dragon.jpg)](https://hsgta6.j1n.uk/?place=fair&ride=dragon) | [![공중에서 뒤집힌 청룡열차](docs/images/dragon-roll.jpg)](https://hsgta6.j1n.uk/?place=fair&ride=dragon&section=roll) | [![청룡열차 앞줄에 나란히 앉은 플레이어들의 말풍선](docs/images/fair-chat.jpg)](https://hsgta6.j1n.uk/?place=fair&online=1) |
+
+| 번개 드롭 | 허리케인 | 로켓 슬링샷 |
 | --- | --- | --- |
-| [![광덕로 쪽 주차장과 대관람차](docs/images/starlight-fair.jpg)](https://hsgta6.j1n.uk/?place=fair) | [![앞좌석에서 내려다본 목조 트랙](docs/images/blue-dragon.jpg)](https://hsgta6.j1n.uk/?place=fair&ride=dragon) | [![청룡열차 앞줄에 나란히 앉은 플레이어들의 말풍선](docs/images/fair-chat.jpg)](https://hsgta6.j1n.uk/?place=fair&online=1) |
+| [![회전하며 올라가는 타워의 좌석](docs/images/lightning-drop.jpg)](https://hsgta6.j1n.uk/?place=fair&ride=drop) | [![허리케인 정상에서 뒤집힌 두 탑승객](docs/images/hurricane.jpg)](https://hsgta6.j1n.uk/?place=fair&ride=hurricane) | [![케이블 사이로 솟아오르는 캡슐](docs/images/rocket-slingshot.jpg)](https://hsgta6.j1n.uk/?place=fair&ride=slingshot) |
 
 ## 출발지 바로가기
 

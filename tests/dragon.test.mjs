@@ -2,17 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {world as w} from './fixture.mjs'
 import {Mesh} from '../public/src/mesh.js'
-import {look,wrap} from '../public/src/math.js'
-import {dragonRide as ride,dragonStats,dragonDistance,dragonCamera,dragonSeat,dragonLength,trackAt,trackFrame,carSpacing} from '../public/src/dragon.js'
+import {look,wrap,TAU} from '../public/src/math.js'
+import {dragonRide as ride,dragonStats,dragonDistance,dragonCamera,dragonSeat,dragonLength,trackAt,trackFrame,carSpacing,dragonZones,dragonHighlight,localPoint} from '../public/src/dragon.js'
 import {dragonStructure} from '../public/src/dragon-structure.js'
 import {drawDragon} from '../public/src/dragon-art.js'
 
 const {duration,board}=ride
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
 test('the wooden coaster climbs, releases, banks and brakes back onto the same station rails',()=>{
-  assert.ok(dragonLength>1200&&dragonLength<1300)
+  assert.ok(dragonLength>1330&&dragonLength<1370)
   assert.ok(dragonStats.height>57&&dragonStats.drop>67&&dragonStats.drop<71)
-  assert.ok(dragonStats.maxSpeed>110&&dragonStats.maxSpeed<115)
+  assert.ok(dragonStats.maxSpeed>115&&dragonStats.maxSpeed<120)
   assert.equal(dragonDistance(-10),0);assert.equal(dragonDistance(1),0)
   assert.equal(dragonDistance(duration+5),dragonLength)
   assert.equal(trackAt(0).speed,0)
@@ -20,9 +20,10 @@ test('the wooden coaster climbs, releases, banks and brakes back onto the same s
   let previous=0,bank=0,max=0
   for(let t=0;t<=duration;t+=.04){
     const d=dragonDistance(t),a=trackAt(d),b=trackAt(previous)
-    assert.ok(d>=previous&&d-previous<=1.26)
-    assert.ok(gap(a,b)<=1.26)
-    assert.ok(Math.abs(wrap(b.heading-a.heading))<.095&&Math.abs(a.roll-b.roll)<.08)
+    assert.ok(d>=previous&&d-previous<=1.31)
+    assert.ok(gap(a,b)<=1.31)
+    const m=trackFrame(d),n=trackFrame(previous)
+    for(const j of [0,4,8])assert.ok(Math.hypot(...[0,1,2].map(i=>m[j+i]-n[j+i]))<.14)
     assert.ok(Math.abs(a.pitch-b.pitch)<.08)
     for(let i=1;i<6;i++){
       const p=trackAt(d-(i-1)*carSpacing),q=trackAt(d-i*carSpacing)
@@ -35,6 +36,58 @@ test('the wooden coaster climbs, releases, banks and brakes back onto the same s
   assert.ok(trackAt(dragonDistance(20)).pitch>.5)
   assert.ok(trackAt(dragonDistance(dragonStats.crest+2.4)).pitch< -1)
   assert.equal(trackAt(dragonDistance(duration-.5)).speed,0)
+})
+test('the rails, every car and both views invert in a vertical loop and a separate heartline roll',()=>{
+  assert.deepEqual(dragonZones.map(t=>t.id),['loop','roll'])
+  assert.equal(dragonHighlight('bad'),0)
+  for(const {from,to,id} of dragonZones){
+    const start=dragonHighlight(id)
+    assert.ok(dragonDistance(start)<from-60&&Math.abs(dragonDistance(start+3.5)-from)<.01)
+    let phase,turn=0,low=Infinity,high=-Infinity,down=0
+    for(let s=from;s<=to;s+=.25){
+      const m=trackFrame(s),p=trackAt(s)
+      const angle=id==='loop'?Math.atan2(m[6],m[5]):Math.atan2(-m[1],m[5])
+      if(phase!==undefined)turn+=wrap(angle-phase)
+      phase=angle
+      low=Math.min(low,p.y);high=Math.max(high,p.y)
+      if(m[5]<-.85)down+=.25
+      assert.ok(p.speed>14)
+      const a=trackFrame(s-1),b=trackFrame(s+1)
+      const load=[0,1,2].reduce((acc,i)=>acc+(a[8+i]-b[8+i])*p.speed**2/19.62*m[4+i],m[5])
+      assert.ok(load>-.7&&load<4.9)
+    }
+    assert.ok(Math.abs(Math.abs(turn)-TAU)<.55&&down>10)
+    if(id==='loop')assert.ok(high-low>40)
+    for(let slot=0;slot<ride.slots;slot++){
+      const inverted=[]
+      for(let t=start+3;t<=start+12;t+=.025){
+        const d=dragonDistance(t),s=d-carSpacing*Math.floor(slot/2)
+        if(s<from||s>to||trackFrame(s)[5]>-.94)continue
+        const seat=dragonSeat(d,slot)
+        assert.ok(seat.y<trackAt(s).y-.6)
+        for(const fp of [true,false])assert.ok(dragonCamera(t,slot,fp,.48).viewUp[1]<-.93)
+        inverted.push(t)
+      }
+      assert.ok(inverted.length>=10)
+    }
+  }
+})
+
+test('steel support legs leave room for passengers under both inverted spines',()=>{
+  const {sectors}=dragonStructure(w)
+  const supports=sectors.flatMap(v=>v.supports)
+  assert.ok(supports.length>=10)
+  for(const {from,to} of dragonZones){
+    for(let s=from-6;s<to+6;s+=.5){
+      const center=localPoint(trackFrame(s),0,1.2,0)
+      for(const {posts} of supports)for(const {base,top} of posts){
+        const t=(center[1]-base[1])/(top[1]-base[1])
+        if(t<0||t>1)continue
+        const delta=i=>center[i]-base[i]-t*(top[i]-base[i])
+        assert.ok(Math.hypot(delta(0),delta(2))>1.8)
+      }
+    }
+  }
 })
 test('a whole lap clears the terrain, roads, homes and nonadjacent track segments',()=>{
   const rail=[]

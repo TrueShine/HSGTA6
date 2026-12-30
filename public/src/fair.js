@@ -27,6 +27,7 @@ const rideById=Object.fromEntries(fairRides.map(r=>[r.id,r]))
 export const fairRide=id=>typeof id==='string'?rideById[id]:id
 export function onFair(x,z,pad=0){
   if(onDragonPlatform(x,z))return true
+  if(x>=998-pad&&x<=1054+pad&&z>=1361-pad&&z<=1405+pad)return true
   if(Math.abs(z-fair.z)>fair.halfDepth+pad||x<fair.x-fair.halfWidth-pad||x>entrance[0]+5+pad)return false
   if(x<=fair.x+fair.halfWidth+pad)return true
   if(x<=1126+pad&&Math.abs(z-fair.z)<14+pad)return true
@@ -128,7 +129,7 @@ export const fairBooths=[
   {x:1064,z:1473,w:6.4,d:4.5,name:'별빛 팝콘',color:'#cd6957'}
 ]
 export const fairBenches=[[1039,1449.1],[1055,1438.6],[1049,1475],[1001,1450],[1085,1468]]
-export const fairPlanters=[[1001,1410],[1000,1468],[1041,1409],[1051,1476],[1086,1475],[1093,1411]]
+export const fairPlanters=[[1001,1410],[1000,1468],[1051,1409],[1051,1476],[1086,1475],[1093,1411]]
 export const fairLamps=[[1085,1438],[1085,1452],[1066,1453],[1045,1441],[1003,1441],[1038,1470],[1047,1413]]
 export const fairSolids=[
   rectangle('wheel',1017,1429,12.8,14.6,5.2),disk('carousel',1030,1463,8.55,1.9),

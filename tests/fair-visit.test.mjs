@@ -4,12 +4,13 @@ import {world} from './fixture.mjs'
 import {Driver,Camera} from '../public/src/driver.js'
 import {FairVisit,attractions} from '../public/src/fair-visit.js'
 import {fairPlace, onFair} from '../public/src/fair.js'
-import {dragonRide,dragonSeat,dragonDistance} from '../public/src/dragon.js'
+import {dragonRide,dragonSeat,dragonDistance,dragonHighlight,dragonZones} from '../public/src/dragon.js'
+import {look} from '../public/src/math.js'
 import {Online} from '../public/src/online.js'
 import {readMessage} from '../worker/protocol.js'
 
 const now=1900000000
-const keys=['kickflip','ramp','launch','loop']
+const keys=['kickflip','ramp','launch','loop','ride-drop','ride-hurricane','ride-slingshot']
 function setup(t){
   const nodes=new Map()
   function node(id){
@@ -30,14 +31,15 @@ function setup(t){
   return {p:player,g:game,v:visit,node,online}
 }
 
-test('all four attractions park the car once, switch cameras, disembark and return to the customised car',t=>{
+test('all seven attractions park the car once, switch cameras, disembark and return to the customised car',t=>{
   const {p,g,v,node}=setup(t)
+  assert.equal(attractions.length,7)
   for(const [i,ride] of attractions.entries()){
     assert.ok(v.available()&&v.action(keys[i]));assert.equal(v.active.id,ride.id)
     assert.equal(p.fair,i+1);assert.ok(p.walking);assert.equal(p.car.tune,13)
     assert.equal(node('fairRide').hidden,false);assert.equal(node('fairTickets').hidden,true)
     assert.equal(node('fairName').textContent,ride.name)
-    assert.equal(g.cam.mode,i===3?3:0)
+    assert.equal(g.cam.mode,i>=3?3:0)
     const start=v.active.start
     v.update(start+ride.duration/2);v.panel()
     assert.ok(p.lift>0&&Number.isFinite(p.y)&&Math.abs(p.lift+world.height(p.x,p.z)-p.y)<.001)
@@ -50,7 +52,11 @@ test('all four attractions park the car once, switch cameras, disembark and retu
       assert.equal(v.action('camera'),true)
       assert.equal(v.pan,0);assert.equal(v.tilt,0)
     }
-    if(i===3)assert.match(node('fairLeft').textContent,/km\/h · \d+초/)
+    if(i>=3){
+      assert.match(node('fairLeft').textContent,/km\/h · \d+초/)
+      assert.match(node('fairPhase').textContent,/ · \d+ m$/)
+      assert.equal(node('fairPhase').hidden,false)
+    }else assert.ok(node('fairPhase').hidden)
     v.update(start+ride.duration+.01)
     assert.equal(v.active,null);assert.equal(p.fair,0);assert.equal(p.lift,0)
     assert.ok(onFair(p.x,p.z)&&!world.blocked(p.x,p.z,.28))
@@ -58,6 +64,106 @@ test('all four attractions park the car once, switch cameras, disembark and retu
     assert.equal(v.action('fairCar'),true)
     assert.ok(!p.walking&&!p.car&&p.tune===13&&p.color==='#715858'&&p.registration==='123가 9876')
     assert.equal(p.x,fairPlace.x);assert.equal(p.z,fairPlace.z)
+  }
+})
+test('offline shortcuts lead into the full inversion and dragging stays relative to the seat',t=>{
+  const {v,node,online,p}=setup(t)
+  online.id=''
+  for(const zone of dragonZones){
+    v.update(now);v.board(dragonRide,zone.id)
+    assert.ok(Math.abs(v.active.start-now+dragonHighlight(zone.id))<.001)
+    v.drag(54,-27)
+    let last,inverted=false
+    for(let n=0;n<270;n++){
+      v.update(now+n/30);v.panel()
+      const c=v.camera(.46),m=look(c.eye,c.target,c.viewUp)
+      assert.ok(m.every(Number.isFinite))
+      if(last)assert.ok(Math.hypot(m[1]-last[1],m[5]-last[5],m[9]-last[9])<.14)
+      if(p.fairUp[1]<-.98){
+        assert.ok(m[5]<-.89&&node('fairPhase').textContent.startsWith(zone.label))
+        inverted=true
+      }
+      last=m
+    }
+    assert.ok(inverted)
+    v.exit()
+  }
+  online.id='guest';v.update(now);v.board(dragonRide,'loop')
+  assert.equal(v.active.start,now)
+})
+
+test('each dispatch shares elapsed time and distinct real seats through the online protocol',t=>{
+  const {v,p,online}=setup(t),wire=[],client=new Online(()=>{})
+  client.send=data=>{wire.push(data);return true}
+  for(const [i,ride] of attractions.entries()){
+    if(i<3)continue
+    const other={id:'a',ready:true,outfit:4,walking:true,fair:i+1,fairSlot:0,fairStart:(now-8)*1000}
+    online.peers.set('a',other)
+    v.update(now);v.board(ride);v.positionGuests()
+    assert.equal(v.active.start,now-8)
+    assert.equal(p.fairSlot,1)
+    for(const [slot,guest] of [other,p].entries()){
+      const seat=ride.seat(world,8,slot)
+      assert.ok(Math.hypot(guest.x-seat.x,guest.y-seat.y,guest.z-seat.z)<.001)
+    }
+    client.broadcast(p,true,1000+i*400)
+    const {state}=readMessage(wire.at(-1))
+    assert.equal(state.fairStart,other.fairStart);assert.equal(state.fair,i+1);assert.equal(state.solid,false)
+    const accept=diff=>readMessage(JSON.stringify({op:'state',state:{...state,...diff}}))
+    assert.ok(accept({fairSlot:ride.slots-1}))
+    for(const bad of [{fairSlot:ride.slots},{fairSlot:-1},{fairStart:undefined},{fairSlot:undefined},{walking:false},{fair:8}])assert.equal(accept(bad),null)
+    v.exit();online.peers.clear()
+  }
+})
+test('the six-place capsule refuses a full load and resolves a last-seat tie at the gate',t=>{
+  const {v,p,online,g}=setup(t),notices=[]
+  g.ui.toast=s=>notices.push(s)
+  const board=slot=>online.peers.set('a'+slot,{id:'a'+slot,ready:true,walking:true,fair:7,fairSlot:slot,fairStart:now*1000})
+  for(let i=0;i<6;i++)board(i)
+  v.update(now);v.action('ride-slingshot')
+  assert.ok(!v.active&&!p.walking)
+  online.peers.delete('a5');v.update(now+.5);v.action('ride-slingshot')
+  assert.equal(p.fairSlot,5);assert.ok(p.walking)
+  board(5);v.update(now+1)
+  assert.equal(p.fair,0);assert.ok(!v.active&&p.walking&&!world.blocked(p.x,p.z,.3))
+  assert.deepEqual(notices,['좌석이 모두 찼어요','좌석이 모두 찼어요'])
+  v.update(now+25)
+  assert.deepEqual(v.guests,[])
+  v.action('ride-slingshot')
+  assert.equal(p.fairSlot,0)
+  assert.equal(p.fairStart,(now+25)*1000)
+})
+test('clock correction during an online join preserves the rider’s time and pose',t=>{
+  const {v,p,online}=setup(t)
+  online.id=''
+  v.action('ride-slingshot')
+  v.update(now+4.6)
+  const seat=[p.x,p.y,p.z]
+  online.id='friend'
+  for(const clockOffset of [-60000,60000,0]){
+    online.clockOffset=clockOffset
+    v.update(now+4.6)
+    assert.equal(p.fairStart,1000*now+clockOffset)
+    assert.equal(p.fair,7)
+    assert.deepEqual([p.x,p.y,p.z],seat)
+  }
+})
+test('dispatch countdowns lead into the first and second drops and capsule launch',t=>{
+  const {v,node}=setup(t)
+  v.action('ride-drop')
+  for(const [s,label] of [[20.5,'낙하 2초 전'],[22.1,'낙하 1초 전'],[22.5,'자유낙하']]){
+    v.update(now+s);v.panel()
+    assert.ok(node('fairPhase').textContent.startsWith(label))
+  }
+  const tower=v.active.ride
+  const second=Array.from({length:200},(_,i)=>30+i/20).find(t=>tower.status(t).label==='낙하대기')
+  v.update(now+second);v.panel()
+  assert.ok(node('fairPhase').textContent.startsWith('낙하 2초 전'))
+  v.exit();v.action('ride-slingshot')
+  const start=v.active.start
+  for(const [s,label] of [[.5,'발사 2초 전'],[1.5,'발사 1초 전'],[2.1,'발사 ·']]){
+    v.update(start+s);v.panel()
+    assert.ok(node('fairPhase').textContent.startsWith(label))
   }
 })
 test('no boarding while in motion, in a live event, riding with a friend or following GPS',t=>{

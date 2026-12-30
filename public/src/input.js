@@ -1,5 +1,6 @@
 const actions={KeyF:'interact',KeyT:'repair',KeyR:'reset',KeyC:'camera',KeyH:'horn',KeyM:'map',KeyJ:'missions',KeyG:'garage',KeyN:'sound',KeyB:'weather',KeyP:'photo',Escape:'pause',KeyV:'rear',Space:'jump'}
 Object.assign(actions,{KeyK:'wardrobe',KeyE:'flight',KeyQ:'flip',KeyO:'canopy',KeyZ:'show',KeyX:'loop',Digit1:'kickflip',Digit2:'ramp',Digit3:'launch',Digit4:'loop'})
+Object.assign(actions,{Digit5:'ride-drop',Digit6:'ride-hurricane',Digit7:'ride-slingshot'})
 const keys=new Set(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight',...Object.keys(actions)])
 
 function stickAxes(dx,dy,radius){
