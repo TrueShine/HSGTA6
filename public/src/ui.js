@@ -1,4 +1,6 @@
 import {Maps} from './map.js'
+import {eventCards,eventHelp,finishPanel} from './event-panels.js'
+import {onFair,fairPlace} from './fair.js'
 import {openWardrobe} from './wardrobe.js'
 import {reloadTime} from './cannon.js'
 import {clockText,formatDistance} from './journey.js'
@@ -29,6 +31,7 @@ const garageModels={
 
 export const el=id=>document.getElementById(id)
 const svg={
+  chat:'M3 4h18v13H9l-6 4ZM7 9h10M7 13h6',
   group:'M14.5 21v-2.2A4.8 4.8 0 0 0 9.7 14H6a4.8 4.8 0 0 0-4.8 4.8V21M11.8 7.4a4 4 0 1 1-8 0 4 4 0 0 1 8 0M16 3.7a3.9 3.9 0 0 1 0 7.4M17.6 14.2c3 .3 5 2.1 5 5V21',
   mic:'M9 5a3 3 0 1 1 6 0v6a3 3 0 1 1-6 0ZM5 10v1a7 7 0 1 0 14 0v-1M12 18v4M9 22h6',
   siren:'M5 19v-5a7 7 0 1 1 14 0v5M2 20h20M12 2v2M4 4l1.6 1.6M20 4l-1.6 1.6M9 14a3 3 0 0 1 3-3',
@@ -89,10 +92,16 @@ export class UI {
       const target=event.target.closest('button')
       if(!target)return
       const d=target.dataset
-      if(d.action)game.action(d.action)
+      if(d.action){
+        game.action(d.action)
+        // A mouse click on a HUD control should return Enter to room chat.
+        // Retain keyboard focus for Tab/Enter users and for open dialogs.
+        if(event.detail&&target.closest('#hud')&&document.activeElement===target&&!game.paused)
+          game.canvas.focus({preventScroll:true})
+      }
       if(d.tab)this.open(d.tab)
       if(d.place&&this.select(this.j.places.find(p=>p.id===d.place)))this.maps.center(this.pick)
-      if(d.start&&!game.games?.mode&&!this.p.riding&&!game.rides?.pending){this.close();this.j.start(d.start)}
+      if(d.start&&!game.games?.mode&&!this.p.fair&&!this.p.riding&&!game.rides?.pending){this.close();this.j.start(d.start)}
       if(d.vehicle)this.selectCar(d.vehicle)
       if(d.paint)this.selectCar(this.vehicle,d.paint)
       if(d.make)this.filterMake(d.make)
@@ -118,6 +127,7 @@ export class UI {
     el('sound').setAttribute('aria-label',label);el('sound').title=label+' (N)'
   }
   open(tab) {
+    if(this.p.fair&&tab!=='pause')return
     if(this.p.riding&&['missions','garage'].includes(tab))return
     if(tab==='garage'&&this.g.games?.mode)tab='missions'
     this.g.input?.clear()
@@ -150,6 +160,7 @@ export class UI {
     }
     if(tab==='pause')this.settings()
     if(tab==='result')this.result()
+    if(tab==='eventResult')el('pane').innerHTML=finishPanel(this.g.games.events.result,btn,escapeText)
   }
   close(){
     this.tab=null;el('overlay').hidden=true;el('overlay').classList.remove('starting')
@@ -169,6 +180,7 @@ export class UI {
       write('pickHint',p.vehicle==='plane'?'경비행기로 출발 · 시속 76km까지 가속한 뒤 공중 링 4개를 통과하세요':
         p.vehicle==='helicopter'?'헬기로 출발 · 수직으로 이륙한 뒤 앞쪽의 링을 따라가세요':
         p.vehicle==='tank'?'탱크로 출발 · 좌우로 조준해 표적 5개를 맞히세요':
+        p.id==='fair'?'주차장에서 기구를 선택하세요. 1인칭으로도 탈 수 있습니다':
         p.id==='stunt'?'가속해 링을 통과하고 과녁 안에 착지하세요. 출발선에서 세 코스를 바꿀 수 있습니다.':
         p.id==='bu505'?'505동 집 모양 표지가 보이는 곳에서 출발합니다':
         p.id==='practice'?'고가를 건너면 한양립스 앞 연습 코스로 이어집니다':
@@ -200,6 +212,7 @@ export class UI {
   }
   missions(){
     const j=this.j,play=this.g.games
+    if(play?.events?.active){el('pane').innerHTML=eventHelp(play,btn);return}
     if(play?.mode){
       const help=play.cab?'노란 표시에서 승객을 태우고 초록 표시에서 내려 주세요. 두 곳 모두 1초간 정차해야 합니다.':'순찰차가 다른 참가 차에 부딪치면 술래가 바뀝니다. 바뀐 후 3초간은 태그할 수 없습니다.'
       el('pane').innerHTML='<div class="kicker">HWASUN DRIVE</div><h2>'+play.title+'</h2><p>'+help+'</p>'+
@@ -209,6 +222,7 @@ export class UI {
     }
     el('pane').innerHTML='<div class="kicker">CHALLENGES</div><h2>화순읍 미션</h2><p>선택한 코스의 출발 지점으로 이동합니다. 최고 기록은 이 기기에 저장됩니다.</p>'+
       (j.active?'<div class="buttons">'+btn('미션 계속','resume',true)+btn('미션 종료','cancel')+'</div>':'')+
+      eventCards(j.records,btn)+
       '<div class="matchChoices"><section><small>온라인 · 2–10명</small><h3>순찰차 술래잡기</h3><p>한양립스 서킷에서 출발합니다. 순찰차와 부딪치면 다음 술래! 3초간 다시 잡히지 않습니다.</p><div>'+btn('술래잡기 참가','joinTag',true)+'</div></section>'+
       '<section><small>3분 · 운행 수입 순위</small><h3>화순 택시 대결</h3><p>광덕로에서 출발해 승객을 목적지까지 데려다주세요. 탈 때와 내릴 때 1초씩 정차하세요.</p><div>'+btn('온라인 대결','joinTaxi',true)+btn('혼자 연습','soloTaxi')+'</div></section></div>'+
       missionRow('↗','로드스터 시연장','한양립스 서킷 옆에서 차량 5대를 뛰어넘고 수직 램프에 도전하세요.',
@@ -382,6 +396,10 @@ export class UI {
     this.g.preview=true
   }
   settings(){
+    if(this.p.fair){
+      el('pane').innerHTML='<div class="kicker">화순 별빛랜드</div><h2>'+escapeText(this.g.fair.active.ride.name)+'</h2><p>시점을 바꾸거나 드래그해서 주변을 둘러보세요.</p><div class="buttons">'+btn('계속 타기','resume',true)+btn('내리기','leaveFair')+'</div>'
+      return
+    }
     const controls=matchMedia('(pointer:coarse)').matches?[
       ['공격','도보 중 펀치 또는 발차기'],['옷장','캐릭터 의상 선택'],
       ['지붕 버튼','정차 후 오픈카 지붕 개폐'],['조이스틱 ↕','가속 · 제동 및 후진'],['조이스틱 ↔','차량 조향'],['도보 조이스틱','밀어서 이동 · 거리로 속도 조절'],
@@ -394,7 +412,7 @@ export class UI {
     const badge=/** @type {HTMLButtonElement} */(el('rareCar')),pin=el('rarePin')
     if(!badge||!pin)return
     const d=car?distance(p,car):Infinity
-    const visible=!this.g.games?.mode&&car&&!p.demo&&!p.flight&&!car.done&&!car.impact&&d<(car.path?115:140)&&Math.abs((car.lift||0)-(p.lift||0))<2.4
+    const visible=!this.g.games?.mode&&!p.fair&&!onFair(p.x,p.z)&&car&&!p.demo&&!p.flight&&!car.done&&!car.impact&&d<(car.path?115:140)&&Math.abs((car.lift||0)-(p.lift||0))<2.4
     badge.hidden=!visible
     if(!visible){pin.hidden=true;return}
     const enter=p.walking&&p.nearCar()===car
@@ -557,12 +575,13 @@ export class UI {
     if(this.frame===undefined)this.frame=0
     if(this.frame++%3===0){
       this.trainingHUD()
+      g.fair.panel()
       const r=g.world.streetAt(p,25,true)
       const nearHome=nearBuyeong505(g.world,p)
       write('village',nearHome?buyeong505.building:'화순읍 · '+g.world.village(p.x,p.z))
       const church=Math.hypot(p.x+159,p.z-633)<37
       const office=Math.hypot(p.x-585,p.z+493)<37
-      write('road',p.flight?.mode==='park'||!p.flight&&onPark(p.x,p.z)?parkPlace.name:
+      write('road',p.fair||onFair(p.x,p.z)?fairPlace.name:p.flight?.mode==='park'||!p.flight&&onPark(p.x,p.z)?parkPlace.name:
         p.flight?.mode==='loop'||p.fall?.loop?'360° 루프':p.demo?'로드스터 시연장':p.flight?.mode==='ramp'?'수직 램프':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
         church?'나눔의교회':office?'화순군청':nearHome?buyeong505.name:
         onField(p.x,p.z)?p.type==='tank'&&g.cannon.range.near(p)?'탱크 표적장':'산악 비행장':
@@ -612,17 +631,17 @@ export class UI {
     el('power').style.width=(p.boost*100)+'%'
     el('charge').style.visibility=p.type==='bus'?'hidden':'visible'
     el('nav').hidden=!j.target
-    const dest=j.target||(p.walking&&!p.riding&&!p.nearCar()?p.car:null)
+    const dest=j.target||(!p.fair&&p.walking&&!p.riding&&!p.nearCar()?p.car:null)
     el('flag').hidden=!dest
     if(j.target){
       write('navName',j.target.name)
-      write('navInfo',j.target.taxi?(g.games.instruction||'1초 정차'):j.active?j.instruction+'  ·  '+clockText(j.elapsed):'목적지 안내')
+      write('navInfo',j.target.taxi||j.target.event?(g.games.instruction||'1초 정차'):j.active?j.instruction+'  ·  '+clockText(j.elapsed):'목적지 안내')
       write('navDistance',formatDistance(j.remaining))
       write('turn',j.turnDistance<80?(j.turn>0?'↱':'↰'):'↑')
     }
     if(dest){
       const screen=screenPoint(matrix,dest.x,g.world.height(dest.x,dest.z)+(dest.lift||0)+1.6,dest.z)
-      el('flag').hidden=screen.w<=0||Math.abs(screen.x)>.99||Math.abs(screen.y)>.99
+      el('flag').hidden=j.target?.event&&distance(p,dest)<19||screen.w<=0||Math.abs(screen.x)>.99||Math.abs(screen.y)>.99
       el('flag').style.left=clamp((screen.x+1)*50,8,92)+'%'
       el('flag').style.top=clamp((1-screen.y)*50,26,78)+'%'
       el('flag').querySelector('span').textContent=(j.target?'':'내 차 ')+formatDistance(distance(p,dest))

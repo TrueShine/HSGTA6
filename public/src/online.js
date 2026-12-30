@@ -2,6 +2,8 @@ import {specs,garageId} from './actors.js'
 import {clamp,lerpAngle,mix,wrap} from './math.js'
 import {drawWreck} from './wreck-effects.js'
 import {applyBump,occupiedContact,holdContact} from './impact.js'
+import {chatText} from './chat.js'
+import {drawDeliveryBox} from './chicken-art.js'
 import {normalizeTune} from './tuning.js'
 
 export const onlineNames=[...'뽕찌르고팡화순쥐티에']
@@ -38,6 +40,11 @@ function state(v,local=false){
     s.passenger=validId(v.passenger)?v.passenger:''
     s.rooftop=v.rooftop===true
   }
+  if(v.delivery&&s.type==='rexton'&&!s.walking)s.delivery=true
+  if(s.walking&&Number.isInteger(v.fair)&&v.fair>=1&&v.fair<=4&&Number.isInteger(v.fairSlot)&&v.fairSlot>=0&&v.fairSlot<32){
+    s.fair=v.fair;s.fairSlot=v.fairSlot
+    if(v.fair===4&&Number.isSafeInteger(v.fairStart)&&v.fairStart>0)s.fairStart=v.fairStart
+  }
   s.taxi=car.taxi===true
   s.canopy=quant(clamp(car.canopy||0,0,1),100)
   s.patrol=car.patrol===true;s.smoking=car.smoking===true
@@ -70,6 +77,7 @@ function blend(p,now){
   const k=b.t>a.t?clamp((target-a.t)/(b.t-a.t),0,1):1,s=k<.5?a.s:b.s
   Object.assign(p,s)
   p.tune=s.tune||0
+  p.fair=s.fair||0;p.fairSlot=s.fairSlot||0;p.fairStart=s.fairStart||0;p.delivery=!!s.delivery
   for(const key of Object.keys(limits))p[key]=mix(a.s[key],b.s[key],k)
   for(const key of angles)p[key]=lerpAngle(a.s[key],b.s[key],k)
   p.strike=a.s.strike*b.s.strike>0?mix(a.s.strike,b.s.strike,k):s.strike||0
@@ -116,7 +124,7 @@ function markHit(peer,p,now,hard){
 export class Online{
   constructor(onStatus=(_s)=>{},env=globalThis){
     this.env=env;this.onStatus=onStatus;this.state='offline';this.name='';this.id=''
-    this.tag=null;this.onGames=null;this.onCannon=null;this.voice=null;this.limit=10;this.count=0;this.names=[];this.peers=new Map();this.dots=new Map()
+    this.tag=null;this.onGames=null;this.onChat=null;this.onCannon=null;this.voice=null;this.limit=10;this.count=0;this.names=[];this.peers=new Map();this.dots=new Map()
     this.wanted=false;this.socket=null;this.retry=null;this.watch=null;this.heartbeat=null;this.failures=0
     this.bumps=[]
     this.rev=0;this.onRide=null;this.onSeatReset=null
@@ -232,6 +240,7 @@ export class Online{
     if(m.op==='full'){this.population(m);this.schedule(true);return}
     if(m.op==='hello'&&validId(m.id)&&!this.id){
       this.env.clearTimeout(this.watch)
+      if(Number.isSafeInteger(m.serverTime))this.clockOffset=m.serverTime-Date.now()
       this.id=m.id;this.name=onlineNickname(m.name)||this.nickname;this.failures=0
       this.population(m)
       if(Array.isArray(m.peers))for(const p of m.peers.slice(0,9))this.add(p)
@@ -256,6 +265,12 @@ export class Online{
         this.onCannon?.(m.origin,m.direction)
       return
     }
+    if(m.op==='chat'){
+      const name=onlineNickname(m.name),text=chatText(m.text)
+      if(validId(m.id)&&name&&text&&Array.from(text).length<=100)this.onChat?.({op:'chat',id:m.id,name,text})
+      return
+    }
+    if(m.op==='chatError'){this.onChat?.(m);return}
     if(m.op==='games'){this.onGames?.(m);return}
     if(m.op==='voice'||m.op==='signal'){this.voice?.receive(m);return}
     if(m.op==='bump'){
@@ -282,7 +297,7 @@ export class Online{
     const snapshot=state(p,true)
     if(!snapshot)return
     snapshot.life=p.life??0;snapshot.rev=this.rev
-    snapshot.solid=!!(playing&&!p.riding&&!p.demo&&!p.flight&&!p.fall&&!p.wreck&&!p.impact?.launched)
+    snapshot.solid=!!(playing&&!p.fair&&!p.riding&&!p.demo&&!p.flight&&!p.fall&&!p.wreck&&!p.impact?.launched)
     const wire=JSON.stringify({op:'state',state:snapshot})
     this.lastChecked=now
     // A stopped taxi still needs fresh samples to confirm a continuous stop.
@@ -294,7 +309,7 @@ export class Online{
   update(p,dt,playing=true){
     if(!this.id||this.env.document?.hidden)return
     const now=this.env.performance.now()
-    if(playing&&p&&!p.riding)for(const {msg,at} of this.bumps){
+    if(playing&&p&&!p.riding&&!p.fair)for(const {msg,at} of this.bumps){
       const peer=this.peers.get(msg.peer)
       if(!peer||now-at>=350||msg.peerLife!==undefined&&msg.peerLife!==peer.samples.at(-1)?.s.life)continue
       const cars=!msg.walking&&!msg.otherWalking
@@ -344,7 +359,7 @@ export class Online{
     }
     if(p?.passenger)p.passengerOutfit=this.peers.get(p.passenger)?.outfit
     if(p?.riding&&this.lastOutfit===p.outfit)return
-    const interval=this.peers.size?100:p?.taxi?250:1000
+    const interval=this.peers.size||p?.racing?100:p?.taxi?250:1000
     if(now-this.lastChecked+.01>=interval&&p)this.broadcast(p,playing,now)
   }
   draw(actors,camera,player){
@@ -354,13 +369,17 @@ export class Online{
       const d=Math.hypot(p.x-player.x,p.z-player.z)
       if(d>360)continue
       if(p.walking){
-        if(!p.riding)actors.person(p,0,d)
+        if(!p.riding&&!p.fair)actors.person(p,0,d)
         if(p.car){
           const range=Math.hypot(p.car.x-player.x,p.car.z-player.z)
           if(range<=360){actors.vehicle(p.car,false,range);drawWreck(actors,p.car,this.env.performance.now()/1000)}
         }
       }
-      else{actors.vehicle(p,false,d,true);drawWreck(actors,p,this.env.performance.now()/1000)}
+      else{
+        actors.vehicle(p,false,d,true)
+        if(p.delivery&&d<105)drawDeliveryBox(actors,p)
+        drawWreck(actors,p,this.env.performance.now()/1000)
+      }
     }
   }
 }

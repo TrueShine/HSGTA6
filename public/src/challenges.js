@@ -1,4 +1,5 @@
 import {TAXI_MS,TAXI_HOLD,TAXI_RADIUS,taxiStep,taxiTarget,atTaxiStop} from './taxi-course.js'
+import {RoadEvents,roadEvent,localGame,emptyRace,raceOrder,finishTime} from './road-events.js'
 import {registrationFor} from './registration.js'
 import {restoreBody} from './impact.js'
 import {distance,pose,TAU} from './math.js'
@@ -11,7 +12,8 @@ const clock=ms=>{
   return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
 }
 const colours=['#1f476b','#b42c35','#ecbd32','#205c4c','#f1ede4','#2a70ad','#666477','#12161d','#c58458','#728e99']
-export const gameName=mode=>mode==='tag'?'순찰차 술래잡기':mode==='solo'?'택시 연습':'화순 택시 대결'
+const titles={tag:'순찰차 술래잡기',taxi:'화순 택시 대결',solo:'택시 연습',shuffle:'랜덤 차량 레이스',race:'랜덤 차량 레이스',chicken:'하얀이집 치킨 배달'}
+export const gameName=mode=>titles[mode]||'미션 선택'
 export function raceGrid(tag,slot){
   // Keep the two events apart. The police start at the back of the straight.
   return tag?{x:slot===0?-88:-51+(slot-1)*12,z:947,heading:Math.PI/2,lift:0}:
@@ -32,16 +34,19 @@ export class Challenges{
   constructor(game){
     this.game=game;this.net=game.online;this.mode='';this.pending=''
     this.tag={players:[],it:'',immuneMs:0};this.taxi={players:[],phase:'waiting',remainingMs:0}
+    this.shuffle=emptyRace()
+    this.events=new RoadEvents(this)
     this.net.onGames=m=>this.receive(m)
     this.net.tag=this.tag
     el('playTag').onclick=()=>this.choose('tag')
+    el('playShuffle').onclick=()=>this.choose('shuffle')
     el('playTaxi').onclick=()=>this.choose('taxi')
     el('stopMatch').onclick=()=>this.leave()
     this.panel()
   }
   get title(){return this.mode?gameName(this.mode):'미션 선택'}
   get cab(){return this.mode==='solo'||this.mode==='taxi'}
-  get held(){return this.mode==='tag'?!this.tag.it:this.mode==='taxi'&&this.taxi.phase!=='race'}
+  get held(){return this.events.active?this.events.held:this.mode==='tag'?!this.tag.it:this.mode==='taxi'&&this.taxi.phase!=='race'}
   panel(){
     const tagged=this.mode==='tag',taxi=this.mode==='taxi'
     write('playTag',tagged?'술래잡기 계속':'순찰차 술래잡기')
@@ -50,6 +55,18 @@ export class Challenges{
     const phase=this.taxi.phase
     write('taxiCount',this.taxi.players.length+'명 · '+(phase==='finish'?'결과 발표':phase==='waiting'?'3분 경기':phase==='countdown'?'출발 준비':'운행 중'))
     el('playTaxi').toggleAttribute('disabled',phase==='finish'&&!taxi)
+    const race=this.shuffle,inRace=this.mode==='shuffle'
+    write('playShuffle',inRace?'레이스 계속':'랜덤 차량 레이스')
+    write('shuffleCount',race.players.length+'명 · '+({waiting:'2명부터',countdown:'출발 준비',race:'주행 중',finish:'결과 발표'})[race.phase])
+    el('playShuffle').toggleAttribute('disabled',!inRace&&['race','finish'].includes(race.phase))
+    const board=el('raceStandings')
+    board.replaceChildren();board.hidden=!race.players.length
+    for(const p of raceOrder(race.players)){
+      const row=document.createElement('li'),name=document.createElement('span'),score=document.createElement('strong')
+      name.textContent=p.rank+'위  '+p.name
+      score.textContent=p.elapsedMs==null?p.step+'개 통과':finishTime(p.elapsedMs)
+      row.append(name,score);board.append(row)
+    }
     el('stopMatch').hidden=!this.mode
     const list=el('standings')
     const results=this.finalBoard||this.taxi.players
@@ -66,7 +83,9 @@ export class Challenges{
     if(this.pending){const mode=this.pending;this.pending='';this.choose(mode)}
   }
   disconnected(){
-    if(this.mode&&this.mode!=='solo')this.restore()
+    this.leaving=false
+    if(this.mode&&!localGame(this.mode))this.restore()
+    this.shuffle=emptyRace()
     this.tag=this.net.tag={players:[],it:'',immuneMs:0}
     this.taxi={players:[],phase:'waiting',remainingMs:0};this.finalBoard=null
     this.panel()
@@ -78,15 +97,24 @@ export class Challenges{
   }
   choose(mode){
     const g=this.game
+    if(g.player.fair||g.player.passenger){this.closeMenus();g.ui.toast(g.player.fair?'놀이기구에서 내린 후 참가하세요':'동승자가 내린 후 참가하세요');return}
     if(g.player.riding||g.rides?.pending){this.closeMenus();g.ui.toast('동승을 끝내고 참가하세요');return}
-    if(mode!=='solo'&&!this.net.id){
+    if(!localGame(mode)&&!this.net.id){
       this.pending=mode;g.lobby.open();return
     }
     this.closeMenus()
     if(mode==='taxi'&&this.taxi.phase==='finish'&&mode!==this.mode){
       g.ui.toast('택시 경기 결과 발표 중 · 잠시 후 다시 참가해 주세요');return
     }
-    if(mode===this.mode&&mode!=='solo')return
+    if(mode===this.mode&&!localGame(mode))return
+    if(mode==='shuffle'&&['race','finish'].includes(this.shuffle.phase)){
+      g.ui.toast('레이스 진행 중 · 다음 출발을 기다려 주세요');return
+    }
+    if(mode==='race'||mode==='chicken'){
+      if(this.mode)this.leave()
+      this.begin(mode,0)
+      return
+    }
     if(mode==='solo'){
       if(this.mode)this.leave()
       this.begin('solo',0)
@@ -98,7 +126,10 @@ export class Challenges{
   }
   leave(){
     this.pending=''
-    if(this.mode&&this.mode!=='solo'&&this.net.id)this.net.send(JSON.stringify({op:'play',mode:''}))
+    if(this.mode&&!localGame(this.mode)&&this.net.id){
+      this.leaving=true
+      if(!this.net.send(JSON.stringify({op:'play',mode:''}))){this.leaving=false;this.net.disconnect()}
+    }
     this.closeMenus()
     this.restore()
   }
@@ -121,8 +152,8 @@ export class Challenges{
     g.lobby.staggerUntil=0;g.journey.clear();g.patrol.reset();p.pursuit=null
     this.civilian=this.cab?'전남 31바 '+(2601+slot):registrationFor('sport')
     this.police=registrationFor('police')
-    this.car(false)
-    this.lineUp()
+    if(roadEvent(mode))this.events.begin(performance.now())
+    else{this.car(false);this.lineUp()}
     el('hud').classList.add('competing')
     el('matchHUD').hidden=false
   }
@@ -147,6 +178,7 @@ export class Challenges{
   restore(){
     if(!this.mode)return
     const g=this.game,p=g.player
+    if(roadEvent(this.mode))this.events.clear()
     this.mode='';this.it=false;this.step=-1;this.stopAt=null
     g.journey.clear();g.patrol.reset()
     Object.assign(p,this.before,{taxi:false,tagIt:false,pursuit:g.patrol})
@@ -171,15 +203,30 @@ export class Challenges{
     const now=performance.now(),id=this.net.id
     const wasTag=this.tag.it,oldPhase=this.taxi.phase
     this.tag=this.net.tag=m.tag;this.taxi=m.taxi
+    this.shuffle=m.shuffle||emptyRace()
     if(m.taxi.phase!=='finish')this.finalBoard=null
     else this.finalBoard??=m.taxi.players
     const a=m.tag.players.findIndex(p=>p.id===id),b=m.taxi.players.findIndex(p=>p.id===id)
-    const mode=a>=0?'tag':b>=0?'taxi':''
+    const racer=this.shuffle.players.find(p=>p.id===id)
+    const mode=a>=0?'tag':b>=0?'taxi':racer?'shuffle':''
+    // The room may send a last standings packet before acknowledging a leave.
+    // It must not replace a solo event selected in the meantime.
+    if(this.leaving&&mode){this.panel();return}
+    this.leaving=false
     if(!mode){
-      if(this.mode&&this.mode!=='solo')this.restore()
+      if(this.mode==='shuffle'&&this.events.finish){
+        const run=this.events.finish
+        this.events.complete({mode:'shuffle',success:run.elapsedMs!=null,elapsed:run.elapsedMs,step:run.step,
+          rank:run.rank,players:this.events.leaders,reason:'제한 시간이 끝났어요'})
+      }else if(this.mode&&!localGame(this.mode))this.restore()
       this.panel();return
     }
     const fresh=this.mode!==mode
+    if(racer){
+      if(fresh)this.begin(mode,racer.slot)
+      this.events.receive(this.shuffle,racer,now)
+      this.panel();return
+    }
     if(fresh)this.begin(mode,(a>=0?m.tag.players[a]:m.taxi.players[b]).slot??Math.max(a,b))
     const g=this.game
     if(mode==='tag'){
@@ -227,6 +274,7 @@ export class Challenges{
   }
   tick(now){
     if(!this.mode)return
+    if(this.events.active){this.events.tick(now);return}
     const g=this.game,p=g.player
     if(this.mode==='tag'){
       const tag=this.tag,it=tag.players.find(o=>o.id===tag.it)
@@ -270,10 +318,11 @@ export class Challenges{
   hud(title,detail){
     write('matchTitle',title);write('matchDetail',detail)
     const badge=el('matchHUD')
-    const role=this.cab?'taxi':this.it?'it':'runner'
+    const role=this.events.active?(this.mode==='chicken'?'chicken':'race'):this.cab?'taxi':this.it?'it':'runner'
     if(badge.dataset.role!==role)badge.dataset.role=role
   }
   draw(){
+    this.events.draw()
     const g=this.game,t=g.journey.target
     if(!this.cab||!t?.taxi||distance(g.player,t)>170)return
     const a=g.actors,pickup=this.step%2===0

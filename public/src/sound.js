@@ -234,7 +234,8 @@ export class Sound {
     const airborne=aircraft?Boolean(state.flight):flight&&flight.mode!=='ramp';
     const electric=!walking&&(ev||bus),combustion=!walking&&!electric;
     const voice=engineVoices[type]||(Object.hasOwn(engines,type)?type:'sport');
-    const moving=walking?0:limit(speed/33,0,1.30);
+    const train=state.train;
+    const moving=train?level(train.speed/31):walking?0:limit(speed/33,0,1.30);
     const slide=walking||airborne?0:level(state.skid)*Math.min(1,speed/4.2);
     if (type!==this.vehicle) {
       this.vehicle=type; this.gear=0; this.shift=0;
@@ -287,6 +288,20 @@ export class Sound {
         timeConstant(layer.gain,0,now,.05);
     }
     if(!audible)return;
+    if(train){
+      // Tie clicks during the lift, then the front and rear axles passing
+      // the rail joints. Drive the sound by distance, not the render rate.
+      const chain=train.s>11 && train.s<146;
+      const joint=Math.floor(train.s/(chain?.84:4.35));
+      if(train.speed>.75 && this.lastJoint!==joint){
+        if(chain)this.burst('bandpass',now,.067,.24,2600,720,1.35,this.master,.002);
+        else{
+          this.burst('lowpass',now,.10,.16+moving*.14,980,145,.82,this.master,.003);
+          this.burst('bandpass',now+.04,.075,.13+moving*.10,970,270,.84,this.master,.002);
+        }
+      }
+      this.lastJoint=joint;
+    }else this.lastJoint=null;
     if(flight)this.updateThrusters(flight,now);
     else this.fadeThrusters(now);
     const rotation=Math.min(ev?96:32,speed);
@@ -305,9 +320,9 @@ export class Sound {
     const nearby=(bus&&!walking?0:level(state.nearBus))*(walking?1:.48);
     timeConstant(this.nearby.source.frequency,166+nearby*81+3.2*Math.sin(this.phase*.9),now,.24);
     timeConstant(this.nearby.gain,.026*nearby*nearby,now,.19);
-    timeConstant(this.road.gain,airborne?0:moving**.70*(.075+.034*wet),now,airborne ? .04 : .16);
-    timeConstant(this.road.filter.frequency,270+730*moving+180*wet,now,.16);
-    timeConstant(this.wind.gain,.12*moving*moving,now,.18);
+    timeConstant(this.road.gain,airborne?0:moving**.70*(train?.16:.075+.034*wet),now,airborne ? .04 : .16);
+    timeConstant(this.road.filter.frequency,train?140+310*moving:270+730*moving+180*wet,now,.16);
+    timeConstant(this.wind.gain,(train?.23:.12)*moving*moving,now,.18);
     timeConstant(this.wind.filter.frequency,370+620*moving,now,.17);
     timeConstant(this.rain.gain,wet*(walking?.14:.080),now,.29);
     timeConstant(this.rain.filter.frequency,walking?1410:890,now,.19);

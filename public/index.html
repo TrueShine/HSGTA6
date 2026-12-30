@@ -15,6 +15,7 @@
 <div id="rain"></div>
 <div id="hud">
   <div class="shade"></div>
+  <ol id="chatRecent" aria-live="polite"></ol>
   <div id="nameTags" aria-hidden="true"></div>
   <div id="location">
     <span class="brand" aria-hidden="true"><svg viewBox="0 0 54 39"><path d="M0 33 20 2h11L11 33zm19 0L35 9h10L29 33zm16 0 11-17 7 17Z"/></svg></span>
@@ -29,6 +30,7 @@
   </div>
   <div id="comms">
     <span id="selfName" hidden></span>
+    <button id="chatButton" data-action="chat" aria-label="전체 채팅" aria-keyshortcuts="Enter" title="전체 채팅 (Enter)" hidden><span data-icon="chat"></span><b>채팅</b><small id="chatUnread" hidden></small></button>
     <button id="micQuick" data-action="mic" hidden><span data-icon="mic"></span><b id="micLabel">음성 대화</b></button>
     <button id="roofToggle" data-action="canopy" aria-keyshortcuts="O" title="정차 후 지붕 열기 또는 닫기 (O)" hidden><span id="roofLabel">지붕 닫기</span></button>
     <button id="siren" data-action="horn" hidden><span data-icon="siren"></span>사이렌</button>
@@ -52,8 +54,21 @@
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4v6h6M3.8 10A8.4 8.4 0 1 1 5 17"/></svg>
     </button>
   </section>
+  <div id="eventCount" hidden></div>
+  <section id="fairTickets" aria-label="별빛랜드 놀이기구 선택" hidden>
+    <button data-action="ride-wheel"><kbd>1</kbd>대관람차</button>
+    <button data-action="ride-carousel"><kbd>2</kbd>회전목마</button>
+    <button data-action="ride-ship"><kbd>3</kbd>바이킹</button>
+    <button data-action="ride-dragon"><kbd>4</kbd>청룡열차</button>
+    <button data-action="fairCar" id="fairCar" hidden>내 차로</button>
+  </section>
+  <section id="fairRide" hidden>
+    <div><strong id="fairName"></strong><span id="fairLeft"></span><i><i id="fairTime"></i></i></div>
+    <button data-action="camera"><kbd>C</kbd><span id="fairView">1인칭</span></button>
+    <button data-action="leaveFair"><kbd>F</kbd>내리기</button>
+  </section>
   <button id="matchHUD" data-action="missions" aria-label="대결 현황과 종료" hidden>
-    <strong id="matchTitle"></strong><span id="matchDetail"></span>
+    <strong id="matchTitle"></strong><span id="matchDetail"></span><i id="eventMeter" hidden><i id="eventFill"></i></i>
   </button>
   <div id="stageInvites" role="group" aria-label="시연장 코스" hidden>
     <button id="showInvite" data-action="show"><span data-icon="bolt"></span>로드스터 시연장<kbd>Z</kbd></button>
@@ -195,12 +210,15 @@
   <div id="inRoom" hidden>
     <div class="roomLine"><strong>함께 놀기</strong><span>2–10명</span></div>
     <div class="matchButtons">
+      <div><button id="playShuffle">랜덤 차량 레이스</button><small id="shuffleCount"></small></div>
       <div><button id="playTag">순찰차 술래잡기</button><small id="tagCount"></small></div>
       <div><button id="playTaxi">화순 택시 대결</button><small id="taxiCount"></small></div>
     </div>
-    <ol id="standings" hidden></ol>
+    <ol id="raceStandings" aria-label="레이스 순위" hidden></ol>
+    <ol id="standings" aria-label="택시 순위" hidden></ol>
     <button id="stopMatch" hidden>대결 나가기</button>
-    <p id="gameHelp">순찰차에 부딪치면 술래가 됩니다. 택시 대결은 3분간 운행 수입을 겨룹니다. 참가하면 출발선으로 이동합니다.</p>
+    <p id="gameHelp">레이스는 게이트마다 차가 바뀝니다. 술래잡기는 차량 태그, 택시 대결은 3분간 운행 수입으로 겨룹니다.</p>
+    <button id="lobbyChat"><span data-icon="chat"></span> 전체 채팅 열기</button>
     <div class="roomLine"><strong>음성 대화</strong><span id="voiceState" role="status"></span></div>
     <p id="voiceHelp">마이크를 켜면 참여자끼리 직접 연결되며 서로의 IP 주소가 노출될 수 있습니다. 게임 서버는 음성을 녹음하지 않습니다.</p>
     <div class="roomActions">
@@ -213,6 +231,20 @@
     <div id="driverList"></div>
     <div class="roomFoot"><button id="leaveRoom">온라인 나가기</button><button id="backToGame">주행하기 <span data-icon="go"></span></button></div>
   </div>
+</dialog>
+<dialog id="chatRoom" aria-labelledby="chatTitle">
+  <div class="chatHead"><h2 id="chatTitle">전체 채팅 <small id="chatCount"></small></h2>
+    <button type="button" id="chatToggle" aria-pressed="true">미리보기 켜짐</button>
+    <button type="button" id="chatClose" aria-label="채팅 닫기"><span data-icon="close"></span></button>
+  </div>
+  <p>같은 방에 있는 모두에게 보입니다. 방을 나가면 내 채팅 내역이 사라집니다.</p>
+  <ol id="chatLog" role="log" aria-live="polite" aria-label="대화 내용"></ol>
+  <div id="quickChat" aria-label="빠른 채팅"><button>출발!</button><button>어디야?</button><button>같이 타자</button><button>ㅋㅋㅋ</button><button>한 판 더!</button></div>
+  <form id="chatForm">
+    <input type="text" id="chatField" aria-label="채팅 메시지" autocomplete="off" maxlength="200" placeholder="메시지 입력" enterkeyhint="send">
+    <button type="submit" id="chatSend">전송</button>
+  </form>
+  <div class="chatFoot"><span id="chatIssue" role="status"></span><span id="chatSize"></span></div>
 </dialog>
 <noscript>이 게임은 JavaScript와 WebGL 2가 필요합니다.</noscript>
 <script type="module" src="/src/main.js"></script>

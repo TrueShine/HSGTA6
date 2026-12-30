@@ -1,4 +1,5 @@
 // One public room. High-rate state travels only between nearby drivers.
+import {chatText} from './chat-text.js'
 import {bodies} from './bodies.js'
 export const LIMIT=10,visibleLimit=LIMIT-1,range=320,idleMs=120000
 const modes=new Set(['cruise','landing','stunt','ramp','loop','park','fall','sink'])
@@ -38,13 +39,20 @@ function signal(m){
   }
   return {op:'signal',to,candidate}
 }
+const chatHeader=/^\s*\{\s*"op"\s*:\s*"chat"\s*[,}]/
 export function readMessage(data){
-  if(typeof data!=='string'||data.length>20000)return null
+  if(typeof data!=='string')return null
+  // Reject an oversized client chat without decoding its body or dropping the driver.
+  if(data.length>20000)return chatHeader.test(data.slice(0,160))?{op:'chat',text:''}:null
   let m
-  try{m=JSON.parse(data)}catch{return null}
+  try{m=JSON.parse(data)}catch{return chatHeader.test(data.slice(0,160))?{op:'chat',text:''}:null}
+  if(m?.op==='chat'){
+    const text=data.length<=1400?chatText(m.text):''
+    return {op:'chat',text:[...text].length<=100?text:''}
+  }
   if(m?.op==='signal')return signal(m)
   if(data.length>1400)return null
-  if(m?.op==='play')return ['tag','taxi',''].includes(m.mode)?{op:'play',mode:m.mode}:null
+  if(m?.op==='play')return ['tag','taxi','shuffle',''].includes(m.mode)?{op:'play',mode:m.mode}:null
   if(m?.op==='voice')return typeof m.on==='boolean'?{op:'voice',on:m.on}:null
   if(m?.op==='ping')return {op:'ping'}
   if(m?.op==='unride')return {op:'unride'}
@@ -95,6 +103,22 @@ export function readMessage(data){
   }
   if(v.type!==undefined&&(typeof v.type!=='string'||!Object.hasOwn(bodies,v.type)))return null
   state.type=v.type||'sport'
+  if(v.fair!==undefined){
+    if(!v.walking||!Number.isInteger(v.fair)||v.fair<1||v.fair>4)return null
+    state.fair=v.fair;state.solid=false
+  }
+  if(v.fairSlot!==undefined){
+    if(!state.fair||!Number.isInteger(v.fairSlot)||v.fairSlot<0||v.fairSlot>=[0,24,10,10,12][state.fair])return null
+    state.fairSlot=v.fairSlot
+  }
+  if(v.fairStart!==undefined){
+    if(state.fair!==4||!Number.isSafeInteger(v.fairStart)||v.fairStart<=0)return null
+    state.fairStart=v.fairStart
+  }
+  if(v.delivery!==undefined){
+    if(typeof v.delivery!=='boolean'||v.delivery&&state.type!=='rexton')return null
+    if(v.delivery)state.delivery=true
+  }
   if(v.color!==undefined&&(typeof v.color!=='string'||!/^#[\da-f]{6}$/i.test(v.color)))return null
   state.color=v.color||'#12161d'
   if(v.registration&&typeof v.registration==='string'&&/^[가-힣\d ]{1,15}$/.test(v.registration))state.registration=v.registration

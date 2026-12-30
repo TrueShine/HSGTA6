@@ -970,3 +970,130 @@ body:has(#hud.riding) #menu nav :is([data-tab="garage"],[data-tab="missions"]){d
 @media(max-height:540px) and (orientation:landscape){
   .touchControls #parkTrick{right:calc(var(--pad) + 135px + env(safe-area-inset-right));bottom:calc(84px + env(safe-area-inset-bottom))}
 }
+
+/* Drive events and ride controls */
+.eventShelf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:16px 0}
+.eventCard,.eventSummary{--event:#74f2e4;position:relative;overflow:hidden;isolation:isolate;background:linear-gradient(122deg,#12313b 10%,#1a4d56);border-radius:15px}
+.chicken{--event:#ffd17c;background:linear-gradient(122deg,#392327,#733826)}
+.fair{--event:#d2c7ff;background:linear-gradient(122deg,#262543,#3b376c)}
+.eventCard{padding:20px 16px 16px;display:flex;flex-direction:column;gap:9px;align-items:flex-start}
+.eventCard .eventArt{position:absolute;right:9px;top:8px;width:39%;z-index:-1;max-height:64px}
+.eventCard small{color:var(--event);font-size:13px;min-height:40px}
+#pane .eventCard h3{font-size:clamp(18px,1.55vw,22px)}
+#pane .eventCard p{color:#e2e9f2;font-size:13px;line-height:1.55;margin:0 0 5px;flex:1}
+.eventCard>div{display:flex;flex-wrap:wrap;gap:6px}
+#pane .eventCard .btn{font-size:13px;min-height:40px;padding:7px 12px}
+#pane .eventCard .btn.primary{background:var(--event);color:var(--ink);border-color:transparent}
+.eventSummary{padding:26px;min-height:260px}
+.eventSummary .eventArt{position:absolute;right:5%;top:12%;width:36%;max-height:185px;z-index:-1}
+.eventSummary>strong{color:var(--event);font:italic 800 clamp(36px,5vw,62px) Barlow,Pretendard,sans-serif}
+.eventSummary>b{font-size:14px;color:var(--event)}
+#pane .eventSummary p{color:#fff}
+.eventRanks,#raceStandings{list-style:none;margin:8px 0;padding:0}
+.eventRanks li,#raceStandings li{display:flex;justify-content:space-between;max-width:380px;font-size:14px;padding:5px 0}
+#raceStandings li:first-child{color:#72ede3}
+#matchHUD[data-role=chicken] strong{color:#ffce6a}
+#matchHUD[data-role=race] strong{color:#72ede3}
+#matchHUD span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#eventMeter,#fairRide i{display:block;border-radius:4px;height:4px;background:#ffffff36;overflow:hidden}
+#eventMeter{margin-top:4px}
+#eventMeter i,#fairRide i i{display:block;transform-origin:left;background:#72ede3;height:100%;transition:transform .18s}
+#matchHUD[data-role=chicken] #eventMeter i{background:#ffc869}
+#eventCount{position:absolute;top:28%;width:100%;text-align:center;color:var(--lime);font:italic 800 clamp(76px,10vw,135px)/1 Barlow,sans-serif;text-shadow:0 4px #19242d,0 2px 24px #0006}
+#room .matchButtons{grid-template-columns:repeat(3,minmax(0,1fr))}
+#room .matchButtons button{padding:8px 5px;font-size:13px;word-break:keep-all;min-height:46px}
+#room #playShuffle{background:#76eee4;color:#122730}
+#fairTickets,#fairRide{position:absolute;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:5px;border-radius:18px;padding:6px;background:#0c1725ed;border:1px solid #ffffff32;box-shadow:0 5px 25px #07142533;white-space:nowrap;max-width:96vw}
+#fairTickets{top:calc(var(--pad) + env(safe-area-inset-top))}
+#fairRide{bottom:calc(var(--pad) + env(safe-area-inset-bottom))}
+#fairTickets button,#fairRide button{display:flex;gap:6px;align-items:center;justify-content:center;font-size:14px;border-radius:12px;padding:12px 10px;min-height:44px;background:#ffffff12}
+#fairTickets [data-action=ride-dragon],#fairRide [data-action=leaveFair]{background:#8de9da;color:#102330}
+#fairRide [data-action=leaveFair] kbd,#fairTickets [data-action=ride-dragon] kbd{color:inherit;background:#eafff34f;border-color:#16303b52}
+#fairRide>div{padding:0 12px;min-width:170px;display:grid;grid-template-columns:1fr auto;gap:6px 14px;font-size:15px}
+#fairRide i{grid-column:1/-1}
+#fairLeft{color:#a6f6da;font-variant-numeric:tabular-nums}
+#hud.fairRider :is(.touch,#speed,#radar,#missions,.shortcuts,#flag,#boarding,#roofToggle,#rareCar,#rarePin,#training,#driftReadout,#siren){display:none!important}
+#hud:has(#fairTickets:not([hidden])) #flag{display:none}
+@media(max-width:1120px){
+  #fairTickets{top:calc(132px + env(safe-area-inset-top))}
+}
+@media(max-width:830px){
+  .eventShelf{grid-template-columns:1fr 1fr}
+  .eventCard.fair{grid-column:1/-1}
+  #fairTickets{top:calc(115px + env(safe-area-inset-top))}
+  #fairTickets kbd,#fairRide kbd{display:none}
+}
+@media(max-width:660px){
+  .eventShelf{grid-template-columns:1fr;gap:9px}
+  .eventCard{padding:14px;gap:7px}
+  .eventCard small{min-height:0;font-size:12px}
+  .eventCard .eventArt{width:85px}
+  #pane .eventCard p{font-size:13px;max-width:94%}
+  .eventSummary{padding:18px}
+  .eventSummary .eventArt{position:static;width:115px;display:block;margin-bottom:12px}
+  #fairTickets,#fairRide{gap:3px;padding:4px;border-radius:13px}
+  #fairTickets button,#fairRide button{font-size:12px;min-height:39px;padding:8px}
+  #fairRide>div{font-size:13px;padding:0 6px;min-width:125px}
+  #hud:has(#fairTickets:not([hidden])) #toast{top:calc(170px + env(safe-area-inset-top))}
+  #hud.competing #nav{top:calc(142px + env(safe-area-inset-top))}
+  #hud.competing #toast{top:calc(198px + env(safe-area-inset-top))}
+}
+@media(max-width:385px){#fairTickets button{padding:6px;font-size:11px}}
+@media(max-height:510px) and (orientation:landscape){
+  #fairTickets{top:calc(59px + env(safe-area-inset-top))}
+  #fairTickets kbd{display:none}
+  #fairTickets button{font-size:12px;padding:7px;min-height:33px}
+  #fairRide{bottom:calc(18px + env(safe-area-inset-bottom))}
+  #hud.competing #nav{top:calc(59px + env(safe-area-inset-top))}
+  #hud.competing #toast{top:calc(112px + env(safe-area-inset-top))}
+}
+
+/* Session-only room chat, short driving previews and speech over name tags. */
+#chatButton{position:relative}
+#chatUnread{position:absolute;top:-5px;right:-5px;padding:3px 5px;border-radius:9px;color:#14212a;background:var(--lime);font:800 11px/1 Pretendard,sans-serif}
+#room #lobbyChat{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:-6px 0 18px;background:#253945;color:#cdf5fa}
+#chatRoom{width:min(424px,94vw);max-height:min(620px,92dvh);height:535px;margin:auto;background:#10212bf7;color:#f4f8fa;padding:18px;border:1px solid #7994ad50;border-radius:22px;box-shadow:0 20px 70px #040b1670;overflow:hidden}
+#chatRoom[open]{display:flex;flex-direction:column;gap:10px}
+#chatRoom::backdrop{background:#05121d4d;backdrop-filter:blur(2px)}
+.chatHead,.chatFoot,#chatForm,#quickChat,#chatRoom h2{display:flex;align-items:center;gap:8px}
+#chatRoom h2{font-size:21px;letter-spacing:-.6px;margin:0;margin-right:auto}
+#chatRoom h2 small{font-size:13px;color:var(--lime)}
+#chatClose{width:36px;height:36px;background:#ffffff12;border-radius:50%;display:grid;place-items:center}
+#chatRoom p,#chatToggle,.chatFoot{margin:0;font-size:12px;line-height:1.5;color:#a9bfcc;word-break:keep-all}
+#chatToggle[aria-pressed=true]{color:#82eadd}
+#chatLog,#chatRecent{padding:0;margin:0;list-style:none}
+#chatLog{flex:1;min-height:50px;overflow:auto;overscroll-behavior:contain;user-select:text;padding:9px 2px;border-block:1px solid #7a8d9b3d}
+#chatLog:empty{display:grid;place-items:center}
+#chatLog:empty:before{content:'첫 메시지를 보내 보세요';font-size:14px;color:#98adbb}
+#chatLog li,#chatRecent li{display:flex;align-items:baseline;gap:10px;line-height:1.48;font-size:15px;padding:6px}
+#chatLog li strong,#chatRecent li strong{flex:none;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:#8be7fd}
+#chatLog li.mine strong,#chatRecent li.mine strong{color:var(--lime)}
+#chatLog li span{overflow-wrap:anywhere}
+#quickChat{flex-wrap:wrap;gap:5px}
+#quickChat button{background:#243943;border:1px solid #ffffff19;border-radius:12px;padding:9px;font-size:13px}
+#chatField{border:1px solid #88a9bc55;background:#0b151e;color:#fff;border-radius:11px;font:600 16px Pretendard,sans-serif;padding:12px;min-width:0;flex:1;user-select:text;touch-action:manipulation}
+#chatField:focus{outline:1px solid var(--lime)}
+#chatSend{padding:13px 17px;font-size:15px;background:var(--lime);color:#11212a;border-radius:11px}
+#chatSend:disabled{opacity:.5}
+.chatFoot{justify-content:space-between;font-variant-numeric:tabular-nums}
+#chatIssue{color:#ffad85}
+#chatRecent{position:absolute;right:calc(var(--pad) + env(safe-area-inset-right));top:calc(var(--pad) + 104px + env(safe-area-inset-top));display:grid;justify-items:end;gap:4px;max-width:30vw}
+#chatRecent li{padding:6px 11px;background:#0d1a25e8;border-radius:10px;max-width:100%;min-width:0;font-size:13px;animation:chatFade 6s both}
+#chatRecent li span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+@keyframes chatFade{0%{opacity:0}4%,85%{opacity:1}100%{opacity:0}}
+#nameTags em{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);width:max-content;max-width:min(224px,70vw);font:700 14px/1.4 Pretendard,sans-serif;background:#f6fbff;color:#0c2231;border-radius:14px;padding:7px 12px;white-space:normal;overflow-wrap:anywhere;filter:drop-shadow(0 3px 4px #0004);text-align:center}
+#nameTags em::after{content:'';position:absolute;top:calc(100% - 1px);left:calc(50% - 6px);width:13px;height:8px;background:inherit;clip-path:polygon(0 0,100% 0,50% 100%)}
+#nameTags .self em{background:#e1fc99}
+@media(max-width:780px),(any-pointer:coarse){
+  #chatButton b{display:none}
+  #comms #chatButton{padding:0;width:34px;justify-content:center}
+  #chatRecent{top:calc(105px + env(safe-area-inset-top));max-width:45vw}
+  #hud.competing #chatRecent{top:calc(205px + env(safe-area-inset-top))}
+  #hud:has(#fairTickets:not([hidden])) #chatRecent{top:calc(172px + env(safe-area-inset-top))}
+  #nameTags em{font-size:13px}
+}
+@media(max-width:450px),(max-height:520px){
+  #chatRoom{padding:12px;gap:6px}
+  #quickChat button{padding:8px;font-size:12px}
+}
+@media(max-height:400px){#chatRoom p,.chatFoot:has(#chatIssue:empty){display:none}#chatRoom[open]{gap:5px}}

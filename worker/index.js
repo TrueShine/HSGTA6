@@ -79,7 +79,7 @@ export class DriveRoom {
     this.ctx.acceptWebSocket(socket)
     this.members.set(socket,m)
     socket.serializeAttachment(m)
-    send(socket,JSON.stringify({op:'hello',id:m.id,name,count:this.members.size,limit:LIMIT,names:this.roster(),peers:[]}))
+    send(socket,JSON.stringify({op:'hello',id:m.id,name,serverTime:now,count:this.members.size,limit:LIMIT,names:this.roster(),peers:[]}))
     if([...this.members.values()].some(o=>o.play)){
       if(now>=this.games.deadline)this.games.sync(now)
       send(socket,JSON.stringify(this.games.view(now)))
@@ -104,6 +104,23 @@ export class DriveRoom {
       for(const peer of newcomers)send(socket,JSON.stringify(presence(peer)))
       m.links=ids;socket.serializeAttachment(m)
     }
+  }
+  chat(socket,m,text,now){
+    const available=Math.min(4,(m.chatTokens??4)+Math.max(0,now-(m.chatAt??now))/1000)
+    if(available<1){
+      if(now>=(m.nextChatWarning??0)){
+        send(socket,'{"op":"chatError","reason":"slow"}')
+        m.nextChatWarning=now+1000;socket.serializeAttachment(m)
+      }
+      return
+    }
+    m.chatTokens=available-1;m.chatAt=now;m.last=now
+    if(text){
+      const message=JSON.stringify({op:'chat',id:m.id,name:m.name,text})
+      for(const peer of this.members.keys())send(peer,message)
+    }else send(socket,'{"op":"chatError","reason":"invalid"}')
+    // Only the allowance survives hibernation. Text is delivered to current occupants.
+    socket.serializeAttachment(m)
   }
   voiceRoster(){
     const members=[]
@@ -185,6 +202,10 @@ export class DriveRoom {
     const now=Date.now()
     if(now-m.last>=idleMs){socket.close(1001,'Idle');this.remove(socket);return}
     const msg=readMessage(data)
+    if(msg?.op==='chat'){
+      if(now>=this.games.deadline)this.games.sync(now)
+      this.chat(socket,m,msg.text,now);return
+    }
     // ICE gathering can produce many candidates for each of nine peers.
     // Give signaling its own bucket so a connection burst cannot starve driving.
     const rtc=msg?.op==='signal',key=rtc?'rtcTokens':'tokens',stamp=rtc?'rtcAt':'motionAt'
@@ -197,8 +218,10 @@ export class DriveRoom {
       m.voice=msg.on
       this.voiceRoster()
     }else if(msg.op==='play'){
-      if(msg.mode)this.seats.release(m,now)
-      this.games.select(m,msg.mode,now)
+      if(this.games.accepts(msg.mode)){
+        if(msg.mode)this.seats.release(m,now)
+        this.games.select(m,msg.mode,now)
+      }
     }else if(msg.op==='board')this.seats.board(socket,m,msg,now)
     else if(msg.op==='unride')this.seats.unride(socket,m,now)
     else if(msg.op==='signal')this.signal(m,msg)

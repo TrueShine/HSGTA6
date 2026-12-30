@@ -8,6 +8,8 @@ import {regularFleet} from './fleet.js'
 import {rocketBay,onRocketPad,lineup,policeBay} from './rocket-pad.js'
 import {field,fieldPlaces,onField} from './airfield.js'
 import {onPark} from './stunt-park.js'
+import {onFair} from './fair.js'
+import {nearDragon} from './dragon.js'
 
 const models=['sedan','morning','sport','truck','suv','sportage','rexton','compact',
   'sport','sportage','truck','morning','countryman','x5',...Object.keys(regularFleet),
@@ -462,7 +464,7 @@ export class Traffic {
       for(let i=-1;i<=1;i++){
         if(this.parked.length>=14)break
         const x=p.x+i*2.8,z=p.z,s=this.w.nearest(x,z,16)
-        if(onField(x,z,5)||onPark(x,z,4)||this.w.blocked(x,z,2.5)||s&&s.d<s.s.width*.5+1||distance(pos,{x,z})<7||
+        if(onField(x,z,5)||onPark(x,z,4)||onFair(x,z,5)||nearDragon(x,z,3)||this.w.blocked(x,z,2.5)||s&&s.d<s.s.width*.5+1||distance(pos,{x,z})<7||
           this.userParked.some(v=>distance(v,{x,z})<6)||rare&&!rare.path&&distance(rare,{x,z})<6)continue
         const type=pick(models,this.rnd)
         const color=randomPaint(type,(this.rnd()+this.paintOffset)%1)

@@ -58,3 +58,19 @@ test('diesels, motorcycle and three convertibles get their own engine families a
   for(let i=0;i<500;i++)silent.update({type:'m4c',speed:i/10,throttle:.2},1/30)
   assert.equal(silent.gear,7)
 })
+
+test('coaster wheels follow rail joints and the lift gives way to wind without starting the parked car',()=>{
+  const {s,run}=engine(),hits=[]
+  s.burst=(kind,...args)=>hits.push(kind)
+  const train=(pos,speed)=>run('sport',{walking:true,train:{s:pos,speed}},3)
+  train(0,0);assert.deepEqual(hits,[])
+  train(20,5.6);train(20.1,5.6)
+  assert.deepEqual(hits,['bandpass'])
+  const lift=s.wind.gain.value
+  train(210,31)
+  assert.deepEqual(hits,['bandpass','lowpass','bandpass'])
+  assert.ok(s.wind.gain.value>lift*5&&s.road.gain.value>.12)
+  assert.equal(s.motor.gain.value,0)
+  run('sport',{walking:true},4)
+  assert.equal(s.road.gain.value+s.wind.gain.value,0)
+})

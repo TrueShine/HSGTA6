@@ -1,6 +1,7 @@
 import {practiceLanes,practiceIndices,skidpad} from './practice.js'
 import {trainingLanes} from './airfield.js'
 import {parkRoads} from './stunt-park.js'
+import {fairRoads} from './fair.js'
 
 const names={bridge:'연습장 연결교',circuit:'강변 연습 서킷',access:'운전연습장 진입로',north:'정문 앞 연습 코스',entry:'강변 서킷 진입로',drift:'드리프트 연습장',return:'연결교 복귀로'}
 
@@ -19,7 +20,7 @@ export function outsidePracticeLots(index,path){
 
 // Keep private navigation independent of the graph used by buses and moving traffic.
 export function buildPracticeGraph(grid,addLine,site='circuit'){
-  const lanes=site==='airfield'?trainingLanes:site==='park'?parkRoads:practiceLanes
+  const lanes=site==='airfield'?trainingLanes:site==='park'?parkRoads:site==='fair'?fairRoads:practiceLanes
   const graph=[],junctions=new Map()
   const node=(x,z)=>{
     const key=x+','+z

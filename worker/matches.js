@@ -1,5 +1,7 @@
 import {TAXI_MS,taxiStep} from './taxi-course.js'
 
+import {shuffleEntry,shuffleView,syncShuffle,driveShuffle} from './shuffle.js'
+
 const countdownMs=5000,resultsMs=12000,immunityMs=3000
 const entrant=m=>({id:m.id,name:m.name,slot:m.play.slot})
 const activeCab=s=>s?.taxi===true&&s.type==='sport'&&!s.walking&&!s.flight&&!s.demo&&s.explosion==null
@@ -9,7 +11,7 @@ const freshRun=()=>({step:0,score:0,waiting:null})
 // Phase boundaries use absolute times, including after the room hibernates.
 export class RoomGames{
   constructor(members,send,arm){
-    this.members=members;this.send=send;this.arm=arm;this.deadline=Infinity
+    this.members=members;this.send=send;this.arm=arm;this.deadline=Infinity;this.taxiDeadline=Infinity
   }
   entrants(mode){
     return [...this.members.values()].filter(m=>m.play?.mode===mode).sort((a,b)=>a.play.order-b.play.order)
@@ -20,10 +22,10 @@ export class RoomGames{
   view(now){
     const tag=this.entrants('tag'),it=tag.find(m=>m.play.itAt!=null)
     const taxi=this.entrants('taxi'),game=taxi[0]?.play
-    return {op:'games',tag:{players:tag.map(entrant),it:it?.id||'',
+    return {op:'games',shuffle:shuffleView(this.entrants('shuffle'),now),tag:{players:tag.map(entrant),it:it?.id||'',
       immuneMs:it?Math.max(0,it.play.itAt+immunityMs-now):0},
       taxi:{players:taxi.map(m=>({...entrant(m),step:m.play.run.step,score:m.play.run.score,rank:m.play.rank})),
-        phase:game?.phase||'waiting',remainingMs:Number.isFinite(this.deadline)?Math.max(0,this.deadline-now):0}}
+        phase:game?.phase||'waiting',remainingMs:Number.isFinite(this.taxiDeadline)?Math.max(0,this.taxiDeadline-now):0}}
   }
   announce(now){
     const message=JSON.stringify(this.view(now))
@@ -52,12 +54,20 @@ export class RoomGames{
         m.play.start=start;m.play.phase=phase;m.play.run.waiting=null;this.save(m);changed=true
       }
     }
+    this.taxiDeadline=deadline
+    const shuffle=syncShuffle(this.entrants('shuffle'),now,m=>this.save(m))
+    deadline=Math.min(deadline,shuffle.deadline)
+    changed=changed||shuffle.changed
     if(deadline!==this.deadline){this.deadline=deadline;this.arm()}
     if(changed)this.announce(now)
   }
+  accepts(mode){
+    if(mode==='taxi')return this.entrants(mode)[0]?.play.phase!=='finish'
+    if(mode==='shuffle')return !['race','finish'].includes(this.entrants(mode)[0]?.play.phase)
+    return true
+  }
   select(m,mode,now){
     if((m.play?.mode||'')===mode)return
-    if(mode==='taxi'&&this.entrants('taxi')[0]?.play.phase==='finish')return
     const order=1+Math.max(0,...[...this.members.values()].map(o=>o.play?.order||0))
     if(!mode)delete m.play
     else{
@@ -65,7 +75,8 @@ export class RoomGames{
       const used=new Set(this.entrants(mode).map(o=>o.play.slot))
       let slot=0
       while(used.has(slot))slot++
-      m.play=mode==='tag'?{mode,order,slot,itAt:null}:{mode,order,slot,start:null,phase:'waiting',run:freshRun()}
+      if(mode==='shuffle')m.play=shuffleEntry(slot,order,this.entrants(mode))
+      else m.play=mode==='tag'?{mode,order,slot,itAt:null}:{mode,order,slot,start:null,phase:'waiting',run:freshRun()}
     }
     this.save(m);this.sync(now,true)
   }
@@ -79,6 +90,11 @@ export class RoomGames{
   }
   drive(m,prev,next,now){
     const game=m.play
+    if(game?.mode==='shuffle'){
+      const racers=this.entrants('shuffle')
+      if(driveShuffle(m,prev,next,now,racers,racer=>this.save(racer)))this.sync(now,true)
+      return
+    }
     if(game?.mode!=='taxi'||game.phase!=='race')return
     const run=game.run,previous=game.seenAt
     game.seenAt=now

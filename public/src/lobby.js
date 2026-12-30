@@ -2,6 +2,8 @@ import {Online,onlineNames,onlineNickname} from './online.js'
 import {Voice} from './voice.js'
 import {loopGates} from './rocket-pad.js'
 import {onPark} from './stunt-park.js'
+import {gameName} from './challenges.js'
+import {onFair} from './fair.js'
 import {specs} from './actors.js'
 import {distance,screenPoint} from './math.js'
 
@@ -27,7 +29,7 @@ export function staggerSpawn(player,online,returning=false){
   const gap=p=>((specs[p.type]?.length||5)+(specs[player.type]?.length||5))*.5+1.25
   if(!near.some(p=>online.names.indexOf(p.name)<me&&distance(p,player)<gap(p)))return false
   // The loop's launch straight is inside the circuit, away from mapped streets.
-  const gate=loopGates.some(g=>distance(player,g.start)<.3)||onPark(player.x,player.z)
+  const gate=loopGates.some(g=>distance(player,g.start)<.3)||onPark(player.x,player.z)||onFair(player.x,player.z)
   const offsets=gate?[-7,7,14,21,28,35,42,49,56]:[-8,8,-16,16,-24,24,-32,32,-40,40,-50,50]
   for(let i=0;i<offsets.length;i++){
     const d=offsets[((returning?0:me-1)+i)%offsets.length]
@@ -41,22 +43,31 @@ export function staggerSpawn(player,online,returning=false){
 }
 
 export function tagPoint(p,matrix){
-  const roof=p.walking?1.98+(p.jump||0):(specs[p.type]?.height||1.5)+.34
+  const roof=p.fair?1.43:p.walking?1.98+(p.jump||0):(specs[p.type]?.height||1.5)+.34
   const pos=screenPoint(matrix,p.x,p.y+roof,p.z)
   return pos.w>.35&&Math.abs(pos.x)<1&&Math.abs(pos.y)<1?pos:null
 }
 
 // Keep nearby name tags apart without forcing a DOM layout on every frame.
-export function tagSlot(px,py,name,placed,width,height){
-  const half=20+7*[...name].length,x=Math.min(width-half,Math.max(half,Math.round(px)))
-  const overlaps=y=>placed.find(t=>Math.abs(t.x-x)<t.half+half&&Math.abs(t.y-y)<31)
-  let y=Math.max(36,Math.round(py)),other
-  while((other=overlaps(y)))y=other.y-31
-  if(y<36){
-    y=36
-    while((other=overlaps(y)))y=other.y+31
+export function tagSlot(px,py,name,placed,width,height,speech=''){
+  const half=Math.min(width/2,Math.max(20+7*[...name].length,speech?Math.min(119,22+9*[...speech].length):0))
+  const size=speech?([...speech].length>21?111:93):31
+  const sx=Math.min(width-half,Math.max(half,Math.round(px)))
+  const sy=Math.min(height-4,Math.max(size+5,Math.round(py)))
+  // Try above and below the avatar, then use the adjacent columns on short screens.
+  const slot={x:sx,y:sy,half,size}
+  for(let n=0;n<=placed.length*2;n++){
+    const x=sx+Math.ceil(n/2)*(n%2?-1:1)*half*2
+    if(x<half||x>width-half)continue
+    const overlaps=y=>placed.find(t=>Math.abs(t.x-x)<t.half+half&&y>t.y-t.size&&y-size<t.y)
+    let y=sy,other
+    while((other=overlaps(y)))y=other.y-other.size
+    if(y<size+5){
+      y=size+5
+      while((other=overlaps(y)))y=other.y+size
+    }
+    if(y<=height-4){slot.x=x;slot.y=y;break}
   }
-  const slot={x,y:Math.min(height-4,y),half}
   placed.push(slot)
   return slot
 }
@@ -158,7 +169,7 @@ export class Lobby{
     el('joinRoom').hidden=live;el('inRoom').hidden=!live
     write('roomTitle',live?'화순읍 함께 주행':'닉네임을 정해 주세요')
     if(live){this.voiceStatus();this.game.games?.panel()}
-    else if(this.game.games?.pending)write('roomTitle',this.game.games.pending==='tag'?'순찰차 술래잡기':'화순 택시 대결')
+    else if(this.game.games?.pending)write('roomTitle',gameName(this.game.games.pending))
   }
   status(){
     const o=this.online,live=!!o.id
@@ -169,6 +180,7 @@ export class Lobby{
     el('roomCount').hidden=!live&&!o.wanted
     write('roomCount',live?String(o.count):'…')
     el('micQuick').hidden=!live
+    this.game.chat?.status()
     if(!live){el('selfName').hidden=true;this.clearTags();if(this.lastId)this.game.games?.disconnected()}
     if(this.dialog.open){
       this.panel();this.hint(o.state);this.buttons()
@@ -237,7 +249,7 @@ export class Lobby{
   update(p,dt){
     const o=this.online
     if(!o.id)return
-    if(this.staggerUntil>performance.now()){
+    if(!this.game.games?.mode&&this.staggerUntil>performance.now()){
       if(Math.abs(p.speed)>.1||p.walking)this.staggerUntil=0
       else if(staggerSpawn(p,o)){
         this.game.cam.snap(p);this.game.warp=true;this.staggerUntil=0
@@ -268,10 +280,16 @@ export class Lobby{
       }
       const it=o.tag?.it===id
       const display=it?'술래 · '+name:name
-      if(tag.textContent!==display)tag.textContent=display
+      if(tag.firstChild.nodeValue!==display)tag.firstChild.nodeValue=display
+      const speech=this.game.chat.bubble(id)
+      let balloon=tag.querySelector('em')
+      if(speech){
+        if(!balloon){balloon=document.createElement('em');tag.append(balloon)}
+        if(balloon.textContent!==speech)balloon.textContent=speech
+      }else if(balloon)balloon.remove()
       tag.classList.toggle('it',it)
       tag.classList.toggle('speaking',this.voice.speaking.has(id))
-      const {x,y}=tagSlot((pt.x+1)*innerWidth/2,(1-pt.y)*innerHeight/2,display,placed,innerWidth,innerHeight)
+      const {x,y}=tagSlot((pt.x+1)*innerWidth/2,(1-pt.y)*innerHeight/2,display,placed,innerWidth,innerHeight,speech)
       tag.style.transform='translate('+x+'px,'+y+'px) translate(-50%,-100%)'
       visible.add(id)
     }

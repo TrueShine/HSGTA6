@@ -4,6 +4,7 @@ import {practiceStart,driftStart,courseMission} from './practice.js'
 import {loopStart} from './loop.js'
 import {fieldPlaces} from './airfield.js'
 import {parkPlace} from './stunt-park.js'
+import {fair,fairPlace} from './fair.js'
 import {garagePreferences} from './tuning.js'
 import {buyeong505} from './apartments.js'
 
@@ -35,7 +36,7 @@ const PLACES=[
   ['east','수만리 양떼목장',127.012589,35.094433,1]
 ]
 
-export const landmarkViews={bu5:{x:1154,z:-296},bu505:buyeong505,nonghyup:{x:-215,z:797},lips105:{x:-156,z:705},hanyang:{x:-47,z:757},nanum:{x:-159,z:633},office:{x:585,z:-493}}
+export const landmarkViews={fair:fair.lookAt,bu5:{x:1154,z:-296},bu505:buyeong505,nonghyup:{x:-215,z:797},lips105:{x:-156,z:705},hanyang:{x:-47,z:757},nanum:{x:-159,z:633},office:{x:585,z:-493}}
 const sameLevel=(a,b)=>Math.abs((a.lift||0)-(b.lift||0))<2.6
 export const formatDistance=m=>m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km'
 export function clockText(s){
@@ -55,7 +56,7 @@ function destinations(w){
     {...practiceStart,real:practiceStart,id:'practice',name:'한양립스 운전연습장',road:'강변 연습 서킷'},
     {...loopStart,real:loopStart,id:'loop',name:'360° 수직 루프',road:'로드스터 시연장 남쪽',driveway:true},
     {...driftStart,real:driftStart,id:'drift',name:'원형 드리프트장',road:'한양립스 운전연습장'},
-    parkPlace,...fieldPlaces,
+    parkPlace,fairPlace,...fieldPlaces,
     {...westGate,real:westGate,id:'lips105',name:'한양립스 105동',road:'서쪽 출입구',roadIndex:635},
     {...storeEntrance,real:storeEntrance,id:'nonghyup',name:'화순농협 서부지점',road:'서양로 41',driveway:true},...places.slice(2)]
 }
@@ -203,8 +204,8 @@ export class Journey {
     this.nextRoute-=dt
     if(this.nextRoute<=0&&distance(this.lastRoute,player)>6)this.refresh()
     else this.measure()
-    // The room (or solo taxi timer) confirms passenger stops, including the final second.
-    if(this.target.taxi)return
+    // Dedicated games confirm their own stops, vehicle changes and finish times.
+    if(this.target.taxi||this.target.event)return
     const active=this.active
     const circuit=active?.id==='practice'
     const near=distance(player,this.target)<(circuit?9:this.target.driveway?8:active?.stop?13:active?17:21)&&sameLevel(player,this.target)

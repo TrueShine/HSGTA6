@@ -42,6 +42,7 @@ export class Driver {
     this.w=world;this.traffic=traffic;this.emit=emit
     this.cooldown=0;this.walking=false;this.car=null;this.jump=0
     this.outfit=0;this.strike=0;this.riding='';this.passenger=''
+    this.fair=0;this.fairSlot=0;this.fairStart=0;this.racing=false;this.delivery=false
     this.boost=1;this.odometer=0;this.steer=0;this.wheel=0;this.rearWheel=0
     this.canopy=0;this.canopyTarget=0;this.taxi=false;this.departed=false
     this.pursuit=null;this.damage=[];this.smoking=false;this.crush=0;this.ignition=0;this.wreck=null

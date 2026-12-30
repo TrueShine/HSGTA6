@@ -8,6 +8,12 @@ import {canTune,garagePreferences} from './tuning.js'
 import {registrationFor,platePreferences} from './registration.js'
 import {Lobby,staggerSpawn} from './lobby.js'
 import {Challenges} from './challenges.js'
+import {RoomChat} from './chat.js'
+import {attractions,FairVisit} from './fair-visit.js'
+import {fairPlace} from './fair.js'
+import {drawFair} from './fair-art.js'
+import {drawDragon} from './dragon-art.js'
+import {drawChicken} from './chicken-art.js'
 import {Patrol} from './patrol.js'
 import {Traffic} from './traffic.js'
 import {Discoveries} from './discoveries.js'
@@ -75,8 +81,14 @@ class Game {
     }
     this.ui.maps.online=this.online
     this.games=new Challenges(this)
+    this.chat=new RoomChat(this)
+    this.fair=new FairVisit(this)
     this.input=new Input(this.canvas,a=>this.action(a),
-      (dx,dy)=>{if(!this.paused)this.cam.drag(dx,dy,this.player.walking&&!this.player.riding)})
+      (dx,dy)=>{
+        if(this.paused)return
+        if(this.fair.active)this.fair.drag(dx,dy)
+        else this.cam.drag(dx,dy,this.player.walking&&!this.player.riding)
+      })
     this.canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();this.paused=true;bootError(new Error('그래픽 연결이 끊겼습니다. 다시 열어 주세요.'))})
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden){this.input.clear();this.sound.update({paused:true})}
@@ -96,7 +108,11 @@ class Game {
       Object.assign(this.player,garagePreferences.get(car))
       this.player.registration=platePreferences.get(car)??registrationFor(car,this.player.route)
     }
-    if(entry?.id==='stunt')this.startPark(stuntLanes.find(l=>l.key===params.get('lane')))
+    if(entry?.id==='fair'){
+      this.visit(entry)
+      const ride=attractions.find(r=>r.id===params.get('ride'))
+      if(ride)this.fair.board(ride)
+    }else if(entry?.id==='stunt')this.startPark(stuntLanes.find(l=>l.key===params.get('lane')))
     else if(entry&&'vehicle' in entry){
       const base=entry.id==='airfield'&&car==='helicopter'?fieldPlaces.find(p=>p.vehicle===car):entry
       this.visit(base)
@@ -112,7 +128,7 @@ class Game {
     else {this.ui.open('start');this.previewScene();this.lobby.check()}
     el('loading').hidden=true
     const play=params.get('play')
-    if(['tag','taxi','solo'].includes(play))this.games.choose(play)
+    if(['tag','taxi','solo','race','shuffle','chicken'].includes(play))this.games.choose(play)
     else if(params.get('online')==='1')this.lobby.open()
     else if(params.get('menu')==='wardrobe')this.ui.open('wardrobe')
     else if(params.get('menu')==='tuning'){this.ui.open('garage');this.ui.workshop(true)}
@@ -121,6 +137,7 @@ class Game {
   event(event,text){
     if(!this.ui)return
     const p=this.player
+    if(event==='impact')this.games?.events.impact(performance.now())
     if(['reset','travel','start','change','door','recovered'].includes(event)){
       this.cam.snap(p);this.warp=true
       if(event==='door')this.ui.updateControls()
@@ -129,7 +146,7 @@ class Game {
       const view=this.journey.lookAt
       this.cam.mode=0
       this.cam.yaw=Math.atan2(view.x-p.x,p.z-view.z)
-      this.cam.up=view===landmarkViews.bu5||view===landmarkViews.bu505?-.253:-.165
+      this.cam.up=view===landmarkViews.fair?-.1:view===landmarkViews.bu5||view===landmarkViews.bu505?-.253:-.165
       this.cam.dragTime=Infinity
     }
     if(event==='start'&&this.journey.active?.weather!==undefined){
@@ -237,9 +254,11 @@ class Game {
   }
   action(a){
     const u=this.ui,p=this.player,j=this.journey
+    if(a==='chat'){this.chat.open();return}
+    if(this.chat.dialog.open)return
     if(a==='room'){this.lobby.open();return}
     if(a==='mic'){this.lobby.quick();return}
-    if(this.lobby.dialog.open)return
+    if(this.lobby.dialog.open||this.fair.action(a))return
     if(this.rides.pending&&!['pause','resume','map','wardrobe','sound','quality','weather','fullscreen'].includes(a))return
     if(p.riding){
       if(a==='interact'&&!this.paused){this.rides.interact(null);return}
@@ -255,6 +274,12 @@ class Game {
         return
       }
     }
+    if(a==='visitFair'&&!this.games.mode){
+      this.visit(fairPlace);u.close();return
+    }
+    if(a==='race'||a==='chicken'||a==='shuffle'){
+      this.games.choose(a);return
+    }
     if(a==='joinTag'||a==='joinTaxi'||a==='soloTaxi'){
       this.games.choose(a==='joinTag'?'tag':a==='joinTaxi'?'taxi':'solo');return
     }
@@ -262,6 +287,12 @@ class Game {
     if(this.games.mode&&['navigate','travel','show','loop','interact','choose','photo','hail','garage','repair'].includes(a)){
       if(u.tab)u.close()
       u.toast('참가 중입니다 · 미션에서 대결을 종료할 수 있어요');return
+    }
+    if(this.games.events.active&&a==='reset'){
+      u.close()
+      if(this.games.mode==='chicken')this.games.choose('chicken')
+      else this.games.events.recover()
+      return
     }
     if(this.games.mode&&a==='reset'&&(this.games.held||!this.games.cab))return
     if(u.tab==='garage'&&u.customizing&&['loop','show','repair','reset','photo'].includes(a))return
@@ -479,6 +510,9 @@ class Game {
     drawRocketStage(this.actors,p)
     drawField(this.actors,p)
     drawStuntPark(this.actors,p,this.time)
+    drawFair(this.actors,this.world,p,this.fair.time)
+    drawDragon(this.actors,this.world,p,this.fair.time,null,[],c)
+    drawChicken(this.actors,this.world,p,this.time)
     if(baseView&&p.type==='tank')this.cannon.range.draw(this.actors,p)
     this.actors.vehicle(p,true,0,convertible)
     this.ren.render(c,p,this.time,this.weather,1/60,canvas)
@@ -486,7 +520,10 @@ class Game {
   }
   draw(dt) {
     const me=this.player,p=this.rides.host||me,r=this.ren,c=this.cam
-    c.update(p,dt,innerWidth/innerHeight)
+    if(this.fair.active){
+      const view=this.fair.camera(innerWidth/innerHeight)
+      Object.assign(c,{seat:null,viewUp:null,yaw:Math.atan2(view.fx,-view.fz)},view)
+    }else c.update(p,dt,innerWidth/innerHeight)
     this.ground.update(p,this.warp)
     this.ground.draw(c)
     this.scenery.update(c,p,this.warp)
@@ -494,6 +531,8 @@ class Game {
     drawRocketStage(this.actors,p)
     drawField(this.actors,p)
     drawStuntPark(this.actors,p,this.time)
+    drawFair(this.actors,this.world,p,this.fair.time,this.fair.active,this.fair.guests)
+    drawDragon(this.actors,this.world,p,this.fair.time,this.fair.active,this.fair.guests,c)
     this.school.draw(this.actors)
     this.traffic.draw(this.actors,c,p)
     this.online.draw(this.actors,c,me)
@@ -508,7 +547,7 @@ class Game {
     let model=null
     if(me.walking&&me.car&&distance(me,me.car)<300)this.actors.vehicle(me.car,true,0,false)
     if(p.walking){
-      if(c.mode!==3||p.strike)this.actors.person(p,0,0,c.mode===3)
+      if(!p.fair&&(c.mode!==3||p.strike))this.actors.person(p,0,0,c.mode===3)
     }else if(c.seat){
       this.actors.cockpit(p,c.seat)
     }else if(c.mode!==2||p.fall||p.wreck)model=this.actors.vehicle(p,true)
@@ -531,12 +570,13 @@ class Game {
   frame(now){
     const dt=clamp((now-this.last)*.001,.001,.09)
     this.last=now
+    this.fair.update((Date.now()+(this.online.clockOffset||0))/1000)
     this.games.tick(now)
     const p=this.player,input=this.games.held?{forward:0,turn:0,footBrake:true}:this.input.read()
     if(!this.paused&&!this.photo){
       this.time+=dt;this.cam.rear=input.rear
       this.traffic.update(this.rides.host||p,dt,this.time)
-      if(!p.riding){
+      if(!p.riding&&!p.fair&&!(this.games.events.active&&this.games.held)){
         this.patrol.update(p,dt)
         let left=dt
         while(left>0){
@@ -549,10 +589,11 @@ class Game {
       this.school.update(p,dt)
     }
     this.lobby.update(p,dt)
+    this.fair.positionGuests()
     this.rides.follow()
     const vehicle=this.rides.host||p
     this.sound.update({speed:vehicle.speed,throttle:vehicle.throttle||0,skid:vehicle.skid||0,walking:vehicle.walking,rain:this.weather===3?1:0,
-      type:vehicle.type,flight:['loop','park'].includes(vehicle.flight?.mode)?null:vehicle.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
+      type:vehicle.type,train:this.fair.train,flight:['loop','park'].includes(vehicle.flight?.mode)?null:vehicle.flight,paused:this.paused||this.photo,nearBus:this.traffic.nearBus,
       siren:p.siren?1:this.patrol.cars.reduce((a,v)=>Math.max(a,1-distance(p,v)/132),this.online.siren||0)},dt)
     if(!this.paused)this.draw(dt)
     else if(this.preview)this.previewScene()
