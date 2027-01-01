@@ -1,3 +1,4 @@
+import {jetfield,jetPoint} from './jetfield.js'
 import {field,fieldPoint,fieldStructures,helipad,runway} from './airfield.js'
 import {buildHangar,buildTower,buildWindsock} from './airfield-models.js'
 import {pose,TAU,mix,distance} from './math.js'
@@ -55,6 +56,14 @@ function course(w,plane){
     return {x,z,y:w.height(x,z)+h,heading,up,radius:up?17:plane?15:11}
   })
 }
+// The fast jet reaches the second gate over a steep ravine. Place it in
+// the descent corridor from the threshold, well above the valley floor.
+function jetCourse(w){
+  return [[110,64,21],[310,36,29],[680,64,28],[1035,73,29],[1440,64,30]].map(([t,h,radius])=>{
+    const {x,z}=jetPoint(t,0),base=t===310?jetfield:{x,z}
+    return {x,z,y:w.height(base.x,base.z)+h,heading:jetfield.heading,up:false,radius}
+  })
+}
 function signed(g,p){
   return g.up?p.y-g.y:(p.x-g.x)*Math.sin(g.heading)-(p.z-g.z)*Math.cos(g.heading)
 }
@@ -67,12 +76,13 @@ export function crossedHoop(g,a,b){
 
 export class FlightPractice{
   constructor(w){
-    this.courses={plane:course(w,true),helicopter:course(w,false)}
+    this.courses={fighter:jetCourse(w),plane:course(w,true),helicopter:course(w,false)}
     this.life=null;this.active=false;this.hits=0;this.elapsed=0
   }
   update(p,dt){
     const gates=this.courses[p.type]
-    if(!gates||!p.trainingBase||p.walking||p.wreck||p.demo||p.fall||distance(p,field)>840){
+    const outside=p.type==='fighter'?distance(p,jetfield)>1910:distance(p,field)>840
+    if(!gates||!p.trainingBase||p.walking||p.wreck||p.demo||p.fall||outside){
       this.active=false;this.life=null;return
     }
     if(p.life!==this.life||this.gates!==gates){
@@ -93,7 +103,8 @@ export class FlightPractice{
   }
   draw(actors){
     if(!this.active)return
-    for(let i=this.hits;i<this.gates.length;i++){
+    const end=this.gates===this.courses.fighter?Math.min(this.hits+2,this.gates.length):this.gates.length
+    for(let i=this.hits;i<end;i++){
       const g=this.gates[i],next=i===this.hits
       const mesh=actors.geometry('flight-hoop-'+next,m=>hoop(m,next))
       actors.r.push(mesh,pose(g.x,g.y,g.z,g.heading,g.up?Math.PI/2:0,0,g.radius),false)

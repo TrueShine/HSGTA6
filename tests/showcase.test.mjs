@@ -11,7 +11,7 @@ test('every featured start links to a real selectable place and uses an isolated
   const traffic=new Traffic(world),driver=new Driver(world,traffic)
   const places=new Journey(world,driver,traffic).places,arena=arenaFloor(world)
   const live={x:driver.x,y:driver.y,z:driver.z,heading:driver.heading}
-  assert.deepEqual(starts.map(s=>s.id),['drive','lap','bumper','ranch','dragon','stunt'])
+  assert.deepEqual(starts.map(s=>s.id),['drive','lap','fighter','bumper','ranch','dragon','stunt'])
   for(const s of starts){
     const spawn=places.find(p=>p.id===s.place)
     assert.ok(spawn)

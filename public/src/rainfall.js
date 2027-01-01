@@ -1,6 +1,7 @@
 // The shower occupies a camera-sized window on an infinite, wind-sheared
 // lattice. Turning the camera does not turn the rain or move a splash.
 import {clamp} from './math.js'
+import {isAircraft} from './fleet.js'
 import {specs} from './actors.js'
 
 const cellWidth=5,maxGrid=11,cellCount=maxGrid*maxGrid,wakeCount=32,wakeLife=.56
@@ -227,7 +228,7 @@ export class Rainfall{
     const moved=Math.hypot(p.x-this.lastX,p.z-this.lastZ)
     if(time>=this.expires||dt<0||moved>8+speed*Math.max(0,Math.min(.24,dt))*1.65)this.count=this.next=0
     if(!spec||speed<2.8||p.walking||p.fall||p.wreck||p.demo||p.flight||p.jump>.2||
-      p.type==='helicopter'||p.type==='plane'){
+      isAircraft(p.type)){
       this.lastTime=-Infinity;return
     }
     if(!Number.isFinite(dt)||dt<0||dt>.24||moved>8+speed*dt*1.65||this.lastType!==p.type){

@@ -385,7 +385,7 @@ canvas{display:block;touch-action:none;outline:none}
 #weatherPick svg{color:#ffdc84}
 #startModes svg,#startWeather svg,#wideMap svg{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.85;width:21px;height:21px;flex-shrink:0}
 #startWeather [data-icon] svg{width:15px;height:15px}
-#startModes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));border-top:1px solid #ffffff3d}
+#startModes{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border-top:1px solid #ffffff3d}
 #startModes button{white-space:nowrap;font-weight:800;font-size:clamp(13px,1.12vw,20px);height:clamp(53px,7.4vh,80px);color:#c7d2db;border-top:3px solid transparent;margin-top:-1px}
 #startModes button:hover{color:white;background:#fff1}
 #startModes button[aria-pressed=true]{color:var(--lime);border-color:currentColor;background:linear-gradient(#cfed3d1a,transparent)}
@@ -652,7 +652,7 @@ canvas{display:block;touch-action:none;outline:none}
 #showActions{bottom:calc(var(--pad) + env(safe-area-inset-bottom) + 7px)}
 #flightPanel{bottom:calc(var(--pad) + env(safe-area-inset-bottom) + 60px)}
 #hud.moving #flightPanel,#hud.flying #flightPanel{bottom:calc(var(--pad) + env(safe-area-inset-bottom) + 5px)}
-#hud.showing :is(#radar,#missions,#actions,.shortcuts,#charge),#hud.flying #getIn,.flyOnly,.flying #boostButton [data-icon],.flying .shortcuts{display:none}
+#hud.showing :is(#radar,#missions,#actions,.shortcuts,#charge),#hud.runway #driftButton,#hud.flying #getIn,.flyOnly,.flying #boostButton [data-icon],.flying .shortcuts{display:none}
 #hud.looping :is(.shortcuts,#getIn,#driftButton),#hud:not(.looping) #loopReset{display:none}
 .flying #boostButton .flyOnly{display:inline}
 .showing #toast{top:calc(var(--pad) + 103px + env(safe-area-inset-top))}

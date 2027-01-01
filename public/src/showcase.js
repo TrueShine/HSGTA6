@@ -7,6 +7,7 @@ import {coursePoint} from './practice.js'
 export const starts=[
   {id:'drive',name:'자유 주행',place:'gwang',icon:'wheel'},
   {id:'lap',name:'서킷',place:'practice',icon:'flag',title:'한양립스 서킷',detail:'타임어택 · 고스트',hint:'한 바퀴를 완주하면 다음 도전부터 내 최고 기록과 겨룹니다'},
+  {id:'fighter',name:'전투기',place:'fighter',icon:'fighter',title:'HS-21 전투기',detail:'북서 전투기 기지 · 산악 비행'},
   {id:'bumper',name:'범퍼카',place:'fair',icon:'bumper',title:'별빛 범퍼카',detail:'직접 운전 · 최대 10명',hint:'혼자 출발하면 AI 3대와 연습할 수 있어요'},
   {id:'ranch',name:'목장',place:'fair',icon:'horse',title:'별빛 목장',detail:'말 · 소 · 돼지',hint:'입구에서 타고 싶은 동물을 고르세요'},
   {id:'dragon',name:'청룡열차',place:'fair',icon:'coaster',title:'청룡열차',detail:'360° 수직 루프',hint:'앞자리에서 직접 360° 회전을 경험해 보세요'},

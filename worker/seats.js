@@ -1,6 +1,6 @@
 import {bodies} from './bodies.js'
 
-const singleSeat=new Set(['bike','tank','apc','helicopter','plane'])
+const singleSeat=new Set(['bike','tank','apc','helicopter','plane','fighter'])
 const active=m=>m?.state?.rev!==undefined&&m.state.life!==undefined&&m.state.solid&&
   !m.play&&!m.state.mount&&!m.state.rooftop&&!m.state.flight&&!m.state.demo&&m.state.explosion==null&&!(m.state.jump>.05)
 const nextRevision=s=>({rev:(s.rev+1)%65536,life:(s.life+1)%65536})

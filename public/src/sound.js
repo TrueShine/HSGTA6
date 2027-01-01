@@ -34,7 +34,8 @@ const engines = {
 // audible on phone speakers even with the fundamental below their passband.
 const bladeWaves={
   helicopter:[.70,.88,1,.92,.60,.54,.50,.33,.29,.24,.19,.14,.11,.08,.06,.04],
-  plane:[1,.76,.51,.41,.24,.20,.11,.10,.065,.04]
+  plane:[1,.76,.51,.41,.24,.20,.11,.10,.065,.04],
+  fighter:[.72,.21,.08,.03,.02,.12,.46,.26,.09,.02,.01,.03,.09,.15]
 };
 const dieselVoices=new Set(['truck','rexton','sportage','tank','apc']);
 const hasM4Engine=type=>type==='m4'||type==='m4c';
@@ -265,14 +266,16 @@ export class Sound {
     const slide=walking||airborne?0:level(state.skid)*Math.min(1,speed/4.2);
     if (type!==this.vehicle) {
       this.vehicle=type; this.gear=0; this.shift=0;
-      this.rpm=type==='helicopter'?160:type==='plane'?790:engines[voice].idle;
+      this.rpm=type==='fighter'?5100:type==='helicopter'?160:type==='plane'?790:engines[voice].idle;
     }
     const waveform=aircraft?type:voice;
     if(audible && this.wave!==waveform){
       this.motor.source.setPeriodicWave(this.waves.get(waveform));
       this.wave=waveform;
     }
-    if(aircraft){
+    if(aircraft&&type==='fighter'){
+      this.updateFighter(state.flight,throttle,Boolean(state.cockpit),now,elapsed,audible);
+    }else if(aircraft){
       if(audible)this.updateAircraft(type,state.flight,throttle,speed,now,elapsed);
     }else if (combustion) {
       const engine=engines[voice];
@@ -382,8 +385,14 @@ export class Sound {
     timeConstant(this.siren.gain,.068*siren*siren,now,.12);
     if(siren>.005)timeConstant(this.siren.source.frequency,750+320*Math.sin(this.phase*4.7),now,.045);
     this.passes?.update(state,now);
-    timeConstant(this.wind.gain,(thrill?.31:train?.23:.12)*moving*moving,now,thrill?.09:.18);
-    timeConstant(this.wind.filter.frequency,370+(thrill?1050:620)*moving,now,.17);
+    if(aircraft&&type==='fighter'){
+      const flow=limit(speed/132,0,1),cabin=Boolean(state.cockpit);
+      timeConstant(this.wind.gain,(airborne?.10+.28*flow:.13*flow)*flow*(cabin?.55:1),now,.24);
+      timeConstant(this.wind.filter.frequency,(cabin?300:420)+(cabin?570:1470)*flow,now,.22);
+    }else{
+      timeConstant(this.wind.gain,(thrill?.31:train?.23:.12)*moving*moving,now,thrill?.09:.18);
+      timeConstant(this.wind.filter.frequency,370+(thrill?1050:620)*moving,now,.17);
+    }
     timeConstant(this.rain.gain,wet*(walking?.14:.080),now,.29);
     timeConstant(this.rain.filter.frequency,walking?1410:890,now,.19);
     timeConstant(this.skid.gain,.147*slide,now,.036);
@@ -391,6 +400,26 @@ export class Sound {
     timeConstant(this.squeal.source.frequency,598+225*slide+31*Math.sin(this.phase*12),now,.053);
     timeConstant(this.squeal.gain,.032*slide*slide,now,.042);
     this.wet=wet;
+  }
+
+  updateFighter(flight,throttle,cockpit,now,elapsed,audible){
+    const idle=5100;
+    this.redline=14400;
+    const demand=Math.max(throttle,flight?level(flight.thrust)*.55:0);
+    const target=idle+(this.redline-idle)*demand;
+    // Even at full throttle the two shafts wind up progressively; the compressor
+    // note hangs on after the pilot pulls back, while exhaust noise falls away.
+    this.rpm+=(target-this.rpm)*(1-Math.exp(-elapsed*(target>this.rpm?1.65:.82)));
+    if(!audible)return;
+    const spool=limit((this.rpm-idle)/(this.redline-idle),0,1),fan=this.rpm/60;
+    const attenuation=cockpit?.62:1;
+    timeConstant(this.motor.source.frequency,fan,now,.065);
+    timeConstant(this.motor.gain,attenuation*(.037+.039*spool),now,.12);
+    timeConstant(this.mechanics.source.frequency,fan*1.008+.8,now,.09);
+    timeConstant(this.mechanics.gain,attenuation*(.023+.035*spool),now,.13);
+    timeConstant(this.exhaust.frequency,(cockpit?1300:2100)+(cockpit?650:2200)*spool,now,.18);
+    timeConstant(this.grain.filter.frequency,325+760*spool+140*demand,now,.16);
+    timeConstant(this.grain.gain,attenuation*(.063+.20*spool+.16*demand*spool),now,.14);
   }
 
   updateAircraft(type,flight,throttle,speed,now,elapsed){

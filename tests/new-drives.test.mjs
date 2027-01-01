@@ -14,9 +14,9 @@ import {raceGrid,taxiRank,taxiRanking} from '../public/src/challenges.js'
 const drive=(p,frames,input={})=>{
   for(let i=0;i<frames;i++)p.update({turn:0,forward:0,...input},1/60,p.heading)
 }
-test('all eight added vehicles have matching online bodies, garage paint and real ground contact',()=>{
+test('all nine special vehicles and convertibles have matching online bodies, garage paint and real ground contact',()=>{
   const list=Object.keys({...specialFleet,...convertibles})
-  assert.equal(list.length,8)
+  assert.equal(list.length,9)
   for(const type of list){
     assert.ok(!Object.hasOwn(regularFleet,type))
     const p=new Driver(world,null)

@@ -1,5 +1,6 @@
 import {Online,onlineNames,onlineNickname} from './online.js'
 import {Voice} from './voice.js'
+import {jetSpawn,jetPoint} from './jetfield.js'
 import {loopGates} from './rocket-pad.js'
 import {onPark} from './stunt-park.js'
 import {gameName} from './challenges.js'
@@ -30,6 +31,18 @@ export function staggerSpawn(player,online,returning=false){
   const near=[...online.peers.values()].filter(p=>p.ready&&Math.abs(p.y-player.y)<2.4)
   const gap=p=>((specs[p.type]?.length||5)+(specs[player.type]?.length||5))*.5+1.25
   if(!near.some(p=>online.names.indexOf(p.name)<me&&distance(p,player)<gap(p)))return false
+  // Two abreast, with room for both 10.8 m wings and a full takeoff run.
+  if(player.type==='fighter'&&distance(player,jetSpawn)<.5){
+    for(let i=0;i<10;i++){
+      const slot=(me-1+i)%10
+      const target={...jetSpawn,...jetPoint(-128+20*Math.floor(slot/2),slot%2?8.5:-8.5),driveway:true}
+      const site=player.roadSpot(target,player.heading,true)
+      if(!site||distance(site,target)>.5||near.some(p=>distance(p,site)<gap(p)))continue
+      player.teleport(site)
+      return true
+    }
+    return false
+  }
   // The loop's launch straight is inside the circuit, away from mapped streets.
   const gate=loopGates.some(g=>distance(player,g.start)<.3)||onPark(player.x,player.z)||onFair(player.x,player.z)
   const offsets=gate?[-7,7,14,21,28,35,42,49,56]:[-8,8,-16,16,-24,24,-32,32,-40,40,-50,50]
@@ -191,6 +204,7 @@ export class Lobby{
     if(live&&o.id!==this.lastId){
       try{localStorage.setItem(stored,o.name)}catch{}
       const departing=this.pending&&this.game.ui.tab==='start'
+      this.returningLife=null
       this.staggerUntil=this.pending?performance.now()+2300:0
       if(this.pending)this.close()
       if(departing)this.game.action('depart')
@@ -249,12 +263,22 @@ export class Lobby{
       }
     }
   }
+  arrive(p){
+    const o=this.online
+    if(!o.id)return
+    // Distant players arrive as map dots before their full poses. On a return
+    // trip, give priority to pilots already waiting there, even for the host.
+    const returning=o.id===this.lastId
+    staggerSpawn(p,o,returning)
+    this.returningLife=returning?p.life:null
+    this.staggerUntil=performance.now()+2300
+  }
   update(p,dt){
     const o=this.online
     if(!o.id)return
     if(!this.game.games?.mode&&this.staggerUntil>performance.now()){
       if(Math.abs(p.speed)>.1||p.walking)this.staggerUntil=0
-      else if(staggerSpawn(p,o)){
+      else if(staggerSpawn(p,o,this.returningLife===p.life)){
         this.game.cam.snap(p);this.game.warp=true;this.staggerUntil=0
       }
     }

@@ -3,13 +3,14 @@ import {dismountAnimal,mountTypes,moveMount,saddleHeight} from './mounts.js'
 import {offPavement,placePedestrian,longitudinalGrade} from './terrain.js'
 import {restoreBody,strikeVehicle,strikeWall,strikePedestrian,tickImpacts,explodeVehicle} from './impact.js'
 import {stoneStart,touchesStone} from './hanyang-path.js'
-import {onField,fieldPlaces,targetPad} from './airfield.js'
+import {linedUp} from './jetfield.js'
+import {trainingBaseAt,targetPad} from './airfield.js'
 import {specs,paints,vehicleNames,garageCar,garageId,rollWheels,vehicleFrame} from './actors.js'
 import {driverEye} from './seat-fit.js'
 import {designFor} from './cabin-design.js'
 import {vehicleField,flatbed,isSpecial,isConvertible,isAircraft,canLoop,specialFleet} from './fleet.js'
 import {clamp,damp,distance,lerpAngle,len,mix,smooth,wrap,pose,multiply} from './math.js'
-import {fly,flyingCamera,toggleFlight,airStart} from './flight.js'
+import {fly,flyingCamera,toggleFlight,airStart,takeoffSpeed,takeoffHint,fighterWingHit} from './flight.js'
 import {driveShow,enterRamp,coastRamp,showCamera} from './rocket-show.js'
 import {roofSupport} from './rooftops.js'
 import {tryFall,updateFall} from './fall.js'
@@ -30,7 +31,7 @@ export function collisions(a,b,margin=0) {
   if(Math.abs((a.lift||0)-(b.lift||0))>2.6)return false
   const sa=specs[a.type],sb=specs[b.type]
   const dx=b.x-a.x,dz=b.z-a.z
-  if(Math.abs(dx)>12||Math.abs(dz)>12)return false
+  if(Math.abs(dx)>17||Math.abs(dz)>17)return false
   const ax=Math.sin(a.heading),az=-Math.cos(a.heading),bx=Math.sin(b.heading),bz=-Math.cos(b.heading)
   const along=Math.abs(ax*bx+az*bz),across=Math.abs(ax*bz-az*bx)
   return Math.abs(dx*ax+dz*az)<(sa.length+sb.length*along+sb.width*across)/2+margin&&
@@ -58,14 +59,14 @@ export class Driver {
   teleport(p,demo=null){
     if(demo||this.wreck||!this.damage.length)restoreBody(this)
     this.life=((this.life||0)+1)%65536;this.impact=null;this.vy=0
-    this.flight=null;this.fall=null;this.roof=p.roof??null;this.demo=demo;this.wing=0;this.departed=false;this.parkResult=null
+    this.flight=null;this.fall=null;this.roof=p.roof??null;this.demo=demo;this.wing=0;this.departed=false;this.takeoffRoll=false;this.parkResult=null
     if(!isConvertible(this.type))this.canopy=this.canopyTarget=0
     this.patrol=this.type==='sedan'&&!!(p.patrol??this.patrol)
     this.showSlot=p.showSlot??(this.showSlot===garageId(this)?this.showSlot:null)
     this.siren=false
     this.walking=false;this.mount='';this.car=null;this.spin=0;this.shock=0;this.shower=null;this.strike=0
     this.x=p.x;this.z=p.z;this.heading=p.heading??0
-    this.trainingBase=onField(p.x,p.z)?fieldPlaces.find(v=>v.vehicle===this.type):null
+    this.trainingBase=trainingBaseAt(p,this.type)
     this.speed=0;this.lateral=0;this.steer=0;this.jump=0;this.boosting=false;this.offroad=false
     this.driftDistance=0;this.driftAge=2
     this.drifting=false;this.driftLoad=0;this.driftDirection=0
@@ -78,7 +79,7 @@ export class Driver {
   roadSpot(target,heading=this.heading,travel=false){
     // A small access road can be the only approach to a rural destination.
     // For recovery we prefer a wider road where a bus can turn around.
-    const bus=this.type==='bus'
+    const bus=this.type==='bus',jet=this.type==='fighter'
     const occupied=[...(this.traffic?.buses||[]),...(this.traffic?.userParked||[]),...(this.traffic?.forecourt||[])]
     if(travel&&target.driveway){
       const spot={x:target.x,z:target.z,heading,lift:0}
@@ -94,13 +95,18 @@ export class Driver {
       // A bus can clear the wall at a short dead end by moving slightly into its lane.
       for(const offset of [0,1.5,-1.5,6,-6,12,-12,18,-18,27,-27]){
         if(q.t*s.d+offset*direction<-.01||q.t*s.d+offset*direction>s.d+.01)continue
-        for(const d of [lane,0]){
+        // The 15 m fuselage may need the opposite shoulder at a tight hill bend.
+        for(const d of jet?[lane,0,1.5,-1.5]:[lane,0]){
           const p=coord({x:q.x,z:q.z,heading:angle},offset,d)
           const lift=this.w.viaducts?.surface(p.x,p.z,-1,angle,s.index)||0
-          if(this.hitAt(p.x,p.z,angle,lift))continue
-          const car={...p,heading:angle,type:this.type,lift}
+          let facing=angle
+          if(this.hitAt(p.x,p.z,angle,lift)){
+            if(!jet||s.one||this.hitAt(p.x,p.z,angle+Math.PI,lift))continue
+            facing+=Math.PI
+          }
+          const car={...p,heading:facing,type:this.type,lift}
           if(occupied.some(v=>collisions(car,v,.55)))continue
-          return {...p,heading:angle,lift}
+          return {...p,heading:facing,lift}
         }
       }
     }
@@ -115,7 +121,7 @@ export class Driver {
   }
   reset(){
     if(this.walking&&this.car&&!this.roof)this.teleport(this.car)
-    else if(isAircraft(this.type)){this.teleport(this.trainingBase||airStart(this.type));this.emit('reset',this.type==='plane'?'활주로로 복귀했습니다':'헬기 이륙장으로 복귀했습니다');return}
+    else if(isAircraft(this.type)){this.teleport(this.trainingBase||airStart(this.type));this.emit('reset',takeoffSpeed(this.type)?'활주로로 복귀했습니다':'헬기 이륙장으로 복귀했습니다');return}
     else this.relocate(this.lastSafe||this)
     this.emit('reset','도로로 복귀했습니다')
   }
@@ -127,11 +133,11 @@ export class Driver {
     this.taxi=false;this.tune=tune
     Object.assign(this,choice)
     this.damage=[];this.showSlot=null
-    const base=onField(source.x,source.z)?fieldPlaces.find(v=>v.vehicle===this.type):null
+    const base=trainingBaseAt(source,this.type)
     if(base)this.teleport(base)
     else if(isAircraft(type))this.teleport(airStart(type))
     else this.relocate(source,source.heading)
-    this.emit('change',type==='plane'?'가속을 유지하세요 · 76 km/h에서 이륙':type==='helicopter'?'E 또는 이륙 버튼으로 수직 이륙':vehicleNames[type]+' 탑승')
+    this.emit('change',takeoffSpeed(type)?takeoffHint(type):type==='helicopter'?'E 또는 이륙 버튼으로 수직 이륙':vehicleNames[type]+' 탑승')
   }
   toggleCanopy(){
     if(!isConvertible(this.type)||this.walking||this.wreck)return
@@ -157,7 +163,7 @@ export class Driver {
     const inside=car=>{
       if(Math.abs((car.lift||0)-this.lift)>2.6)return false
       const dx=x-car.x,dz=z-car.z
-      if(Math.abs(dx)>7||Math.abs(dz)>7)return false
+      if(Math.abs(dx)>9||Math.abs(dz)>9)return false
       const c=Math.cos(car.heading),s=Math.sin(car.heading),spec=specs[car.type]
       const clearance=radius-.08
       return Math.abs(dx*c+dz*s)<spec.width/2+clearance&&Math.abs(dx*s-dz*c)<spec.length/2+clearance
@@ -182,7 +188,7 @@ export class Driver {
         return
       }
       this.spin=0;this.shock=0;this.life=(this.life+1)%65536
-      this.trainingBase=onField(this.x,this.z)?fieldPlaces.find(v=>v.vehicle===this.type):null
+      this.trainingBase=trainingBaseAt(this,this.type)
       if(other)this.pursuit?.report('take')
       const added=other&&this.traffic?.finds?.collect(target)
       this.emit('door',this.patrol?'순찰차 탑승 · 경적으로 사이렌 전환':vehicleNames[this.type]+(added?' · 희귀 차량으로 차고에 등록했습니다':' 탑승'))
@@ -190,7 +196,7 @@ export class Driver {
     }
     if(Math.abs(this.speed)>3){this.emit('hint','속도를 10 km/h 이하로 줄여 주세요');return}
     const sign=this.type==='bus'?1:-1
-    const exit=flatbed(this.type)?specs[this.type].axleFront:0
+    const exit=this.type==='fighter'?3.23:flatbed(this.type)?specs[this.type].axleFront:0
     for(const side of [sign,-sign]){
       for(const d of [0,1,-1]){
         const p=coord(this,exit+d,(specs[this.type].width/2+.88)*side)
@@ -199,6 +205,7 @@ export class Driver {
           patrol:this.patrol,showSlot:this.showSlot,canopy:this.canopy,canopyTarget:this.canopyTarget,taxi:this.taxi,tune:this.tune,
           crush:this.crush,ignition:this.ignition,smoking:this.smoking,
           destination:this.destination,wheel:this.wheel,rearWheel:this.rearWheel,steer:this.steer,boost:this.boost,damage:this.damage.slice(),speed:0}
+        this.takeoffRoll=false
         this.x=p.x;this.z=p.z;this.speed=0;this.lateral=0;this.walking=true;this.siren=false
         this.driftDistance=0;this.driftAge=2
         this.drifting=false;this.driftLoad=0;this.driftDirection=0
@@ -243,6 +250,11 @@ export class Driver {
     if(this.parkResult)this.parkResult.age+=dt
     tickImpacts(this,dt,collisions)
     if(!this.walking||this.impact)this.strike=0
+    if(this.takeoffRoll){
+      if(this.wreck||this.walking||this.flight||this.fall||this.impact||this.type!=='fighter'||
+        input.footBrake||input.brake||input.forward<0||!linedUp(this))this.takeoffRoll=false
+      else input={...input,forward:1}
+    }
     if(this.wreck)return
     const oldX=this.x,oldZ=this.z,oldWheel=this.wheel
     if(this.canopy!==this.canopyTarget){
@@ -267,7 +279,8 @@ export class Driver {
       const rpm=this.type==='helicopter'?(this.flight?34:6):13+this.throttle*41
       this.wheel=(oldWheel+rpm*dt)%(Math.PI*2)
       if(!input.forward)this.departed=false
-      if(this.type==='plane'&&!this.flight&&!this.fall&&!this.departed&&this.speed>=21&&input.forward>0)toggleFlight(this)
+      const run=takeoffSpeed(this.type)
+      if(run&&!this.flight&&!this.fall&&!this.departed&&this.speed>=run&&input.forward>0&&!this.braking)toggleFlight(this)
     }
     if(this.type==='roadster'){
       const deploy=!this.walking&&(this.boosting||Math.abs(this.speed)>30||this.braking&&this.speed>15)
@@ -309,14 +322,16 @@ export class Driver {
   hitAt(x,z,angle,lift=this.lift){
     const spec=specs[this.type]
     if(touchesStone(x,z,angle,lift,spec.width,spec.length))return 'stone'
-    const r=spec.width*.44,step=(spec.length*.5-r)/(this.type==='bus'?3:1)
-    const fx=Math.sin(angle)*step,fz=-Math.cos(angle)*step,k=this.type==='bus'?3:1
+    const k=this.type==='bus'||this.type==='fighter'?3:1
+    const r=spec.width*.44,step=(spec.length*.5-r)/k
+    const fx=Math.sin(angle)*step,fz=-Math.cos(angle)*step
     for(let i=-k;i<=k;i++){
       if(lift<.25&&besideRamp(x+i*fx,z+i*fz,r))return 'building'
       if(this.w.viaducts?.collision(x+i*fx,z+i*fz,r,lift))return 'building'
       const block=this.w.blocked(x+i*fx,z+i*fz,r,lift)
       if(block)return block
     }
+    if(this.type==='fighter'&&fighterWingHit(this.w,{x,z,lift,heading:angle,type:this.type}))return 'building'
     return ''
   }
   trafficAt(x,z){
@@ -451,13 +466,14 @@ export class Camera {
     if(player.walking&&this.mode===2)this.mode=3
     this.seat=null;this.headTurn=0
     this.yaw=player.demo?-Math.PI/2:player.heading;this.angle=0;this.up=0;this.dragTime=0
-    this.followY=player.y;this.camDist=6.6
+    this.followY=player.y;this.camDist=player.type==='fighter'&&!player.walking?21:6.6
     this.roadMotion=null
     this.eye=[0,0,0];this.target=[0,0,0]
   }
   cycle(player){
     this.mode=(this.mode+1)%4
     this.snap(player)
+    if(isAircraft(player.type)&&!player.walking)return ['추적 시점','높은 시점','기수 시점','조종석 1인칭'][this.mode]
     return ['추적 시점','높은 시점','보닛 시점',player.mount?'안장 1인칭':player.walking?'도보 1인칭':'운전석 1인칭'][this.mode]
   }
   drag(dx,dy,walking){
@@ -548,14 +564,14 @@ export class Camera {
       this.fov=1.13+portrait*.27
       return
     }
-    const walk=player.walking,tank=!walk&&player.type==='tank'
+    const walk=player.walking,tank=!walk&&player.type==='tank',jet=!walk&&player.type==='fighter'
     const saddle=saddleHeight(player.mount)
     // Frame the occupied cockpit at low speed. Ease back to the usual road
     // view as speed builds, keeping the steering axis centred throughout.
     const close=!walk&&mode===0&&isConvertible(player.type)&&!player.fall&&!player.wreck
       ?1-smooth(2,20,speed):0
     const closed=close*(player.canopy||0)
-    let d=walk?(mode===1?5.5:3.85):bus?14.2:mode===1?10.5:6.9
+    let d=walk?(mode===1?5.5:3.85):jet?(mode===1?29:21):bus?14.2:mode===1?10.5:6.9
     if(saddle)d+=1.15
     if(close)d=mix(d,6.2+(specs[player.type].length-4.8)*.62,close)
     if(!walk&&(tank||player.type==='apc'))d+=tank?3.6:2.8
@@ -563,7 +579,7 @@ export class Camera {
     d*=1+portrait*.39
     // Clear the turret in the default view so the muzzle and impact stay visible.
     const lookDist=(walk?3.34:bus||tank?7.6:5.8-4.15*close+1.55*closed)+(motion?motion.cruise*1.65:0)
-    const high=walk?(mode===1?3.8:2.22):bus||tank?(mode===1?8.16:5.38):mode===1?5.75:2.96-.44*close-.61*closed
+    const high=walk?(mode===1?3.8:2.22):jet?(mode===1?14:8):bus||tank?(mode===1?8.16:5.38):mode===1?5.75:2.96-.44*close-.61*closed
     const focus=walk?(saddle?saddle+.57:1.22)+(player.jump||0)*.66:bus||tank?1.93:1.05
     let height=high+d*Math.sin(this.up)+(saddle?saddle*.68+.25+(player.jump||0)*.47:0)
     if(motion)height+=motion.cruise*.22-motion.load*.12

@@ -7,6 +7,7 @@ import {buildForecourt,marketGrounds,marketSign,buildMarketSign} from './parking
 import {buildPractice} from './practice-scenery.js'
 import {nearCourse} from './practice.js'
 import {buildStones,buildTrailEdge,stones} from './hanyang-path.js'
+import {onJetfield} from './jetfield.js'
 import {onField} from './airfield.js'
 import {onPark} from './stunt-park.js'
 import {onFair,fairLamps} from './fair.js'
@@ -134,7 +135,7 @@ function street(m,sign,w,s,bounds,detail) {
       if(x>1117&&x<1144&&z>231&&z<367)continue
       if(x>-790&&x<-713&&z>741&&z<769)continue
       if(x>-135&&x<61&&z>763&&z<787)continue
-      if(onField(x,z,3)||onPark(x,z,4)||onFair(x,z,5)||nearDragon(x,z,3)||nearCourse(x,z)&&w.practiceAt(x,z,10,null))continue
+      if(onField(x,z,3)||onJetfield(x,z,6)||onPark(x,z,4)||onFair(x,z,5)||nearDragon(x,z,3)||nearCourse(x,z)&&w.practiceAt(x,z,10,null))continue
       if(w.props.at(x,z).some(o=>o.type==='junction'?distance(o,{x,z})<(o.rad||3)+4:(o.type==='stop'||o.type==='signal'||o.type==='cross')&&distance(o,{x,z})<6.2))continue
       const nearby=w.nearest(x,z,13,r=>r.index!==s.index&&r.kind>=1)
       if(nearby&&nearby.d<nearby.s.width/2+.55)continue
@@ -176,7 +177,7 @@ function street(m,sign,w,s,bounds,detail) {
 
 // Authored kerbs, plazas and practice surfaces have their own planting plans.
 function reservedPlanting(x,z,pad){
-  return marketGrounds(x,z)||onField(x,z,pad)||onPark(x,z,pad)||onFair(x,z,pad)||nearDragon(x,z,pad)||
+  return marketGrounds(x,z)||onField(x,z,pad)||onJetfield(x,z,pad+4)||onPark(x,z,pad)||onFair(x,z,pad)||nearDragon(x,z,pad)||
     x>1116-pad&&x<1143+pad&&z>233-pad&&z<353+pad||
     x>-182-pad&&x<-137+pad&&z>601-pad&&z<657+pad||
     x>-806-pad&&x<-666+pad&&z>731-pad&&z<783+pad||

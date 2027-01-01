@@ -1,4 +1,5 @@
 import {practiceLanes,practiceIndices,skidpad} from './practice.js'
+import {jetLanes} from './jetfield.js'
 import {trainingLanes} from './airfield.js'
 import {parkRoads} from './stunt-park.js'
 import {fairRoads} from './fair.js'
@@ -20,7 +21,7 @@ export function outsidePracticeLots(index,path){
 
 // Keep private navigation independent of the graph used by buses and moving traffic.
 export function buildPracticeGraph(grid,addLine,site='circuit'){
-  const lanes=site==='airfield'?trainingLanes:site==='park'?parkRoads:site==='fair'?fairRoads:practiceLanes
+  const lanes=site==='jetfield'?jetLanes:site==='airfield'?trainingLanes:site==='park'?parkRoads:site==='fair'?fairRoads:practiceLanes
   const graph=[],junctions=new Map()
   const node=(x,z)=>{
     const key=x+','+z

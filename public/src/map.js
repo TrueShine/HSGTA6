@@ -2,6 +2,8 @@ import {isExotic} from './fleet.js'
 import {paintMarketMap} from './parking.js'
 import {paintCourseMap} from './practice-paint.js'
 import {paintFieldMap} from './field-paint.js'
+import {jetfield} from './jetfield.js'
+import {paintJetfieldMap} from './jetfield-art.js'
 import {field} from './airfield.js'
 import {park} from './stunt-park.js'
 import {paintStuntMap} from './stunt-paint.js'
@@ -20,6 +22,7 @@ const roadColors=['#637985','#7a8f98','#a7b6b6','#d5d2b8','#eee0b1','#fff0c5'];
 const symbols={
   fair:'M5 0A5 5 0 1 1-5 0A5 5 0 1 1 5 0M-3 6L0 0L3 6M0 0V-5M-4-2L0 0L4-2M-3 6H3',
   stunt:'M-6 4H0V1L-6 4M-1-1Q3-6 7-2M4-4L7-2L5 0',
+  fighter:'M0-6L1-2L5 2V3L1.5 2L2.5 5L0 4L-2.5 5L-1.5 2L-5 3V2L-1-2Z',
   airfield:'M0-5V5M-5 1L0-2L5 1M-2 5L0 4L2 5',
   helipad:'M-3-4V4M3-4V4M-3 0H3',
   targets:'M5 0A5 5 0 1 1-5 0A5 5 0 1 1 5 0M2 0A2 2 0 1 1-2 0A2 2 0 1 1 2 0',
@@ -146,9 +149,13 @@ function paintDrivers(g,v,online,mini){
     if(!mini&&name)label(g,it?'술래 · '+name:name,x,y-15,13,it?'#ff9084':'#87f3fe','center',800)
   }
 }
-function playerArrow(g,px,py,angle,size){
+function playerArrow(g,px,py,angle,size,jet=false){
   g.save();g.translate(px,py);g.rotate(angle);g.scale(size,size);
-  g.beginPath();g.moveTo(0,-9);g.lineTo(6.6,6.3);g.lineTo(0,3.6);g.lineTo(-6.6,6.3);g.closePath();
+  g.beginPath();g.moveTo(0,-9)
+  if(jet){
+    for(const [x,y] of [[1.6,-3],[8,2],[8,3.5],[1.6,2.4],[3.8,7.3],[0,6],[-3.8,7.3],[-1.6,2.4],[-8,3.5],[-8,2],[-1.6,-3]])g.lineTo(x,y)
+  }else{g.lineTo(6.6,6.3);g.lineTo(0,3.6);g.lineTo(-6.6,6.3)}
+  g.closePath()
   g.shadowColor='#09151c';g.shadowBlur=4;g.lineJoin='round';g.lineWidth=2.5;
   g.strokeStyle='#17272b';g.stroke();g.fillStyle=paper;g.fill();g.restore();
 }
@@ -287,6 +294,7 @@ export class Maps {
       }
       paintCourseMap(g,x,z,size,scale)
       paintFieldMap(g,x,z,size,scale)
+      paintJetfieldMap(g,x,z,size,scale)
       paintStuntMap(g,x,z,size,scale)
       paintFairMap(g,x,z,size,scale)
       if(scale>=.10){
@@ -330,13 +338,16 @@ export class Maps {
     if(t){const [x,y]=project(t.x,t.z,v);g.beginPath();g.arc(x,y,small?4:6,0,Math.PI*2);g.fillStyle=lime;
       g.fill();g.strokeStyle='#35452d';g.lineWidth=2;g.stroke();}
   }
-  mini(player,camera){
+  mini(player,camera,school=null){
     this.player=player;
     const now=performance.now();if(now-this.lastMini<53)return;
     this.lastMini=now;
     const box=canvasSize(this.small);if(!box)return;
     const {w,h}=box,yaw=Number.isFinite(camera?.yaw)?camera.yaw:player.heading||0;
-    const v={...box,s:Math.min(w/205,h/144)*.46/(1+Math.min(.25,Math.abs(player.speed||0)*.006)),
+    const jet=player.type==='fighter'&&!player.walking,speed=Math.abs(player.speed||0)
+    // At full thrust the road zoom only shows a second or two of flight.
+    const zoom=jet?1+clamp((speed-26)/28,0,3.8):1+Math.min(.25,speed*.006)
+    const v={...box,s:Math.min(w/205,h/144)*.46/zoom,
       x:player.x,z:player.z,cx:w*.5,cy:h*.58,yaw,sin:Math.sin(yaw),cos:Math.cos(yaw)};
     const g=this.miniCtx;this.base(g,v);this.guidance(g,v,true);
     if(this.radarWidth!==w||this.radarHeight!==h){
@@ -367,9 +378,20 @@ export class Maps {
     }
     paintRareCars(g,v,markers,true,cx,cy)
     paintDrivers(g,v,this.online,true)
+    const gate=jet&&school?.active&&school.gates[school.hits]
+    if(gate){
+      const [x,y]=project(gate.x,gate.z,v)
+      const dx=x-v.cx,dy=y-v.cy
+      const r=Math.max(1,Math.abs(dx)/(v.cx-9),dy/(h-v.cy-9),-dy/(v.cy-9))
+      const a=v.cx+dx/r,b=v.cy+dy/r
+      g.save();g.strokeStyle='#f6e15a';g.lineWidth=1.5;g.setLineDash([3,3])
+      g.beginPath();g.moveTo(v.cx,v.cy);g.lineTo(a,b);g.stroke()
+      g.setLineDash([]);g.beginPath();g.arc(a,b,4,0,Math.PI*2)
+      g.fillStyle='#27322c';g.fill();g.lineWidth=2;g.stroke();g.restore()
+    }
     g.beginPath();g.arc(v.cx,v.cy,11,0,2*Math.PI);g.fillStyle='#122c39dc';g.fill();
     g.lineWidth=1;g.strokeStyle='#c4e4e779';g.stroke();
-    playerArrow(g,v.cx,v.cy,player.heading-yaw,1.08);
+    playerArrow(g,v.cx,v.cy,player.heading-yaw,1.08,jet);
     g.save();g.translate(cx,cy);
     g.beginPath();g.arc(0,0,10,0,Math.PI*2);g.fillStyle='rgba(21,31,35,.88)';g.fill();
     g.rotate(-yaw);g.beginPath();g.moveTo(0,-7);g.lineTo(3,-1);g.lineTo(-3,-1);g.closePath();g.fillStyle=lime;g.fill();
@@ -412,6 +434,12 @@ export class Maps {
     if(point.id==='stunt'){
       this.focus={x:park.x,z:park.z}
       this.scale=clamp(Math.min(this.full.clientWidth/388,this.full.clientHeight/333),this.fit(),2)
+      this.draw();return
+    }
+    if(point.id==='fighter'){
+      const w=this.full.clientWidth,h=this.full.clientHeight,py=Math.max(.25*h,Math.min(82,.36*h))
+      this.scale=clamp(Math.min(w/455,(h-py-18)/265),this.fit(),1.7)
+      this.focus={x:jetfield.x,z:point.z+(h*.5-py)/this.scale}
       this.draw();return
     }
     if(['airfield','helipad','targets'].includes(point.id)){
@@ -527,7 +555,7 @@ export class Maps {
       g.rotate(this.selected.heading||0);g.fillStyle='#172623'
       g.beginPath();g.moveTo(0,-9);g.lineTo(7,7);g.lineTo(0,4);g.lineTo(-7,7);g.closePath();g.fill()
       g.restore()
-    }else if(!this.starting&&this.player){const [x,y]=project(this.player.x,this.player.z,v);paintRareCars(g,v,rareCarMarkers(v,this.player,false),false,0,0);paintDrivers(g,v,this.online,false);playerArrow(g,x,y,this.player.heading||0,1.2)}
+    }else if(!this.starting&&this.player){const [x,y]=project(this.player.x,this.player.z,v);paintRareCars(g,v,rareCarMarkers(v,this.player,false),false,0,0);paintDrivers(g,v,this.online,false);playerArrow(g,x,y,this.player.heading||0,1.2,this.player.type==='fighter'&&!this.player.walking)}
     if(scale){
       const {left,bottom,meters,length}=scale
       g.strokeStyle=paper;g.lineWidth=1.5;g.beginPath();g.moveTo(left,bottom-4)

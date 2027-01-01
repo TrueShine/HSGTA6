@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {cabinFit,buildRoadCabin,drawRoadCabin} from '../public/src/panoramic-cabin.js'
 import {specs} from '../public/src/actors.js'
 import {buildSeatedDriver,steeringHub} from '../public/src/people.js'
-import {fleet} from '../public/src/fleet.js'
+import {fleet,specialFleet} from '../public/src/fleet.js'
 import {buildCar} from '../public/src/vehicles.js'
 import {buildX5} from '../public/src/x5.js'
 import {buildBus} from '../public/src/buses.js'
@@ -16,7 +16,7 @@ import {Mesh} from '../public/src/mesh.js'
 import {openWindows} from '../public/src/fleet-glass.js'
 import {ID,pose,multiply} from '../public/src/math.js'
 
-const otherCabins=['sport','dawn','m4c','cabrio','bike','helicopter','plane','apc','tank']
+const otherCabins=['sport','dawn','m4c','cabrio',...Object.keys(specialFleet)]
 const types=[...Object.keys(specs).filter(type=>!otherCabins.includes(type)),'police']
 const legacy={x5:buildX5,countryman:buildCountryman,rexton:buildRexton,sportage:buildSportage,
   morning:buildMorning,bus:m=>buildBus(m,'220',''),police:m=>buildPoliceCar(m,()=>{})}

@@ -1,5 +1,6 @@
 // A fictional training area on an open hillside. t runs along the airstrip,
 // e across it. Ground art, scenery, traffic clearance and navigation share it.
+import {jetPlace,onJetfield} from './jetfield.js'
 import {closestSegment} from './math.js'
 
 export const field={x:1900,z:1850,heading:140*Math.PI/180}
@@ -19,6 +20,10 @@ export const fieldPlaces=[
   {id:'helipad',name:'헬기 연습장',road:'헬리패드',vehicle:'helicopter',color:'#e3452f',...helipad},
   {id:'targets',name:'탱크 표적장',road:'원형 표적 5개',vehicle:'tank',color:'#656d52',...targetPad}
 ].map(p=>({...p,real:{x:p.x,z:p.z},driveway:true}))
+export function trainingBaseAt(p,type){
+  if(type==='fighter')return onJetfield(p.x,p.z)?jetPlace:null
+  return onField(p.x,p.z)?fieldPlaces.find(v=>v.vehicle===type):null
+}
 const pair=({x,z})=>[x,z]
 const point=(t,e)=>pair(fieldPoint(t,e))
 const hub=point(-34,49)

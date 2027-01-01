@@ -6,7 +6,7 @@ import {Ground} from './ground.js'
 import {Actors,specs,randomPaint,garageCar,garageId,paints,vehicleNames} from './actors.js'
 import {canTune,garagePreferences} from './tuning.js'
 import {registrationFor,platePreferences} from './registration.js'
-import {Lobby,staggerSpawn} from './lobby.js'
+import {Lobby} from './lobby.js'
 import {Challenges} from './challenges.js'
 import {RoomChat} from './chat.js'
 import {attractions,FairVisit} from './fair-visit.js'
@@ -43,6 +43,8 @@ import {Cannon} from './cannon.js'
 import {outfits} from './people.js'
 import {previewOutfit} from './wardrobe.js'
 import {stoneStart} from './hanyang-path.js'
+import {jetPlace} from './jetfield.js'
+import {drawJetfield} from './jetfield-art.js'
 import {fieldPlaces,targetPad} from './airfield.js'
 import {drawField,FlightPractice} from './flight-practice.js'
 import {TargetRange} from './target-range.js'
@@ -127,7 +129,7 @@ class Game {
     const inspect=inspectionLink(params)
     const car=inspect?null:params.get('car')||(show==='loop'?'roadster':null)
     const lap=params.get('play')==='lap'
-    const point=inspect?'gwang':lap?'practice':show==='loop'?'loop':params.get('place')||(isAircraft(car)?'practice':Object.hasOwn(mountTypes,mount)?'fair':null)
+    const point=inspect?'gwang':lap?'practice':show==='loop'?'loop':params.get('place')||(car==='fighter'?'fighter':isAircraft(car)?'practice':Object.hasOwn(mountTypes,mount)?'fair':null)
     const entry=this.journey.places.find(p=>p.id===point)
     if(entry&&car==='police'){
       Object.assign(this.player,garageCar(car,null),{tune:0,registration:platePreferences.get(car)??registrationFor(car)})
@@ -146,7 +148,7 @@ class Game {
       else if(params.get('ride')==='ranch'||Object.hasOwn(mountTypes,mount))this.fair.ranch()
     }else if(entry?.id==='stunt')this.startPark(stuntLanes.find(l=>l.key===params.get('lane')))
     else if(entry&&'vehicle' in entry){
-      const base=entry.id==='airfield'&&car==='helicopter'?fieldPlaces.find(p=>p.vehicle===car):entry
+      const base=entry.id==='airfield'&&car==='fighter'?jetPlace:entry.id==='airfield'&&car==='helicopter'?fieldPlaces.find(p=>p.vehicle===car):entry
       this.visit(base)
     }else if(entry?.id==='lips105'&&params.get('view')==='stones'){
       this.player.teleport(stoneStart);this.cam.snap(this.player)
@@ -156,7 +158,7 @@ class Game {
     else if(entry?.id==='loop'&&canLoop(this.player.type))this.startLoop(params.get('reverse')==='1')
     else if(entry&&entry.id!=='gwang')this.journey.travel(entry)
     if(entry&&!this.player.fair&&Object.hasOwn(mountTypes,mount))this.saddle(mount,entry.id==='fair')
-    if(!inspect&&entry&&params.get('view')==='driver'&&!this.player.walking&&!this.player.fair&&!isSpecial(this.player.type)){
+    if(!inspect&&entry&&params.get('view')==='driver'&&!this.player.walking&&!this.player.fair&&(!isSpecial(this.player.type)||isAircraft(this.player.type))){
       this.cam.mode=3;this.cam.snap(this.player)
     }
     this.last=performance.now();this.frame=this.frame.bind(this)
@@ -200,6 +202,7 @@ class Game {
     if(!this.ui)return
     const p=this.player
     if(event==='impact')this.games?.events.impact(performance.now())
+    if((event==='change'||event==='reset')&&p.type==='fighter'&&p.trainingBase)this.lobby.arrive(p)
     if(['reset','travel','start','change','door','recovered'].includes(event)){
       this.cam.snap(p);this.warp=true
       if(event==='door')this.ui.updateControls()
@@ -233,7 +236,8 @@ class Game {
     const p=this.player
     if(place.id==='stunt'){this.startPark();return}
     if(place.vehicle){
-      Object.assign(p,garageCar(place.vehicle,place.color),{taxi:false,tune:0,registration:undefined,showSlot:null})
+      const color=p.type==='fighter'&&place.vehicle===p.type?p.color:place.color
+      Object.assign(p,garageCar(place.vehicle,color),{taxi:false,tune:0,registration:undefined,showSlot:null})
       restoreBody(p)
       this.cam.mode=0
       if(place.vehicle==='tank'){
@@ -243,8 +247,8 @@ class Game {
     }
     this.journey.travel(place,spot)
     if(place.vehicle){
-      if(this.online.id)staggerSpawn(p,this.online,true)
-      this.cam.snap(p);this.lobby.staggerUntil=performance.now()+2300
+      this.lobby.arrive(p)
+      this.cam.snap(p)
       this.ui.updateControls();this.ui.rocketHUD()
     }
   }
@@ -258,8 +262,7 @@ class Game {
     p.taxi=false;p.boost=1
     u.close()
     this.journey.travel({...parkPlace,...spot},spot)
-    if(this.online.id)staggerSpawn(p,this.online,true)
-    this.lobby.staggerUntil=performance.now()+2300
+    this.lobby.arrive(p)
     this.cam.mode=0;this.cam.snap(p);this.warp=true
     u.updateControls();u.rocketHUD()
     el('toast').classList.remove('visible')
@@ -285,9 +288,8 @@ class Game {
     const entry=this.journey.places.find(place=>place.id==='loop')
     u.close()
     this.journey.travel(fromWest?{...entry,...westStart,name:'360° 역방향 루프'}:entry)
-    if(this.online.id)staggerSpawn(p,this.online,true)
+    this.lobby.arrive(p)
     this.cam.mode=0;this.cam.snap(p)
-    this.lobby.staggerUntil=performance.now()+2300
     u.updateControls();u.rocketHUD()
     u.toast(document.documentElement.classList.contains('touchControls')?'가속 유지 · 조이스틱으로 조향 · 브레이크로 감속':'W 가속 유지 · A/D 조향 · Space 제동 · R 재도전')
   }
@@ -475,7 +477,7 @@ class Game {
     }
     if(a==='reset'&&!this.games.mode&&!p.walking&&!p.wreck&&
       (this.school.active&&isAircraft(p.type)&&p.trainingBase||p.type==='tank'&&this.cannon.range.near(p))){
-      u.close();this.visit(fieldPlaces.find(v=>v.vehicle===p.type));return
+      u.close();this.visit(p.trainingBase||fieldPlaces.find(v=>v.vehicle===p.type));return
     }
     if(a==='reset'&&(p.flight?.mode==='loop'||p.fall?.loop)){
       this.startLoop((p.flight?.ride||p.fall).fromWest);return
@@ -588,10 +590,10 @@ class Game {
     const baseView=start&&!!u.pick.vehicle
     const road=baseView||['flyover','underpass','ramp','exit','seoyang','gyori','practice','loop','stunt'].includes(special)
     let yaw=target?Math.atan2(target.x-p.x,p.z-target.z):road?p.heading:p.heading+Math.PI+(convertible?-.92:.75)
-    const length=animal?animal==='pig'?2.04:3.21:specialFleet[p.type]?.span??(p.type==='tank'?9.8:specs[p.type].length)
+    const length=animal?animal==='pig'?2.04:3.21:p.type==='fighter'?specialFleet.fighter.spec.length:specialFleet[p.type]?.span??(p.type==='tank'?9.8:specs[p.type].length)
     const height=animal?mountTypes[animal].saddle+.93:previewHeight(p.type,specs[p.type])
     const distanceToCar=baseView?1.42*length:target?8.4:road?8.7:Math.max(5.4,1.47*length)
-    if(baseView)yaw+=p.type==='helicopter'?.47:.18
+    if(baseView)yaw+=p.type==='fighter'?2.32:p.type==='helicopter'?.47:.18
     if(start)yaw+=this.previewAngle+Math.sin(t*.197)*(road||target?.062:.37)
     for(const offset of [0,-1.5,-.75,Math.PI]){
       const x=p.x-Math.sin(yaw+offset)*distanceToCar,z=p.z+Math.cos(yaw+offset)*distanceToCar
@@ -611,7 +613,7 @@ class Game {
     const garageFov=2*Math.atan(Math.max(height*.82,length*.206,length*.655/aspect)/d)
     const feature=start&&previewAttraction(u.mode.id,p,this.world,this.fair.arena,t,aspect,this.previewAngle)
     const hero=start&&!road&&!target
-    const fov=!start?garageFov:target?1.06:road?.89:2*Math.atan(Math.max(height*.98,length*.698/aspect)/d)
+    const fov=!start?garageFov:target?1.06:special==='fighter'?Math.max(.8,2*Math.atan(length*.64/(d*aspect))):road?.89:2*Math.atan(Math.max(height*.98,length*.698/aspect)/d)
     const framing=hero?height*.55-clamp((315-canvas.clientHeight)/240,0,.31):aim
     // Keep the inspection pose separate from the live camera and driver.
     let c
@@ -625,6 +627,7 @@ class Game {
     this.ground.draw(c)
     this.scenery.update(c,p,force)
     drawRocketStage(this.actors,p)
+    drawJetfield(this.actors,p)
     drawField(this.actors,p)
     drawStuntPark(this.actors,p,t)
     drawFair(this.actors,this.world,p,t)
@@ -666,6 +669,7 @@ class Game {
     this.scenery.update(c,p,this.warp)
     this.scenery.waterShow(p,time)
     drawRocketStage(this.actors,p)
+    drawJetfield(this.actors,p)
     drawField(this.actors,p)
     drawStuntPark(this.actors,p,time)
     drawFair(this.actors,this.world,p,fairTime,ride,guests)

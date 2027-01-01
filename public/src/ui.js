@@ -15,6 +15,7 @@ import {starts} from './showcase.js'
 import {fleet,specialFleet,isSpecial,isAircraft,isConvertible,canLoop,electricCar,isExotic} from './fleet.js'
 import {collectionSize,fullName} from './discoveries.js'
 import {onSkidpad} from './practice-nav.js'
+import {jetPlace,onJetfield} from './jetfield.js'
 import {onField} from './airfield.js'
 import {onPark,parkPlace} from './stunt-park.js'
 import {buyeong505,nearBuyeong505} from './apartments.js'
@@ -44,6 +45,7 @@ const svg={
   bumper:'M2 15h20v4H2zM4 15v-3q0-4 5-4h2l2 3h4q3 0 3 4M7 8V2m0 0h5l-2 1.5L12 5H7m1 14v2m8-2v2M15 11l2-4m-1.6 0 3 1',
   horse:'M4 21c0-6 5-5 6-10l-4 3-3-3 5-6 1-3 3 2c6 0 9 6 9 17H4ZM12 4c5 4 2 8 4 12M9 8h.1M4.5 9l3 3',
   coaster:'M2 18h9c4 0 7-4 7-8a6 6 0 0 0-12 0c0 5 5 8 11 8h5M5 18v3m14-3v3M15 2l5 4-2 3-5-4z',
+  fighter:'M12 2l2 7 7 5v2l-7-2 2 7-4-2-4 2 2-7-7 2v-2l7-5z',
   stunt:'M2 20h20M2 17l8-6v6zM5 9l3-3m3-2 3-1m3 1 3 3m0-4v4h-4m-1 10 7-3v3z',
   sunset:'M2 16h20M6 20h12M6 14a6 6 0 0 1 12 0M12 6V3M3 6l2 2m14 0 2-2',
   chat:'M3 4h18v13H9l-6 4ZM7 9h10M7 13h6',
@@ -219,6 +221,7 @@ export class UI {
     if(this.tab==='start'){
       const spawn=p.id==='gwang'?SPAWN:this.p.roadSpot(p,p.heading,true)
       if(!spawn){write('pickHint','차량을 놓을 수 있는 다른 도로를 골라 주세요');return false}
+      if(p.id==='fighter')mode=starts.find(s=>s.id==='fighter')
       this.pick=p;this.spawn=spawn
       this.mode=mode
       this.g.previewAngle=0;this.g.previewTime=0
@@ -230,7 +233,8 @@ export class UI {
       const ri=p.id==='bu505'?buyeong505.building:p.id==='bu5'?'만연리':this.g.world.village(spawn.x,spawn.z)
       const desc=p.road&&p.road!==p.name?' · '+escapeText(p.road):''
       const driftHint=matchMedia('(pointer:coarse)').matches?'조향하며 드리프트 버튼을 길게 누르세요':'조향하며 Space를 길게 누르세요'
-      write('pickHint',mode.hint?mode.hint:p.vehicle==='plane'?'경비행기로 출발 · 시속 76km까지 가속한 뒤 공중 링 4개를 통과하세요':
+      write('pickHint',mode.hint?mode.hint:p.vehicle==='fighter'?'활주 이륙 버튼을 누르거나 시속 130km까지 가속하세요':
+        p.vehicle==='plane'?'경비행기로 출발 · 시속 76km까지 가속한 뒤 공중 링 4개를 통과하세요':
         p.vehicle==='helicopter'?'헬기로 출발 · 수직으로 이륙한 뒤 앞쪽의 링을 따라가세요':
         p.vehicle==='tank'?'탱크로 출발 · 좌우로 조준해 표적 5개를 맞히세요':
         p.id==='fair'?'주차장에서 기구를 선택하세요. 1인칭으로도 탈 수 있습니다':
@@ -479,7 +483,7 @@ export class UI {
     el('modelPlate').classList.toggle('electric',electricCar(id))
     const box=el('vehiclePaint')
     box.hidden=id==='bus'||id==='police'
-    const range=id==='tank'||id==='apc'?'military':rare?'rare':id==='m4'||rocket?id:'normal'
+    const range=id==='fighter'?'fighter':id==='tank'||id==='apc'?'military':rare?'rare':id==='m4'||rocket?id:'normal'
     if(box.dataset.range!==range){
       const [colors,names]=paintOptions(id)
       box.dataset.range=range
@@ -494,7 +498,8 @@ export class UI {
     el('pane').querySelector('button[data-action="show"]').toggleAttribute('hidden',!rocket)
     const loop=el('pane').querySelector('[data-action="loop"]')
     loop.toggleAttribute('hidden',locked||!canLoop(id));loop.toggleAttribute('disabled',locked||!canLoop(id))
-    write('garageNote',id==='plane'?'활주로에서 가속을 유지하면 76 km/h에 이륙합니다. E 또는 착륙 버튼으로 내려오세요.':
+    write('garageNote',id==='fighter'?'북서 전투기 기지에서 출발합니다. E 또는 활주 이륙 버튼을 누르고, 비행 중 다시 누르면 착륙합니다.':
+      id==='plane'?'활주로에서 가속을 유지하면 76 km/h에 이륙합니다. E 또는 착륙 버튼으로 내려오세요.':
       id==='helicopter'?'E 또는 이륙 버튼으로 출발하세요. 비행 중에는 부스트로 상승, 드리프트로 하강합니다.':
       id==='tank'?'좌우로 차체를 돌려 조준하고 Q 또는 주포 발사 버튼을 누르세요.':
       isConvertible(id)?'정차 후 O 키나 지붕 버튼으로 지붕을 열고 닫을 수 있습니다.':id==='police'?'H 키나 모바일 사이렌 버튼으로 사이렌을 켜고 끌 수 있습니다.':rocket?'자유 주행 중 이륙과 킥플립이 가능합니다. 시연장은 한양립스 서킷 옆에 있습니다.':
@@ -604,11 +609,13 @@ export class UI {
     const canopy=isConvertible(p.type)&&!p.walking&&!p.wreck&&!p.fall&&!f
     el('roofToggle').hidden=!canopy
     if(canopy)write('roofLabel',p.canopyTarget?'지붕 열기':'지붕 닫기')
-    const mode=looping||p.fall?.loop?'loop':d?d.id:flying?'fly':free?'car':''
+    const runway=free&&!f&&p.type==='fighter'
+    const mode=looping||p.fall?.loop?'loop':d?d.id:flying?'fly':runway?'runway':free?'car':''
     if(mode!==this.rocketMode){
       this.rocketMode=mode
       el('hud').classList.toggle('showing',!!d)
       el('hud').classList.toggle('flying',flying)
+      el('hud').classList.toggle('runway',runway)
       el('hud').classList.toggle('looping',mode==='loop')
       el('showPanel').hidden=el('showActions').hidden=!d
       el('flightPanel').hidden=!free
@@ -616,10 +623,10 @@ export class UI {
       if(d)for(const b of el('showLanes').querySelectorAll('button'))
         b.setAttribute('aria-pressed',String(b.dataset.action===d.id))
       if(!p.walking){
-        write('sprintLabel',flying?'상승':'부스트')
-        write('slideLabel',flying?'하강':'드리프트')
-        write('moveLabel',flying?'비행':'주행')
-        el('boostButton').setAttribute('aria-label',flying?'상승':'부스트')
+        write('sprintLabel',flying?'상승':runway?'추력 증가':'부스트')
+        write('slideLabel',flying?'하강':runway?'제동':'드리프트')
+        write('moveLabel',flying?'비행':runway?'활주':'주행')
+        el('boostButton').setAttribute('aria-label',flying?'상승':runway?'추력 증가':'부스트')
       }
       write('driftButton',flying?'하강':'드리프트')
       el('driftButton').setAttribute('aria-label',flying?'하강':'드리프트 유지')
@@ -627,7 +634,7 @@ export class UI {
     if(free){
       const landing=f?.mode==='landing',busy=f?.mode==='stunt'||f?.flip>0
       el('freeFlip').hidden=air
-      write('flightLabel',landing?'착륙 취소':f?'착륙':p.type==='plane'?'활주 이륙':'이륙')
+      write('flightLabel',landing?'착륙 취소':f?'착륙':p.takeoffRoll?'가속 취소':air&&p.type!=='helicopter'?'활주 이륙':'이륙')
       el('takeOff').toggleAttribute('disabled',busy)
       el('freeFlip').toggleAttribute('disabled',busy||landing)
       if(f)write('altitude','고도 '+Math.max(0,f.height).toFixed(1)+' m')
@@ -691,7 +698,7 @@ export class UI {
     }else{
       const next=school.gates[school.hits]
       write('trainingCount',school.complete?'통과 완료':'공중 링 '+school.hits+'/'+school.gates.length)
-      write('trainingInfo',school.complete?school.elapsed.toFixed(1)+'초':!p.flight?(p.type==='plane'?'76 km/h 이륙':'수직 이륙'):
+      write('trainingInfo',school.complete?school.elapsed.toFixed(1)+'초':!p.flight?(p.type==='fighter'?'130 km/h 이륙':p.type==='plane'?'76 km/h 이륙':'수직 이륙'):
         next.up?'18 m 상승':Math.round(distance(p,next))+' m · '+school.elapsed.toFixed(1)+'초')
     }
   }
@@ -721,6 +728,7 @@ export class UI {
       write('road',p.fair||onFair(p.x,p.z)?fairPlace.name:p.flight?.mode==='park'||!p.flight&&onPark(p.x,p.z)?parkPlace.name:
         p.flight?.mode==='loop'||p.fall?.loop?'360° 루프':p.demo?'로드스터 시연장':p.flight?.mode==='ramp'?'수직 램프':p.flight?'자유 비행':onRocketPad(p.x,p.z)?'로드스터 시연장':
         church?'나눔의교회':office?'화순군청':nearHome?buyeong505.name:
+        onJetfield(p.x,p.z)?jetPlace.name:
         onField(p.x,p.z)?p.type==='tank'&&g.cannon.range.near(p)?'탱크 표적장':'산악 비행장':
         onSkidpad(p.x,p.z)?'드리프트 연습장':r?r.s.name:(p.walking?'도보 탐색':'자유 주행'))
       const now=skies[g.weather].minutes+Math.floor(time/12)%30
@@ -734,7 +742,7 @@ export class UI {
         write('alertStatus',patrol.message)
         el('alertBar').style.width=(100*patrol.progress)+'%'
       }
-      if(!p.demo)this.maps.mini(p,g.cam)
+      if(!p.demo)this.maps.mini(p,g.cam,g.school)
       el('hud').classList.toggle('moving',Math.abs(p.speed)>3.5||!!g.cam.seat)
     }
     const speed=Math.round(Math.abs(p.speed)*3.6)
@@ -764,7 +772,7 @@ export class UI {
     const liveRev=(m4||!!g.cam?.seat)&&!electric&&g.sound.vehicle===p.type
     const gear=liveRev?g.sound.gear+1:Math.min(6,Math.floor(speed/33)+1)
     write('digits',String(speed));write('gear',isAircraft(p.type)?(p.flight?'AIR':'GND'):p.speed<-.05?'R':electric||speed<2?'D':String(gear))
-    const rpm=liveRev?g.sound.rpm/(m4?8000:g.sound.redline||7000)*100:electric?clamp(speed*.43+p.throttle*15,0,98):speed===0?11:19+((speed%33)/33)*68
+    const rpm=p.type==='fighter'?13+clamp(Math.abs(p.speed)/specialFleet.fighter.tuning[0]*.48+p.throttle*.37,0,.86)*100:liveRev?g.sound.rpm/(m4?8000:g.sound.redline||7000)*100:electric?clamp(speed*.43+p.throttle*15,0,98):speed===0?11:19+((speed%33)/33)*68
     el('rpm').setAttribute('stroke-dasharray',rpm+' 100')
     el('power').style.width=(p.boost*100)+'%'
     el('charge').style.visibility=p.type==='bus'?'hidden':'visible'

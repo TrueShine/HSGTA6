@@ -1,6 +1,7 @@
 // Metres in the vehicle frame, nose along -Z. The rotating parts have local pivots.
 import {mix,multiply,pose,TAU} from './math.js'
 import {tint} from './mesh.js'
+import {fighter,drawFighterParts} from './fighter.js'
 
 const dark='#263139',rubber='#1c2327',metal='#a8b7ba',ivory='#eeeae0',orange='#ef9643'
 const heliHull=[[-3.09,1.03,.10,.10],[-2.92,1.13,.49,.41],[-2.63,1.24,.76,.62],
@@ -222,6 +223,7 @@ function propeller(m){
  hull(m,[[-.30,0,.026,.026],[-.26,0,.11,.11],[-.14,0,.192,.192],[.015,0,.212,.212]],metal)
 }
 export const aircraft={
+ fighter,
  helicopter:{name:'헬리콥터',make:'특수',year:'경량 · 단발 터빈',span:10.12,eye:[-.38,1.76,-.86],
   spec:{width:2.22,length:9.60,height:3.12,axleFront:1.65,axleRear:1.35,track:2.096,radius:.078},
   tuning:[59,5.8,.85],mass:1490,hood:1.76,plates:[1,-3.03,1.8,5.34],build:helicopterBody},
@@ -229,7 +231,8 @@ export const aircraft={
   spec:{width:2.40,length:8.20,height:2.75,axleFront:2.24,axleRear:.49,track:2.18,radius:.26},
   tuning:[68,4.2,.87],mass:1100,hood:1.53,plates:[1.23,-3.31,1.33,4.21],build:planeBody}
 }
-export function drawAircraftParts(actors,v,body,dist){
+export function drawAircraftParts(actors,v,body,dist,occupied=true){
+ if(v.type==='fighter')return drawFighterParts(actors,v,body,dist,occupied)
  const angle=v.wheel||0
  const part=(key,build,frame)=>actors.r.push(actors.geometry(key,build,key),multiply(body,frame),dist<100)
  if(v.type==='helicopter'){

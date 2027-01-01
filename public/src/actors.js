@@ -62,12 +62,14 @@ const m4Paints=['#00836b','#dce92d','#eae9e4','#17191d','#a7abad','#2253a1','#aa
 const m4Names=['아일 오브 맨 그린','상파울루 옐로','알파인 화이트','블랙 사파이어','브루클린 그레이','포르티마오 블루','토론토 레드','탄자나이트 블루']
 const rocketPaints=['#eeefeb','#b61528','#24292e','#98a5ac','#172e60','#54585c','#bd9044','#12695c']
 const rocketNames=['아노 화이트','울트라 레드','제트 블랙','티타늄 실버','딥 블루','스텔스 그레이','샴페인 골드','레이싱 그린']
+const fighterPaints=['#748995','#353f50','#9ca8ac','#e5e8e4','#213754','#204e87','#b33027','#272d32']
+const fighterNames=['항공 회색','다크 슬레이트','미스트 실버','폴라 화이트','미드나이트 블루','코발트 블루','시범기 레드','카본 블랙']
 const militaryPaints=['#667154','#897c60','#424d3b','#46505a','#9c9d80','#b59e75']
 const militaryNames=['올리브 그린','모래빛 카키','딥 포레스트','철회색','세이지','사막색']
-export const paintOptions=type=>type==='tank'||type==='apc'?[militaryPaints,militaryNames]:type==='roadster'?[rocketPaints,rocketNames]:type==='m4'?[m4Paints,m4Names]:isExotic(type)?[rarePaints,rareNames]:[paints,paintNames]
+export const paintOptions=type=>type==='fighter'?[fighterPaints,fighterNames]:type==='tank'||type==='apc'?[militaryPaints,militaryNames]:type==='roadster'?[rocketPaints,rocketNames]:type==='m4'?[m4Paints,m4Names]:isExotic(type)?[rarePaints,rareNames]:[paints,paintNames]
 const signature={
   tank:[0,0,1,2,3,4,5],apc:[0,0,1,2,3,4,5],bike:[7,11,0,1,10],
-  plane:[1,1,1,9,11,10],helicopter:[10,1,11,7,3],dawn:[0,4,1,6],m4c:[6,1,7,11],cabrio:[7,1,10,4],
+  fighter:[0,0,0,1,2,3,4],plane:[1,1,1,9,11,10],helicopter:[10,1,11,7,3],dawn:[0,4,1,6],m4c:[6,1,7,11],cabrio:[7,1,10,4],
   revuelto:[5,5,7,6,1,11],sf90:[4,4,4,6,2,0],aventador:[7,5,11,6,1,8],f40:[4,4,4,4,6,0],urus:[6,6,5,1,0,3,7],
   phantom:[0,0,1,1,2,3,11],continental:[10,10,4,3,1,9],dbs:[2,10,3,0,4],amggt:[3,2,5,7,1],
   gt3rs:[1,1,2,9,4,6],mclaren:[5,5,9,8,1],fordgt:[9,9,8,4,2],r8:[2,9,3,4,6],
@@ -328,7 +330,7 @@ export class Actors {
       this.shadow(under,spec.width,spec.length)
     }
     if(isSpecial(type)){
-      if(isAircraft(type))drawAircraftParts(this,v,body,dist)
+      if(isAircraft(type))drawAircraftParts(this,v,body,dist,occupied)
       else drawGroundParts(this,v,body,dist,occupied)
       return body
     }

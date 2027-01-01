@@ -9,7 +9,7 @@ function subject(p){
   if(saddle)return [saddle*1.65,.96,saddle+1.03]
   if(p.walking)return [.66,.72,1.82]
   const s=specs[p.type]
-  const width=p.type==='plane'?10.72:p.type==='helicopter'?10.4:s?.width??1.9
+  const width=p.type==='fighter'?10.8:p.type==='plane'?10.72:p.type==='helicopter'?10.4:s?.width??1.9
   return [s?.length??4.9,width,s?.height??(p.type==='bus'?3.16:1.6)]
 }
 

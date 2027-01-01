@@ -31,7 +31,9 @@ function ray(pts,d){
  }
  return nearest
 }
-for(const [type,def] of Object.entries(aircraft)){
+// Propeller and rotor pivots. The twin jet has retractable gear and its own cockpit tests.
+for(const type of ['plane','helicopter']){
+ const def=aircraft[type]
  test(type+' geometry rests on its landing gear and carries a continuous glazed cabin',()=>{
   const m=new Mesh();def.build(m,'#698b91');checkMesh(m)
   const pts=verts(m),[low,high]=range(pts,1),[left,right]=range(pts,0)

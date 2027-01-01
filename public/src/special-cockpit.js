@@ -1,6 +1,7 @@
 import {pose,multiply,clamp} from './math.js'
 import {isAircraft,specialFleet} from './fleet.js'
 import {buildAircraftCockpit} from './aircraft-cockpit.js'
+import {drawFighterCockpit} from './fighter-cockpit.js'
 import {buildGroundCockpit} from './ground-cockpit.js'
 import {Mesh} from './mesh.js'
 import {digitalNumerals,drawDigits} from './cockpit-trim.js'
@@ -8,6 +9,7 @@ import {digitalNumerals,drawDigits} from './cockpit-trim.js'
 // These interiors are built in the pilot's eye frame, just like the car interiors.
 // Keep a single painted cockpit while switching through the special fleet.
 export function drawSpecialCockpit(a,v,seat){
+  if(v.type==='fighter')return drawFighterCockpit(a,v,seat)
   const air=isAircraft(v.type),bike=v.type==='bike',key=v.type+v.color+(bike?'-'+(v.outfit||0):'')
   if(a.interior?.key!==key){
     if(a.interior)for(const part of a.interior.parts)a.r.dispose(part)

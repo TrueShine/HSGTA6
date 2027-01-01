@@ -1,4 +1,5 @@
 import {marketPaved} from './parking.js'
+import {jetfield,jetGrade,jetLanes,jetGateRoad} from './jetfield.js'
 import {Mesh} from './mesh.js'
 
 // Use the same verge allowance for vehicle physics and individual tyre contacts.
@@ -87,7 +88,25 @@ export function gradeRoads(e,segments){
     }
   }
   smoothBeds(e,beds)
+  if(segments.some(s=>s.index===jetGateRoad))gradeJetfield(e,beds)
   return beds
+}
+
+// A short, level ridge-top strip. Bake the cut and fill into the existing
+// 4 m terrain lattice once, so the wheels, parked aircraft and terrain agree.
+function gradeJetfield(e,beds){
+  const [gx,gz]=jetLanes[0].points[0],level=e.at(gx,gz)
+  for(let z=jetfield.z-280;z<=jetfield.z+280;z+=STEP){
+    for(let x=jetfield.x-300;x<=jetfield.x+300;x+=STEP){
+      const w=jetGrade(x,z)
+      if(!w)continue
+      const i=Math.floor(x/FAR),j=Math.floor(z/FAR),k=key(i,j)
+      let bed=beds.get(k)
+      if(!bed){bed=new Float32Array(AREA);beds.set(k,bed)}
+      const p=((z-j*FAR)*SIDE+x-i*FAR)/STEP
+      bed[p]+=w*(level-e.at(x,z)-bed[p])
+    }
+  }
 }
 
 function vertexHeight(e,x,z){

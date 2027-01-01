@@ -10,6 +10,7 @@ import {onRocketPad,padSolids} from './rocket-pad.js'
 import {nanumFloor} from './nanum.js'
 import {westEntrySolids} from './hanyang.js'
 import {trailFence} from './hanyang-path.js'
+import {jetStructures,jetGateRoad,onJetfield} from './jetfield.js'
 import {fieldStructures,onField} from './airfield.js'
 import {onPark} from './stunt-park.js'
 import {onFair,fairSolids,fairGateRoad} from './fair.js'
@@ -155,6 +156,9 @@ export class World {
     this.field=buildPracticeGraph(this.practiceRoads,addLine,'airfield')
     const entry=this.field.gate
     this.field.streetGate=this.nearest(entry.x,entry.z,4,s=>s.index===1297)
+    this.jetfield=buildPracticeGraph(this.practiceRoads,addLine,'jetfield')
+    const jetGate=this.jetfield.gate
+    this.jetfield.streetGate=this.nearest(jetGate.x,jetGate.z,4,s=>s.index===jetGateRoad)
     this.park=buildPracticeGraph(this.practiceRoads,addLine,'park')
     const driveway=this.park.gate
     this.park.streetGate=this.nearest(driveway.x,driveway.z,4,s=>s.index===347)
@@ -232,7 +236,7 @@ export class World {
       this.barriers.insert({...bounds,ring,height,y:this.height(bounds.x,bounds.z)},4)
     }
     this.practiceWalls=practiceWalls(this)
-    for(const object of [...fieldStructures,...parkArtSolids,...fairSolids,...paddockSolids,...dragonStructure(this).solids,chickenCartSolid])solid(object.ring,object.height)
+    for(const object of [...fieldStructures,...jetStructures,...parkArtSolids,...fairSolids,...paddockSolids,...dragonStructure(this).solids,chickenCartSolid])solid(object.ring,object.height)
     for(const ride of thrillRides)for(const object of ride.solids)solid(object.ring,object.height)
     const {x:cx,z:cz,halfWidth:hw,halfDepth:hd}=court
     const x0=cx-hw-.48,x1=cx+hw+.48,z0=cz-hd-.48,z1=cz+hd+.48
@@ -320,12 +324,12 @@ export class World {
     },r)
   }
   isPracticePavement(x,z,lift=0){
-    if(lift<1.65&&(onSkidpad(x,z)||onRocketPad(x,z)||onField(x,z)||onPark(x,z)||onFair(x,z)))return true
+    if(lift<1.65&&(onSkidpad(x,z)||onRocketPad(x,z)||onField(x,z)||onJetfield(x,z)||onPark(x,z)||onFair(x,z)))return true
     // At a merge the nearer centreline can belong to the narrower lane.
     return !!this.practiceAt(x,z,12,lift,null,true)
   }
   pickPractice(x,z,r,lift,street){
-    const pad=onSkidpad(x,z)||onField(x,z)||onPark(x,z)||onFair(x,z)
+    const pad=onSkidpad(x,z)||onField(x,z)||onJetfield(x,z)||onPark(x,z)||onFair(x,z)
     let p=this.practiceAt(x,z,Math.min(r,pad?100:14),lift)
     if(p&&!pad&&p.d>p.s.width/2+.7)p=this.practiceAt(x,z,Math.min(r,12),lift,null,true)
     if(!p)return street
@@ -355,7 +359,7 @@ export class World {
     return this.streetAt(p,Math.min(30,r),false,minKind,true,publicOnly)||this.navPoint(p.x,p.z,r,minKind,publicOnly)
   }
   navPoint(x,z,r=1000,minKind=1,publicOnly=false) {
-    if(!publicOnly&&minKind<=2&&(onSkidpad(x,z)||onField(x,z)||onPark(x,z)||onFair(x,z))){
+    if(!publicOnly&&minKind<=2&&(onSkidpad(x,z)||onField(x,z)||onJetfield(x,z)||onPark(x,z)||onFair(x,z))){
       const pad=this.practiceAt(x,z,Math.min(r,100))
       if(pad)return pad
     }
@@ -413,7 +417,7 @@ export class World {
   route(from,to,publicOnly=false){
     const a=this.roadFor(from,1000,1,publicOnly),b=this.roadFor(to,1000,1,publicOnly)
     if(!a||!b)return []
-    const network=q=>q.s.site==='airfield'?this.field:q.s.site==='park'?this.park:q.s.site==='fair'?this.fair:q.s.practice?this.practice:null
+    const network=q=>q.s.site==='jetfield'?this.jetfield:q.s.site==='airfield'?this.field:q.s.site==='park'?this.park:q.s.site==='fair'?this.fair:q.s.practice?this.practice:null
     const start=network(a),end=network(b)
     if(start===end)return this.graphRoute(a,b,start?.graph??this.graph)
     if(start&&!start.streetGate||end&&!end.streetGate)return []
